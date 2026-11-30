@@ -46,6 +46,7 @@ equipo) y se guarda para los siguientes usos.
 - [Uso](#uso)
   - [Quitar fondo](#quitar-fondo)
   - [Semitonos](#semitonos)
+  - [Vectorizar](#vectorizar)
   - [Línea de comandos](#línea-de-comandos)
 - [Modelos](#modelos)
 - [Rendimiento](#rendimiento)
@@ -84,6 +85,7 @@ fronteras estrictas:
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en `develop` |
 | **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en `develop` |
+| **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | En `develop` |
 
 ## Instalación
 
@@ -235,6 +237,32 @@ lo que se exporta.
 T alterna la vista sobre la camiseta o sobre transparencia; B muestra el original; Ctrl+Shift+S
 exporta un PNG RGBA con alfa binario (solo 0 o 255), como exige el film DTF.
 
+### Vectorizar
+
+Convierte un logo o arte plano (de 2 a 16 colores) en un vector: se imprime nítido a cualquier
+tamaño. No es para fotos: una foto se posteriza y la herramienta lo avisa.
+
+Se abre la imagen, se ajusta mirando la vista (se recalcula en segundo plano y se muestra
+ampliada para ver la suavidad de las curvas) y se exporta.
+
+| Grupo | Controles |
+|---|---|
+| **Limpieza** | Quitar artefactos de compresión, quitar el fondo sólido, quitarlo también dentro del arte (el interior de letras como O, A o D) y tolerancia |
+| **Colores** | Cantidad; la paleta muestra cada color y su porcentaje. **Reemplazar...** cambia un color, **Fusionar con...** une dos y **Restablecer** vuelve a la paleta detectada |
+| **Trazado** | Suavizado, quitar manchas, esquinas (más alto marca más vértices) y precisión de las curvas |
+| **Impresión** | Ancho en pulgadas para el PNG a 300 DPI (60 MP como máximo) |
+
+Pedir más colores de los que tiene el logo no ensucia el resultado: los píxeles de borde
+(mezclas entre colores vecinos o con el fondo) se reparten entre los colores reales. Con texto
+muy pequeño conviene bajar Suavizado y Quitar manchas.
+
+**Exportar SVG** (Ctrl+Shift+S) guarda el vector con su tamaño físico en pulgadas, para corte,
+bordado u otros programas. **Exportar PNG** (Ctrl+Shift+P) lo dibuja al ancho elegido a 300 DPI
+con alfa binario, listo para DTF o para abrir en Semitonos.
+
+El trazado es propio (OpenCV y numpy), sin dependencias nuevas: se evaluó VTracer y se descartó
+porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vectorizar.md`).
+
 ### Línea de comandos
 
 `image-studio-cli.exe` en la instalación, o `python -m image_studio` desde el código. Solo trae
@@ -262,7 +290,7 @@ verifica su SHA-256 y los guarda en `%LOCALAPPDATA%\ImageStudio\models`.
 | Matting clásico (pymatting) | Bordes de pelo y semitransparencias | Sin descarga | MIT |
 
 ViTMatte se evaluó y no se adopta: sus pesos públicos se entrenaron con un dataset de uso no
-comercial. Semitonos no usa IA.
+comercial. Semitonos y Vectorizar no usan IA.
 
 ## Rendimiento
 
@@ -293,11 +321,13 @@ En equipos con menos núcleos los tiempos de CPU suben.
 src/image_studio/
   core/                   Python puro: E/S de imagen, máscara, pinceles, historial, exportación
     halftone/             trama por umbral, knockout, limpieza y etapas del semitono
+    vector/               cuantización, trazado por capas, curvas Bézier, SVG y render
   engines/                ONNX Runtime, segmentadores, matting, modelos, detección del equipo
-  pipeline/               quitar fondo, sesiones, presets, caché de removedores
+  pipeline/               quitar fondo, sesiones de semitonos y vectorizar, presets, caché de removedores
   tools/                  herramientas de la suite (interfaz Tool)
     background_removal/   Quitar fondo
     halftone/             Semitonos
+    vectorize/            Vectorizar
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
