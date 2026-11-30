@@ -191,3 +191,54 @@ def test_preset_de_una_tinta_carga_todos_los_campos(abierta):
     abierta.aplicar_preset("Camiseta negra")
     assert abierta.ajustes_actuales().tinta is TintMode.ORIGINAL
     assert abierta.control_restaurar.isEnabled()
+
+
+def test_punto_minimo_y_desgaste_llegan_a_los_ajustes(abierta, qtbot):
+    abierta.control_punto.setValue(0.4)
+    abierta.control_hueco.setValue(0.3)
+    abierta.control_desgaste.setValue(25)
+    abierta.control_escala_desgaste.setValue(3)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 25, timeout=5000)
+    ajustes = abierta.sesion.ajustes
+    assert (ajustes.punto_minimo_mm, ajustes.hueco_minimo_mm, ajustes.escala_desgaste_mm) == (0.4, 0.3, 3.0)
+    assert "4.7 px" in abierta.etiqueta_minimos.text()
+
+
+def test_otra_semilla_cambia_el_desgaste(abierta, qtbot):
+    abierta.control_desgaste.setValue(30)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 30, timeout=5000)
+    antes, semilla = abierta._datos.copy(), abierta.casilla_semilla.value()
+    abierta.boton_otra_semilla.click()
+    assert abierta.casilla_semilla.value() != semilla
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.semilla != semilla, timeout=5000)
+    assert not np.array_equal(antes, abierta._datos)
+
+
+def test_estocastico_deshabilita_los_controles_de_trama(abierta, qtbot):
+    assert abierta.control_lpi.isEnabled()
+    abierta.combo_patron.setCurrentIndex(abierta.combo_patron.findData(Pattern.ESTOCASTICO.value))
+    assert not abierta.control_lpi.isEnabled() and not abierta.control_angulo.isEnabled()
+    assert not abierta.casilla_rejilla.isEnabled()
+    assert "grano" in abierta.etiqueta_trama.text()
+    abierta.combo_patron.setCurrentIndex(abierta.combo_patron.findData(Pattern.CRUZ.value))
+    assert abierta.control_lpi.isEnabled()
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.patron is Pattern.CRUZ, timeout=5000)
+
+
+def test_exportar_carta_de_calibracion(herramienta, tmp_path):
+    ruta = herramienta.exportar_carta(tmp_path / "carta ñ.png")
+    with Image.open(ruta) as imagen:
+        assert imagen.mode == "RGBA" and round(imagen.info["dpi"][0]) == 300
+        assert imagen.size == (1968, 1524)
+
+
+def test_vista_a_distancia_solo_cambia_lo_que_se_muestra(abierta, qtbot, tmp_path):
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    abierta.accion_distancia.setChecked(True)
+    qtbot.waitUntil(lambda: abierta.vista_distancia_lista, timeout=5000)
+    assert abierta.lienzo.capa._despues is abierta._vista_distancia
+    ruta = abierta.exportar_en(tmp_path / "salida.png")
+    with Image.open(ruta) as imagen:
+        np.testing.assert_array_equal(np.asarray(imagen), abierta._datos)
+    abierta.accion_distancia.setChecked(False)
+    assert abierta.lienzo.capa._despues is abierta._vista
