@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from image_studio.core.halftone.knockout import NEGRO
 from image_studio.core.halftone.render import (
@@ -174,3 +175,28 @@ def test_s25_desgaste_quita_la_fraccion_pedida_y_respeta_proteger():
     np.testing.assert_array_equal(a, _render(rgb, desgaste=30, semilla=3, **base))
     assert not np.array_equal(a, _render(rgb, desgaste=30, semilla=4, **base))
     assert (_render(rgb, desgaste=0, **base)[..., 3] == 255).all()
+
+
+@pytest.mark.parametrize("d_hueco", [1.5, 1.77, 2.0])
+def test_el_camino_rapido_de_huecos_equivale_al_etiquetado(d_hueco):
+    import cv2
+
+    from image_studio.core.halftone.render import min_feature
+
+    rng = np.random.default_rng(4)
+    tinta = rng.random((120, 160)) < 0.8
+    visible = np.ones_like(tinta)
+    visible[50:60, 50:60] = False
+    cov = np.full(tinta.shape, 0.5, np.float32)
+    rapido = min_feature(tinta, cov, visible, 0.0, d_hueco)
+    # Referencia con etiquetado: componentes sin tinta (vecindad 4) de lado < d, visibles y sin
+    # tocar el borde.
+    esperado = tinta.copy()
+    n, etiquetas, stats, _ = cv2.connectedComponentsWithStats((~tinta).astype(np.uint8), connectivity=4)
+    alto, ancho = tinta.shape
+    for i in range(1, n):
+        x, y, w, h = stats[i, :4]
+        propio = etiquetas == i
+        if max(w, h) < d_hueco and x > 0 and y > 0 and x + w < ancho and y + h < alto and visible[propio].all():
+            esperado |= propio
+    assert np.array_equal(rapido, esperado)

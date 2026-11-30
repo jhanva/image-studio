@@ -78,28 +78,45 @@ def min_feature(
         return tinta
     tinta = tinta.copy()
     if d_punto > 0:
-        n, etiquetas, stats, _ = cv2.connectedComponentsWithStats(tinta.view(np.uint8), connectivity=8)
-        if n > 1:
-            lado = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
-            con_solido = np.bincount(etiquetas[tinta & (cov >= 1.0)], minlength=n) > 0
-            quitar = (lado < d_punto) & ~con_solido
-            quitar[0] = False
-            if quitar.any():
-                tinta &= ~quitar[etiquetas]
-    if d_hueco > 0:
+        n, etiquetas, stats, _ = cv2.connectedComponentsWithStatsWithAlgorithm(
+            tinta.view(np.uint8), 8, cv2.CV_32S, cv2.CCL_SPAGHETTI
+        )
+        for i in _pequenos(stats, d_punto):
+            x, y, w, h = stats[i, :4]
+            zona = (slice(y, y + h), slice(x, x + w))
+            propio = etiquetas[zona] == i
+            if not (cov[zona][propio] >= 1.0).any():
+                tinta[zona][propio] = False
+    if 0 < d_hueco <= 2:
+        # Lado menor que d <= 2: solo huecos de un píxel, es decir, píxeles sin tinta con sus cuatro
+        # vecinos con tinta. Equivale al etiquetado (lo que toca el borde queda fuera) y es más rápido.
+        hueco = np.zeros_like(tinta)
+        hueco[1:-1, 1:-1] = (
+            ~tinta[1:-1, 1:-1] & visible[1:-1, 1:-1]
+            & tinta[:-2, 1:-1] & tinta[2:, 1:-1] & tinta[1:-1, :-2] & tinta[1:-1, 2:]
+        )
+        tinta |= hueco
+    elif d_hueco > 0:
         sin_tinta = ~tinta
-        n, etiquetas, stats, _ = cv2.connectedComponentsWithStats(sin_tinta.view(np.uint8), connectivity=4)
-        if n > 1:
-            lado = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
-            tocan = np.zeros(n, bool)
-            tocan[etiquetas[sin_tinta & ~visible]] = True
-            for borde in (etiquetas[0], etiquetas[-1], etiquetas[:, 0], etiquetas[:, -1]):
-                tocan[borde] = True
-            rellenar = (lado < d_hueco) & ~tocan
-            rellenar[0] = False
-            if rellenar.any():
-                tinta |= rellenar[etiquetas]
+        n, etiquetas, stats, _ = cv2.connectedComponentsWithStatsWithAlgorithm(
+            sin_tinta.view(np.uint8), 4, cv2.CV_32S, cv2.CCL_SPAGHETTI
+        )
+        alto, ancho = tinta.shape
+        for i in _pequenos(stats, d_hueco):
+            x, y, w, h = stats[i, :4]
+            if x == 0 or y == 0 or x + w == ancho or y + h == alto:
+                continue
+            zona = (slice(y, y + h), slice(x, x + w))
+            propio = etiquetas[zona] == i
+            if visible[zona][propio].all():
+                tinta[zona][propio] = True
     return tinta
+
+
+def _pequenos(stats: np.ndarray, d: float) -> np.ndarray:
+    """Índices de los componentes (sin el fondo 0) cuya caja tiene un lado mayor menor que d."""
+    lado = np.maximum(stats[1:, cv2.CC_STAT_WIDTH], stats[1:, cv2.CC_STAT_HEIGHT])
+    return np.flatnonzero(lado < d) + 1
 
 
 def ink_color(ajustes: HalftoneSettings) -> Color | None:
