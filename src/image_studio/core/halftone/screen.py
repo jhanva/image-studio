@@ -1,4 +1,4 @@
-"""Trama por umbral: funciones de punto, tablas de área y campo de umbral (spec-semitonos 3.2)."""
+"""Trama por umbral: funciones de punto, tablas de área y campo de umbral (spec-semitonos 3.2 y 8.5)."""
 
 from __future__ import annotations
 
@@ -46,6 +46,10 @@ def spot(patron: Pattern, u: np.ndarray, v: np.ndarray) -> np.ndarray:
         return -np.maximum(np.abs(fu), np.abs(fv))
     if patron is Pattern.LINEA:
         return -np.abs(fv)
+    if patron is Pattern.CRUZ:
+        return -np.minimum(np.abs(fu), np.abs(fv))
+    if patron is Pattern.ANILLO:
+        return -np.abs(np.sqrt(fu * fu + fv * fv) - 0.3)
     raise ValueError(f"Patrón desconocido: {patron}")
 
 
