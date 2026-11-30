@@ -51,7 +51,9 @@ def _salida(nombre: str) -> np.ndarray:
     if "proteger" in nombre:
         marcas[40:60, 40:60] = PROTEGER
     eliminado = np.zeros(alpha.shape, bool)
-    return render(rgb, alpha, eliminado, marcas, HalftoneSettings(**ajustes), k)
+    # Punto y hueco mínimos en 0: la salida debe ser la de 0.7.0 (S13 y S26).
+    neutros = {"punto_minimo_mm": 0, "hueco_minimo_mm": 0, **ajustes}
+    return render(rgb, alpha, eliminado, marcas, HalftoneSettings(**neutros), k)
 
 
 @pytest.mark.parametrize("nombre", list(_CASOS))

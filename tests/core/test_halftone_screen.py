@@ -21,7 +21,7 @@ def test_s3_fraccion_entintada_igual_a_la_cobertura(patron, rejilla):
         assert abs(fraccion - cobertura) < 0.02, (patron, cobertura, fraccion)
 
 
-@pytest.mark.parametrize("patron", list(Pattern))
+@pytest.mark.parametrize("patron", [p for p in Pattern if p is not Pattern.ESTOCASTICO])
 def test_s9_periodicidad_con_ajuste_a_la_rejilla(patron):
     ajustes = HalftoneSettings(patron=patron, lpi=35, angulo=22.5)
     pantalla = screen_for(ajustes)

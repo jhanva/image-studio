@@ -177,4 +177,34 @@ Suite completa, medición S1, S2 y S21, prueba manual con un diseño sintético 
 
 ## Mediciones
 
-Pendiente (tarea 9).
+`scripts/bench_halftone.py`, imagen sintética de 3600x4800, equipo del autor, 2026-11-30, mejor
+de 3 repeticiones en cada una de dos ejecuciones, después de optimizar:
+
+| Etapa | Ejecución 1 | Ejecución 2 |
+|---|---|---|
+| E5 salida, restaurar 50% | 613 ms | 613 ms |
+| Total E2 a E5, color original | 1253 ms | 1246 ms |
+| Paso 8b, punto 0.25 mm y hueco 0.15 mm (S21 <= 150 ms) | 149 ms | 144 ms |
+| **Total con 8b (S1 <= 1500 ms)** | **unos 1400 ms** | **unos 1390 ms** |
+| Rectángulo 1920x1080, E4 + E5 (S2 <= 300 ms) | 75 ms | 76 ms |
+| Vista a distancia (2 MP) | 302 ms | 300 ms |
+| E4 umbral estocástico | 20 ms | 17 ms |
+| E3 cobertura con desgaste 30% | 411 ms | 423 ms |
+| Baldosa de ruido azul 128x128 (una vez por proceso) | 1697 ms | 1723 ms |
+| Campo de ruido del desgaste (en caché por forma, escala y semilla) | 1256 ms | 1277 ms |
+
+La primera medición del paso 8b dio entre 200 y 400 ms y la vista a distancia 1.6 s, y el total
+pasaba de 1.5 s. Optimizaciones aplicadas:
+
+- **Paso 8b**: se recorren solo los componentes pequeños dentro de su caja, en lugar de buscar
+  sobre toda la imagen. Con hueco mínimo de 2 px o menos (el valor por defecto da 1.77 px) los
+  huecos son píxeles sueltos con sus cuatro vecinos con tinta, y se detectan sin etiquetar; una
+  prueba lo compara con el etiquetado.
+- **`restore_ink`**: por franjas de 96 filas en varios hilos. El resultado es idéntico bit a bit
+  (la prueba de no regresión lo confirma). E5 bajó de 810 a 613 ms, lo que también beneficia al
+  camino de 0.7.0.
+- **Vista a distancia**: tabla de OpenCV a luz lineal en `uint16`, reducción por área antes de
+  mezclar la camiseta (la mezcla y la reducción son lineales) y tabla de vuelta a sRGB.
+
+El equipo estaba cargado durante las mediciones: con el mismo código, los tiempos variaron hasta
+el doble entre ejecuciones. Las cifras de la tabla son las de las dos últimas.

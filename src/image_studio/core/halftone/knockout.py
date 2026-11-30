@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import cv2
 import numpy as np
 
@@ -10,6 +13,8 @@ from image_studio.core.halftone.settings import Color, HalftoneSettings, Knockou
 NEGRO: Color = (0, 0, 0)
 BLANCO: Color = (255, 255, 255)
 _CRUZ = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+_FILAS_TROZO = 96
+_HILOS = max(1, min(8, os.cpu_count() or 1))
 
 
 def tone_lut(brillo: float, contraste: float) -> np.ndarray | None:
@@ -95,10 +100,7 @@ def clean_edges(cov: np.ndarray, visible: np.ndarray, n: int) -> None:
     cov[dilatado & visible] = 1.0
 
 
-def restore_ink(rgb: np.ndarray, cov: np.ndarray, k: Color, fuerza: float) -> np.ndarray:
-    """Deshace la mezcla tinta-camiseta en la proporción fuerza (0 a 1). Devuelve uint8."""
-    if fuerza <= 0:
-        return rgb
+def _restore_ink_trozo(rgb: np.ndarray, cov: np.ndarray, k: Color, fuerza: float) -> np.ndarray:
     # Factor por píxel; 1 (sin cambio) donde la cobertura es 0 o 1.
     # 1 + (1 / cov - 1) * fuerza = fuerza / cov + (1 - fuerza)
     factor = np.float32(fuerza) / np.maximum(cov, np.float32(1e-6))
@@ -111,6 +113,29 @@ def restore_ink(rgb: np.ndarray, cov: np.ndarray, k: Color, fuerza: float) -> np
     c += kk + np.float32(0.5)
     np.clip(c, 0, 255, out=c)
     return c.astype(np.uint8)
+
+
+def restore_ink(rgb: np.ndarray, cov: np.ndarray, k: Color, fuerza: float) -> np.ndarray:
+    """Deshace la mezcla tinta-camiseta en la proporción fuerza (0 a 1). Devuelve uint8.
+
+    Trabaja por franjas en varios hilos (numpy libera el GIL en estas operaciones); cada píxel se
+    calcula igual que en una sola pasada, así que el resultado no cambia.
+    """
+    if fuerza <= 0:
+        return rgb
+    alto = rgb.shape[0]
+    if alto <= 2 * _FILAS_TROZO:
+        return _restore_ink_trozo(rgb, cov, k, fuerza)
+    salida = np.empty_like(rgb)
+
+    def trozo(y: int) -> None:
+        salida[y : y + _FILAS_TROZO] = _restore_ink_trozo(
+            rgb[y : y + _FILAS_TROZO], cov[y : y + _FILAS_TROZO], k, fuerza
+        )
+
+    with ThreadPoolExecutor(_HILOS) as hilos:
+        list(hilos.map(trozo, range(0, alto, _FILAS_TROZO)))
+    return salida
 
 
 def border_pixels(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
