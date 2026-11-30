@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence, QPixmap
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSpinBox,
     QStyle,
     QToolBar,
     QVBoxLayout,
@@ -34,8 +37,11 @@ from PySide6.QtWidgets import (
 
 from image_studio.core.brush import Rect
 from image_studio.core.export import ExportSettings, save
+from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
-from image_studio.core.halftone.screen import screen_for
+from image_studio.core.halftone.noise import blue_noise_tile
+from image_studio.core.halftone.preview import distance_view
+from image_studio.core.halftone.screen import LADO_RUIDO, grano_estocastico, screen_for
 from image_studio.core.halftone.settings import (
     DPI_IMPRESION,
     AlphaMode,
@@ -43,6 +49,7 @@ from image_studio.core.halftone.settings import (
     KnockoutMode,
     Pattern,
     TintMode,
+    mm_a_px,
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
@@ -75,6 +82,9 @@ NOMBRES_PATRON = {
     Pattern.LINEA: "Línea",
     Pattern.LINEAS_ONDULADAS: "Líneas onduladas",
     Pattern.PUNTOS_ONDULADOS: "Puntos ondulados",
+    Pattern.CRUZ: "Cruz",
+    Pattern.ANILLO: "Anillo",
+    Pattern.ESTOCASTICO: "Estocástico (sin rejilla)",
 }
 NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
 NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
@@ -137,6 +147,10 @@ class HalftoneTool(Tool):
         self._color_tinta = (0, 0, 0)
         self._camiseta: tuple[int, int, int] | None = None
         self._cuentagotas: str | None = None
+        self._datos_distancia: np.ndarray | None = None
+        self._vista_distancia: QImage | None = None
+        self.vista_distancia_lista = False
+        self._calculando_distancia = False
         self.calculando = False
         self._pendiente = False
         self.generacion_completa = -1
@@ -170,6 +184,9 @@ class HalftoneTool(Tool):
         self.recargar_presets("Camiseta negra")
         self._actualizar_estado()
         self.informar("Abre un diseño (Ctrl+O) o arrástralo aquí")
+        # La baldosa del patrón estocástico tarda en generarse; se prepara en segundo plano para
+        # que elegir ese patrón no espere.
+        ejecutar(blue_noise_tile, LADO_RUIDO, al_terminar=lambda _r: None, al_fallar=lambda _m: None)
 
     # Interfaz
 
@@ -287,6 +304,12 @@ class HalftoneTool(Tool):
         forma.addRow("Semitransparentes", self.combo_alfa)
         forma.addRow("Bordes limpios", self.control_bordes)
         forma.addRow("Restaurar color", self.control_restaurar)
+        self.control_punto = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
+        self.control_hueco = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
+        self.etiqueta_minimos = QLabel()
+        forma.addRow("Punto mínimo", self.control_punto)
+        forma.addRow("Hueco mínimo", self.control_hueco)
+        forma.addRow("Equivale a", self.etiqueta_minimos)
         self.combo_tinta = self._combo(NOMBRES_TINTA)
         self.muestra_tinta = QLabel()
         self.boton_elegir_tinta = QPushButton("Elegir...")
@@ -299,6 +322,24 @@ class HalftoneTool(Tool):
         fila.addWidget(self.boton_tomar_tinta, 1)
         forma.addRow("Tinta", self.combo_tinta)
         forma.addRow("Color de tinta", fila)
+        columna.addWidget(grupo)
+
+        grupo = QGroupBox("Desgaste")
+        forma = QFormLayout(grupo)
+        self.control_desgaste = self._deslizador(0, 100, 1, sufijo=" %")
+        self.control_escala_desgaste = self._deslizador(1, 20, 0.5, decimales=1, sufijo=" mm")
+        self.casilla_semilla = QSpinBox()
+        self.casilla_semilla.setRange(0, 2**31 - 1)
+        self.casilla_semilla.setKeyboardTracking(False)
+        self.casilla_semilla.valueChanged.connect(lambda *_: self._cambio())
+        self.boton_otra_semilla = QPushButton("Otra semilla")
+        self.boton_otra_semilla.clicked.connect(self._otra_semilla)
+        fila = QHBoxLayout()
+        fila.addWidget(self.casilla_semilla, 1)
+        fila.addWidget(self.boton_otra_semilla)
+        forma.addRow("Cantidad", self.control_desgaste)
+        forma.addRow("Escala", self.control_escala_desgaste)
+        forma.addRow("Semilla", fila)
         columna.addWidget(grupo)
 
         grupo = QGroupBox("Impresión")
@@ -342,6 +383,9 @@ class HalftoneTool(Tool):
         self.accion_camiseta = self._accion("Sobre camiseta", ["T"], lambda *_: self._actualizar_fondo(), marcable=True)
         self.accion_camiseta.setChecked(True)
         self.accion_color_camiseta = self._accion("Color de camiseta...", [], lambda *_: self._elegir_camiseta())
+        self.accion_distancia = self._accion("Vista a distancia", ["D"], lambda *_: None, marcable=True)
+        self.accion_distancia.toggled.connect(self._alternar_distancia)
+        self.accion_carta = self._accion("Carta de calibración...", [], lambda *_: self._carta_dialogo())
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
         self._accion("Pincel menor", ["["], lambda *_: self._cambiar_pincel(-0.05))
@@ -374,7 +418,10 @@ class HalftoneTool(Tool):
             barra.addAction(accion)
         barra.addSeparator()
         for accion in (self.accion_camiseta, self.accion_color_camiseta, self.accion_antes,
-                       self.accion_ajustar, self.accion_100):
+                       self.accion_distancia, self.accion_ajustar, self.accion_100):
+            barra.addAction(accion)
+        barra.addSeparator()
+        for accion in (self.accion_carta,):
             barra.addAction(accion)
 
     # Ajustes y controles
@@ -405,6 +452,11 @@ class HalftoneTool(Tool):
             contraste=self.control_contraste.value(),
             tinta=self.combo_tinta.currentData(),
             color_tinta=self._color_tinta,
+            punto_minimo_mm=self.control_punto.value(),
+            hueco_minimo_mm=self.control_hueco.value(),
+            desgaste=self.control_desgaste.value(),
+            escala_desgaste_mm=self.control_escala_desgaste.value(),
+            semilla=self.casilla_semilla.value(),
         )
 
     def cargar_ajustes(self, ajustes: HalftoneSettings) -> None:
@@ -433,6 +485,11 @@ class HalftoneTool(Tool):
             self.control_contraste.setValue(ajustes.contraste)
             self.combo_tinta.setCurrentIndex(self.combo_tinta.findData(ajustes.tinta.value))
             self._color_tinta = ajustes.color_tinta
+            self.control_punto.setValue(ajustes.punto_minimo_mm)
+            self.control_hueco.setValue(ajustes.hueco_minimo_mm)
+            self.control_desgaste.setValue(ajustes.desgaste)
+            self.control_escala_desgaste.setValue(ajustes.escala_desgaste_mm)
+            self.casilla_semilla.setValue(ajustes.semilla)
         finally:
             self._cargando_controles = False
         self._cambio()
@@ -441,8 +498,14 @@ class HalftoneTool(Tool):
         if self._cargando_controles:
             return
         ajustes = self.ajustes_actuales()
-        pantalla = screen_for(ajustes)
-        self.etiqueta_trama.setText(f"{pantalla.lpi:.1f} LPI a {pantalla.angulo:.1f}°")
+        if ajustes.patron is Pattern.ESTOCASTICO:
+            self.etiqueta_trama.setText(f"Sin rejilla, grano de {grano_estocastico(ajustes)} px")
+        else:
+            pantalla = screen_for(ajustes)
+            self.etiqueta_trama.setText(f"{pantalla.lpi:.1f} LPI a {pantalla.angulo:.1f}°")
+        self.etiqueta_minimos.setText(
+            f"punto {mm_a_px(ajustes.punto_minimo_mm):.1f} px, hueco {mm_a_px(ajustes.hueco_minimo_mm):.1f} px"
+        )
         self.muestra_knockout.setPixmap(_muestra(self._knockout_mostrado(ajustes)))
         self.muestra_tinta.setPixmap(_muestra(ajustes.color_tinta))
         self._actualizar_estado()
@@ -535,6 +598,9 @@ class HalftoneTool(Tool):
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
         self.generacion_completa = -1
+        self._datos_distancia = None
+        self._vista_distancia = None
+        self.vista_distancia_lista = False
         self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
 
     def cambiar_ancho(self, pulgadas: float) -> None:
@@ -635,6 +701,9 @@ class HalftoneTool(Tool):
             if sesion.ajustes.quitar_fondo and sesion.ultimo_fondo is None:
                 mensaje += ". No se encontró un fondo sólido en el borde"
             self.informar(mensaje)
+            self.vista_distancia_lista = False
+            if self.accion_distancia.isChecked():
+                self._calcular_distancia()
         if self._pendiente or (self.sesion is not None and self.generacion_completa != self.sesion.generacion
                                and not self._temporizador.isActive()):
             self.calcular()
@@ -646,6 +715,86 @@ class HalftoneTool(Tool):
     @property
     def vista_al_dia(self) -> bool:
         return self.sesion is not None and self.generacion_completa == self.sesion.generacion
+
+    # Vista a distancia (spec 8.4): solo cambia lo que se muestra
+
+    def _alternar_distancia(self, activa: bool) -> None:
+        if not activa:
+            if self._vista is not None and self._antes is not None:
+                self.lienzo.capa.set_images(self._vista, self._antes.imagen)
+            return
+        if self.vista_distancia_lista and self._vista_distancia is not None:
+            self.lienzo.capa.set_images(self._vista_distancia, self._antes.imagen)
+        elif self.vista_al_dia:
+            self._calcular_distancia()
+
+    def _calcular_distancia(self) -> None:
+        if self.sesion is None or self._datos is None or self._calculando_distancia:
+            return
+        sesion, generacion = self.sesion, self.generacion_completa
+        datos = self._datos.copy()
+        ajustes = sesion.ajustes
+        camiseta = self._camiseta or self._knockout_mostrado(ajustes)
+        if ajustes.patron is Pattern.ESTOCASTICO:
+            sigma = float(grano_estocastico(ajustes))
+        else:
+            sigma = 0.5 * screen_for(ajustes).celda
+        self._calculando_distancia = True
+
+        def trabajo():
+            alto, ancho = datos.shape[:2]
+            reducida = distance_view(datos, camiseta, sigma)
+            ampliada = cv2.resize(reducida, (ancho, alto), interpolation=cv2.INTER_LINEAR)
+            return generacion, np.dstack([ampliada, np.full((alto, ancho), 255, np.uint8)])
+
+        ejecutar(
+            trabajo,
+            al_terminar=lambda r: self._distancia_lista(sesion, *r),
+            al_fallar=self._distancia_fallida,
+        )
+
+    def _distancia_lista(self, sesion, generacion: int, rgba: np.ndarray) -> None:
+        self._calculando_distancia = False
+        if sesion is not self.sesion or generacion != self.generacion_completa:
+            if self.accion_distancia.isChecked() and self.vista_al_dia:
+                self._calcular_distancia()
+            return
+        alto, ancho = rgba.shape[:2]
+        self._datos_distancia = np.ascontiguousarray(rgba)
+        self._vista_distancia = QImage(
+            self._datos_distancia.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888
+        )
+        self.vista_distancia_lista = True
+        if self.accion_distancia.isChecked():
+            self.lienzo.capa.set_images(self._vista_distancia, self._antes.imagen)
+            self.informar("Vista a distancia: así se percibe la prenda a 1 o 1.5 m")
+
+    def _distancia_fallida(self, mensaje: str) -> None:
+        self._calculando_distancia = False
+        self.informar(f"Error en la vista a distancia: {mensaje}")
+
+    # Carta de calibración (spec 8.3)
+
+    def exportar_carta(self, ruta: Path) -> Path:
+        ajustes = self.ajustes_actuales()
+        carta = calibration_chart(ajustes, self._knockout_mostrado(ajustes))
+        destino = save(carta, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION))
+        self.informar(f"Carta de calibración guardada en {destino.name}")
+        return destino
+
+    def _carta_dialogo(self) -> None:
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Carta de calibración", "carta-calibracion.png", "PNG (*.png)"
+        )
+        if ruta:
+            self.exportar_carta(Path(ruta))
+
+    def _otra_semilla(self) -> None:
+        actual = self.casilla_semilla.value()
+        nueva = actual
+        while nueva == actual:
+            nueva = random.randrange(0, 2**31 - 1)
+        self.casilla_semilla.setValue(nueva)
 
     # Vista
 
@@ -809,6 +958,10 @@ class HalftoneTool(Tool):
         self.control_restaurar.setEnabled(not unica)
         self.boton_elegir_tinta.setEnabled(unica)
         self.boton_tomar_tinta.setEnabled(hay and unica)
+        rejilla = self.combo_patron.currentData() != Pattern.ESTOCASTICO.value
+        for control in (self.control_lpi, self.control_angulo, self.casilla_rejilla):
+            control.setEnabled(rejilla)
+        self.accion_distancia.setEnabled(hay)
         cuentagotas = self._cuentagotas is not None
         self.lienzo.pintura_habilitada = hay and (cuentagotas or self._modo_borrador() is not None)
         self.lienzo.set_brush_radius(2.0 if cuentagotas else self._radio_px())

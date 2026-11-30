@@ -7,7 +7,7 @@ fondos con IA y convierte diseños a semitonos listos para imprimir, una imagen 
 
 **Dos herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.7.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.8.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-2-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -46,6 +46,7 @@ equipo) y se guarda para los siguientes usos.
 - [Uso](#uso)
   - [Quitar fondo](#quitar-fondo)
   - [Semitonos](#semitonos)
+  - [Vectorizar](#vectorizar)
   - [Línea de comandos](#línea-de-comandos)
 - [Modelos](#modelos)
 - [Rendimiento](#rendimiento)
@@ -82,8 +83,9 @@ fronteras estrictas:
 
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
-| **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG | Publicada (0.3.0) |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, ajuste de tono, modo de tinta única, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0 |
+| **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0 |
+| **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
 
 ## Instalación
 
@@ -179,6 +181,16 @@ en el lienzo es lo que se exporta.
 
 Rueda del ratón: zoom. Botón central: desplazar.
 
+**Preparar para DTF.** En **Exportar con opciones**, con PNG o WebP y fondo transparente, la
+casilla **Preparar para DTF (sin semitransparencias)** evita el halo blanco: el film imprime la
+base blanca también bajo los bordes semitransparentes del pelo o del matting. La exportación
+deja el alfa en 0 o 255 con el **Umbral** elegido, contrae el borde (**Contraer borde**, 1 px por
+defecto) para que el blanco no asome, y quita las motas sueltas menores que **Quitar motas**
+(0.25 mm). El lienzo sigue mostrando el borde suave para retocar, y la barra de estado informa
+cuántos píxeles semitransparentes se binarizaron. Con pelo fino, contraer 1 px borra los mechones
+de un píxel: bajar el umbral (por ejemplo, 30%) y contraer 0 conserva más pelo a cambio de algo
+de borde claro.
+
 ### Semitonos
 
 Prepara diseños para DTF o sublimación: elimina el color de la camiseta y convierte en puntos de
@@ -192,9 +204,10 @@ mientras se ajusta) y se exporta.
 |---|---|
 | **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
-| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas o puntos ondulados |
+| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
-| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y modo de tinta |
+| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta, punto y hueco mínimos (mm) y modo de tinta |
+| **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
 
@@ -204,8 +217,51 @@ puntos salen de un mismo color, elegido o tomado del arte: sirve para fotos y pa
 DTF de un color. Los presets **Una tinta blanca** (camiseta negra) y **Una tinta negra**
 (camiseta blanca) lo dejan listo.
 
+**Punto y hueco mínimos.** El DTF no sujeta el polvo en puntos de menos de unos 0.25 mm y los
+huecos muy pequeños se cierran al imprimir. La herramienta quita los puntos sueltos menores que
+el punto mínimo y rellena los huecos menores que el hueco mínimo, sin tocar las zonas sólidas ni
+lo protegido. Con 0 mm se desactiva.
+
+**Calibrar el tono una vez.** Cada impresora, film y polvo expanden el punto distinto, así que el
+semitono puede verse más claro u oscuro que el diseño. Para ajustarlo:
+
+1. Con la camiseta, la tinta y la trama que vas a usar, exporta **Carta de calibración...**.
+2. Imprímela y mírala a 1 o 1.5 m. Cada parche tiene arriba el color sólido y abajo su semitono,
+   con una fila por valor de peso.
+3. Elige la fila cuyo semitono se parece más al sólido en los tonos medios y usa ese **Peso del
+   punto**. Guárdalo en un preset.
+
+**Vista a distancia** (D) muestra en pantalla cómo se percibe la prenda a esa distancia; no cambia
+lo que se exporta.
+
 T alterna la vista sobre la camiseta o sobre transparencia; B muestra el original; Ctrl+Shift+S
 exporta un PNG RGBA con alfa binario (solo 0 o 255), como exige el film DTF.
+
+### Vectorizar
+
+Convierte un logo o arte plano (de 2 a 16 colores) en un vector: se imprime nítido a cualquier
+tamaño. No es para fotos: una foto se posteriza y la herramienta lo avisa.
+
+Se abre la imagen, se ajusta mirando la vista (se recalcula en segundo plano y se muestra
+ampliada para ver la suavidad de las curvas) y se exporta.
+
+| Grupo | Controles |
+|---|---|
+| **Limpieza** | Quitar artefactos de compresión, quitar el fondo sólido, quitarlo también dentro del arte (el interior de letras como O, A o D) y tolerancia |
+| **Colores** | Cantidad; la paleta muestra cada color y su porcentaje. **Reemplazar...** cambia un color, **Fusionar con...** une dos y **Restablecer** vuelve a la paleta detectada |
+| **Trazado** | Suavizado, quitar manchas, esquinas (más alto marca más vértices) y precisión de las curvas |
+| **Impresión** | Ancho en pulgadas para el PNG a 300 DPI (60 MP como máximo) |
+
+Pedir más colores de los que tiene el logo no ensucia el resultado: los píxeles de borde
+(mezclas entre colores vecinos o con el fondo) se reparten entre los colores reales. Con texto
+muy pequeño conviene bajar Suavizado y Quitar manchas.
+
+**Exportar SVG** (Ctrl+Shift+S) guarda el vector con su tamaño físico en pulgadas, para corte,
+bordado u otros programas. **Exportar PNG** (Ctrl+Shift+P) lo dibuja al ancho elegido a 300 DPI
+con alfa binario, listo para DTF o para abrir en Semitonos.
+
+El trazado es propio (OpenCV y numpy), sin dependencias nuevas: se evaluó VTracer y se descartó
+porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vectorizar.md`).
 
 ### Línea de comandos
 
@@ -234,7 +290,7 @@ verifica su SHA-256 y los guarda en `%LOCALAPPDATA%\ImageStudio\models`.
 | Matting clásico (pymatting) | Bordes de pelo y semitransparencias | Sin descarga | MIT |
 
 ViTMatte se evaluó y no se adopta: sus pesos públicos se entrenaron con un dataset de uso no
-comercial. Semitonos no usa IA.
+comercial. Semitonos y Vectorizar no usan IA.
 
 ## Rendimiento
 
@@ -265,11 +321,13 @@ En equipos con menos núcleos los tiempos de CPU suben.
 src/image_studio/
   core/                   Python puro: E/S de imagen, máscara, pinceles, historial, exportación
     halftone/             trama por umbral, knockout, limpieza y etapas del semitono
+    vector/               cuantización, trazado por capas, curvas Bézier, SVG y render
   engines/                ONNX Runtime, segmentadores, matting, modelos, detección del equipo
-  pipeline/               quitar fondo, sesiones, presets, caché de removedores
+  pipeline/               quitar fondo, sesiones de semitonos y vectorizar, presets, caché de removedores
   tools/                  herramientas de la suite (interfaz Tool)
     background_removal/   Quitar fondo
     halftone/             Semitonos
+    vectorize/            Vectorizar
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
@@ -343,6 +401,7 @@ versión vive solo en `pyproject.toml`.
 | 0.5.0 | Semitonos para DTF y sublimación |
 | 0.6.0 | Se retiran los lotes: todas las herramientas trabajan una imagen a la vez |
 | 0.7.0 | Semitonos: ajuste de tono y modo de tinta única |
+| 0.8.0 | Impresión DTF en Semitonos, exportar para DTF desde Quitar fondo y herramienta Vectorizar |
 
 Pendiente:
 

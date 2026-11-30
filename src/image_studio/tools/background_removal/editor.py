@@ -339,7 +339,11 @@ class EditorTool(Tool):
             return None
         limpiar = self.sesion.resultado is not None and self._ajustes_actuales().limpieza_color
         destino = self.sesion.export(ruta, ajustes, limpiar_color=limpiar)
-        self.informar(f"Guardado: {destino}")
+        conteo = self.sesion.ultimo_conteo_dtf
+        if conteo is None:
+            self.informar(f"Guardado: {destino}")
+        else:
+            self.informar(f"Guardado para DTF: {destino} ({conteo} píxeles semitransparentes binarizados)")
         return destino
 
     # Presets y exportación

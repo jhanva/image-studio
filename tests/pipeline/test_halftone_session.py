@@ -191,3 +191,55 @@ def test_vista_parcial_con_tono_y_tinta_unica_coincide_con_la_completa():
     assert sesion.contadores["cobertura_parcial"] == 1
     _, todo = sesion.render()
     np.testing.assert_array_equal(zona, todo[21:133, 37:211])
+
+
+def test_s20_vista_parcial_con_punto_y_hueco_minimos_coincide_con_la_completa():
+    ajustes = HalftoneSettings(punto_minimo_mm=0.6, hueco_minimo_mm=0.5, descartar=0, angulo=33, lpi=20)
+    for rect in ((37, 21, 211, 133), (0, 0, 64, 64), (250, 150, 300, 200)):
+        sesion = HalftoneSession(_doc(), ajustes)
+        _, zona = sesion.render(rect)
+        assert sesion.contadores["cobertura_parcial"] == 1
+        _, todo = sesion.render()
+        x0, y0, x1, y1 = rect
+        np.testing.assert_array_equal(zona, todo[y0:y1, x0:x1])
+
+
+def test_la_exportacion_aplica_el_punto_minimo(tmp_path):
+    sesion = HalftoneSession(_doc(), HalftoneSettings(punto_minimo_mm=0.5, descartar=0))
+    _, vista = sesion.render()
+    sin = HalftoneSession(_doc(), HalftoneSettings(punto_minimo_mm=0, descartar=0)).render()[1]
+    assert (vista[..., 3] > 0).sum() < (sin[..., 3] > 0).sum()
+
+
+def test_cambiar_el_punto_minimo_no_recalcula_la_cobertura():
+    sesion = HalftoneSession(_doc())
+    sesion.render()
+    antes = dict(sesion.contadores)
+    sesion.set_ajustes(HalftoneSettings(punto_minimo_mm=0.5, hueco_minimo_mm=0.3))
+    sesion.render()
+    for etapa in ("limpieza", "visible", "cobertura", "umbral"):
+        assert sesion.contadores[etapa] == antes.get(etapa, 0), etapa
+
+
+def test_desgaste_en_la_sesion_parcial_y_caches():
+    ajustes = HalftoneSettings(desgaste=40, escala_desgaste_mm=2, semilla=1)
+    sesion = HalftoneSession(_doc(), ajustes)
+    _, zona = sesion.render((37, 21, 211, 133))
+    _, todo = sesion.render()
+    np.testing.assert_array_equal(zona, todo[21:133, 37:211])
+    antes = dict(sesion.contadores)
+    sesion.set_ajustes(HalftoneSettings(desgaste=40, escala_desgaste_mm=2, semilla=2))
+    _, otra = sesion.render()
+    assert sesion.contadores["limpieza"] == antes["limpieza"]
+    assert sesion.contadores["cobertura"] == antes["cobertura"] + 1
+    assert not np.array_equal(todo, otra)
+
+
+def test_estocastico_recalcula_la_trama_al_cambiar_el_punto_minimo():
+    sesion = HalftoneSession(_doc(), HalftoneSettings(patron="estocastico", punto_minimo_mm=0.1))
+    _, a = sesion.render()
+    sesion.set_ajustes(HalftoneSettings(patron="estocastico", punto_minimo_mm=0.5))
+    _, b = sesion.render()
+    esperado = HalftoneSession(_doc(), HalftoneSettings(patron="estocastico", punto_minimo_mm=0.5)).render()[1]
+    np.testing.assert_array_equal(b, esperado)
+    assert not np.array_equal(a, b)

@@ -246,5 +246,57 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 ## 8. Herramientas posteriores
 
 - Semitonos para DTF y sublimación: [spec-semitonos.md](spec-semitonos.md).
+- Vectorizar logos y arte plano: [spec-vectorizar.md](spec-vectorizar.md).
 - 0.6.0: se retira el procesamiento por lotes (panel Lotes y comando `batch`). Toda la suite
   trabaja una imagen a la vez.
+- Exportar para DTF desde Quitar fondo: sección 9.
+
+## 9. Ampliación: exportar para DTF
+
+Estado: aprobada. Fecha: 2026-11-30.
+
+### 9.1 Motivo
+
+`core/export.py` guarda el alfa tal como sale del matting. En DTF la base blanca se imprime
+también bajo los píxeles semitransparentes y deja un halo claro alrededor del sujeto, sobre todo
+en pelo y bordes suaves. Hoy la única salida es exportar el recorte, abrirlo en Semitonos y usar
+Corte al 50% y Encoger borde: dos pasos y nada que lo sugiera.
+
+### 9.2 Diseño
+
+`ExportSettings` agrega:
+
+| Campo | Valor por defecto | Rango |
+|---|---|---|
+| `alfa_dtf` | no | sí / no |
+| `umbral_alfa` | 50% | 1 a 99% |
+| `contraer_px` | 1 | 0 a 5 |
+| `motas_mm` | 0.25 | 0 a 1 |
+
+Con `alfa_dtf` activo y fondo transparente (PNG o WebP), `compose` aplica en orden:
+
+1. **Binarizar**: alfa 255 donde `alpha >= umbral_alfa`, 0 en el resto.
+2. **Contraer**: erosiona `contraer_px` píxeles lo opaco (elemento en cruz) para que la base
+   blanca no asome por el borde.
+3. **Quitar motas**: elimina los componentes opacos (vecindad de 8) cuya caja delimitadora tiene
+   un lado mayor menor que `motas_mm * dpi / 25.4` píxeles, con el DPI de la exportación o 300
+   si no se indica.
+
+El RGB no cambia: la limpieza de color ya estimó el color del frente en el borde. Con fondo
+blanco, de color o JPG, `alfa_dtf` no tiene efecto, porque el fondo ya es opaco.
+
+Interfaz: en el diálogo de exportación, la casilla **Preparar para DTF (sin semitransparencias)**
+y, debajo, Umbral, Contraer borde y Quitar motas, habilitados solo con la casilla activa. La
+elección se recuerda como el resto de `ExportSettings`.
+
+La vista del editor no cambia: muestra el alfa suave para seguir retocando. La exportación
+informa en la barra de estado cuántos píxeles semitransparentes se binarizaron.
+
+### 9.3 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| V13 | Alfa binario | Con `alfa_dtf`, el PNG exportado solo contiene alfa 0 o 255 |
+| V14 | Contraer | Con `contraer_px = n`, ningún píxel opaco de la exportación está a menos de `n` px (distancia en cruz) de un píxel que la binarización dejó transparente |
+| V15 | Motas | Con `motas_mm` 0.25 a 300 DPI, no quedan componentes opacos con caja menor que 2.95 px |
+| V16 | Sin cambio por defecto | Con `alfa_dtf` desactivado, la exportación es idéntica a la de 0.7.0 |

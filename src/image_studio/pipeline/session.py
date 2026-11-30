@@ -36,6 +36,7 @@ class Pincel:
 class EditSession:
     def __init__(self, doc: ImageDoc):
         self.doc = doc
+        self.ultimo_conteo_dtf: int | None = None
         alto, ancho = doc.rgb.shape[:2]
         if doc.alpha is not None:
             self.alpha = doc.alpha.astype(np.float32, copy=True)
@@ -130,8 +131,13 @@ class EditSession:
         return self.history.redo()
 
     def export(self, ruta: str | Path, ajustes: ExportSettings, limpiar_color: bool) -> Path:
+        """Guarda el recorte. Con el paso DTF, `ultimo_conteo_dtf` queda con los semitransparentes
+        binarizados; sin él, queda en None."""
         rgb = decontaminate(self.doc.rgb, self.alpha) if limpiar_color else self.doc.rgb
-        return save(compose(rgb, self.alpha, ajustes), ruta, ajustes, self.doc.icc_profile)
+        informe: dict = {}
+        imagen = compose(rgb, self.alpha, ajustes, informe)
+        self.ultimo_conteo_dtf = informe.get("semitransparentes")
+        return save(imagen, ruta, ajustes, self.doc.icc_profile)
 
     def _aplicar(self, x: float, y: float) -> Rect | None:
         rect = footprint_rect(x, y, self._huella, self.alpha.shape)

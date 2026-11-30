@@ -75,3 +75,73 @@ def test_ruta_con_tildes_y_dpi(tmp_path):
 def test_formato_invalido():
     with pytest.raises(ValueError):
         ExportSettings(formato="gif")
+
+
+def _recorte_suave(n: int = 120):
+    """Círculo con borde suave de 6 px y motas sueltas, sobre transparente."""
+    import cv2
+
+    rgb = np.zeros((n, n, 3), np.uint8)
+    rgb[...] = (200, 150, 100)
+    y, x = np.mgrid[0:n, 0:n].astype(np.float32)
+    r = np.hypot(x - n / 2, y - n / 2)
+    alfa = np.clip((40 - r) / 6 + 0.5, 0, 1).astype(np.float32)
+    alfa[5, 5] = 1.0  # mota de 1 px
+    alfa[10:12, 100:102] = 1.0  # mota de 2 px
+    alfa[100:106, 10:16] = 1.0  # cuadro de 6 px, se conserva
+    return rgb, alfa
+
+
+def test_v13_alfa_binario_para_dtf(tmp_path):
+    rgb, alfa = _recorte_suave()
+    ajustes = ExportSettings(alfa_dtf=True)
+    ruta = save(compose(rgb, alfa, ajustes), tmp_path / "dtf.png", ajustes)
+    with Image.open(ruta) as imagen:
+        assert set(np.unique(np.asarray(imagen)[..., 3])) <= {0, 255}
+
+
+def test_v14_contraer_aleja_lo_opaco_del_borde():
+    import cv2
+
+    rgb, alfa = _recorte_suave()
+    for n in (1, 3):
+        salida = compose(rgb, alfa, ExportSettings(alfa_dtf=True, contraer_px=n, motas_mm=0))
+        binario = (alfa >= 0.5).astype(np.uint8)
+        distancia = cv2.distanceTransform(binario, cv2.DIST_L1, 3)
+        assert (distancia[salida[..., 3] == 255] > n).all()
+
+
+def test_v15_quita_motas_menores_que_el_minimo():
+    rgb, alfa = _recorte_suave()
+    salida = compose(rgb, alfa, ExportSettings(alfa_dtf=True, contraer_px=0, dpi=300))
+    assert salida[5, 5, 3] == 0 and (salida[10:12, 100:102, 3] == 0).all()
+    assert (salida[100:106, 10:16, 3] == 255).all()
+
+
+def test_v16_sin_dtf_la_salida_no_cambia():
+    rgb, alfa = _recorte_suave()
+    esperado = np.dstack([rgb, np.clip(alfa * 255.0 + 0.5, 0, 255).astype(np.uint8)])
+    np.testing.assert_array_equal(compose(rgb, alfa, ExportSettings()), esperado)
+
+
+def test_dtf_no_aplica_con_fondo_opaco_ni_jpg():
+    rgb, alfa = _recorte_suave()
+    for ajustes in (ExportSettings(alfa_dtf=True, fondo=Fondo.BLANCO), ExportSettings(alfa_dtf=True, formato="jpg")):
+        base = ExportSettings(fondo=ajustes.fondo, formato=ajustes.formato)
+        np.testing.assert_array_equal(compose(rgb, alfa, ajustes), compose(rgb, alfa, base))
+
+
+def test_informe_de_semitransparentes():
+    rgb, alfa = _recorte_suave()
+    informe = {}
+    compose(rgb, alfa, ExportSettings(alfa_dtf=True), informe)
+    alfa8 = np.clip(alfa * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    assert informe["semitransparentes"] == int(((alfa8 > 0) & (alfa8 < 255)).sum()) > 0
+
+
+@pytest.mark.parametrize(
+    "cambio", [{"umbral_alfa": 0}, {"umbral_alfa": 1}, {"contraer_px": 6}, {"contraer_px": -1}, {"motas_mm": 1.5}]
+)
+def test_rangos_de_dtf(cambio):
+    with pytest.raises(ValueError):
+        ExportSettings(**cambio)

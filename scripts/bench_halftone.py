@@ -88,6 +88,26 @@ def main() -> None:
     )
     print("S1", "cumple" if total_u <= 1.5 else "NO cumple", "| S2", "cumple" if t_rect_u <= 0.3 else "NO cumple")
 
+    print("Ampliación: impresión DTF (spec 8)")
+    from image_studio.core.halftone.noise import blue_noise_tile
+    from image_studio.core.halftone.preview import distance_view
+    from image_studio.core.halftone.render import ink_mask, min_feature, wear_noise
+    from image_studio.core.halftone.settings import mm_a_px
+
+    tinta = ink_mask(cov, umbral)
+    vis = visible > 0
+    d_p, d_h = mm_a_px(0.25), mm_a_px(0.15)
+    _, t_8b = _medir("Paso 8b punto y hueco mínimos (S21 <= 150)", lambda: min_feature(tinta, cov, vis, d_p, d_h))
+    _, t_bn = _medir("Baldosa de ruido azul 128 (una vez)", lambda: blue_noise_tile.__wrapped__(128), 1)
+    est = HalftoneSettings(patron=Pattern.ESTOCASTICO)
+    _medir("E4 umbral estocástico", lambda: threshold_field(completo, est))
+    desg = HalftoneSettings(quitar_fondo=True, desgaste=30)
+    ruido, _ = _medir("Campo de ruido del desgaste (en caché)", lambda: wear_noise(alpha.shape, desg))
+    _medir("E3 cobertura con desgaste", lambda: coverage_map(rgb, visible, marcas, desg, NEGRO, ruido))
+    salida = compose_output(rgb, cov, umbral, NEGRO, 0.5)
+    _medir("Vista a distancia (2 MP)", lambda: distance_view(salida, NEGRO, 4.3))
+    print("S21", "cumple" if t_8b <= 0.15 else "NO cumple")
+
 
 if __name__ == "__main__":
     main()
