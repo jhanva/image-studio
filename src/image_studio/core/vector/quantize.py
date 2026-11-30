@@ -6,7 +6,6 @@ import cv2
 import numpy as np
 
 Color = tuple[int, int, int]
-_FILAS_TROZO = 512
 _COLORES_FOTO = 64
 _ERROR_FOTO = 4.0
 _MEZCLA_DE = 6.0
@@ -21,25 +20,44 @@ def clean(rgb: np.ndarray) -> np.ndarray:
     return cv2.bilateralFilter(cv2.bilateralFilter(rgb, 5, 25, 5), 5, 25, 5)
 
 
+def _distintos(pixeles: np.ndarray, limite: int, semilla: int = 0) -> np.ndarray | None:
+    """Colores distintos (n x 3) si son `limite` o menos; None si hay más.
+
+    Empaqueta cada RGB en un entero y mira primero una muestra: si ya supera el límite, no cuenta
+    todo (np.unique por filas sobre millones de píxeles es lento).
+    """
+    empaquetados = (
+        pixeles[:, 0].astype(np.uint32) << 16 | pixeles[:, 1].astype(np.uint32) << 8 | pixeles[:, 2]
+    )
+    if len(empaquetados) > 200_000:
+        muestra = np.random.default_rng(semilla).choice(empaquetados, 200_000, replace=False)
+        if len(np.unique(muestra)) > limite:
+            return None
+    unicos = np.unique(empaquetados)
+    if len(unicos) > limite:
+        return None
+    return np.stack([unicos >> 16 & 255, unicos >> 8 & 255, unicos & 255], 1).astype(np.uint8)
+
+
 def _a_lab(rgb: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(rgb.astype(np.float32) / np.float32(255.0), cv2.COLOR_RGB2LAB)
 
 
 def _asignar(lab: np.ndarray, centros: np.ndarray, visible: np.ndarray) -> tuple[np.ndarray, float]:
-    """Índice del centro más cercano por píxel (-1 en lo invisible) y error medio en ΔE."""
-    alto, ancho = visible.shape
-    indices = np.full((alto, ancho), -1, np.int16)
-    suma, cuenta = 0.0, 0
-    for y in range(0, alto, _FILAS_TROZO):
-        trozo = lab[y : y + _FILAS_TROZO]
-        d = np.linalg.norm(trozo[:, :, None, :] - centros[None, None, :, :], axis=-1)
-        mejor = d.argmin(-1).astype(np.int16)
-        vis = visible[y : y + _FILAS_TROZO]
-        indices[y : y + _FILAS_TROZO][vis] = mejor[vis]
-        if vis.any():
-            suma += float(d.min(-1)[vis].sum())
-            cuenta += int(vis.sum())
-    return indices, suma / max(1, cuenta)
+    """Índice del centro más cercano por píxel (-1 en lo invisible) y error medio en ΔE.
+
+    Distancia al cuadrado con producto de matrices: |x|^2 - 2 x.c + |c|^2.
+    """
+    indices = np.full(visible.shape, -1, np.int16)
+    puntos = lab[visible].astype(np.float32)
+    if len(puntos) == 0:
+        return indices, 0.0
+    c = centros.astype(np.float32)
+    d2 = (puntos * puntos).sum(1, keepdims=True) - 2.0 * (puntos @ c.T) + (c * c).sum(1)[None, :]
+    mejor = d2.argmin(1)
+    minimo = np.sqrt(np.maximum(d2[np.arange(len(puntos)), mejor], 0.0))
+    indices[visible] = mejor.astype(np.int16)
+    return indices, float(minimo.mean())
 
 
 def _distancia_a_segmento(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
@@ -83,8 +101,8 @@ def kmeans_lab(
     muestras = lab[visible]
     if len(muestras) == 0:
         return np.zeros((0, 3), np.uint8), np.full(visible.shape, -1, np.int16), 0.0
-    distintos = np.unique(rgb[visible], axis=0)
-    if len(distintos) <= colores:
+    distintos = _distintos(rgb[visible], colores, semilla)
+    if distintos is not None:
         centros = _a_lab(distintos[None])[0]
     else:
         rng = np.random.default_rng(semilla)
@@ -103,15 +121,28 @@ def kmeans_lab(
         centros = np.delete(centros, borde, axis=0)
         indices, error = _asignar(lab, centros, visible)
     # El color de cada entrada es la media RGB del 50% de sus píxeles más cercanos al centro:
-    # fiel al original, sin mezclar canales y sin el sesgo de los píxeles de borde.
+    # fiel al original, sin mezclar canales y sin el sesgo de los píxeles de borde. Se calcula sobre
+    # una muestra de hasta max_muestras píxeles visibles.
+    posiciones = np.flatnonzero(visible.ravel())
+    if len(posiciones) > max_muestras:
+        posiciones = np.random.default_rng(semilla).choice(posiciones, max_muestras, replace=False)
+    grupo_m = indices.ravel()[posiciones]
+    lab_m = lab.reshape(-1, 3)[posiciones]
+    rgb_m = rgb.reshape(-1, 3)[posiciones]
+    distancia_m = np.linalg.norm(lab_m - centros[grupo_m], axis=1)
     usados = np.unique(indices[indices >= 0])
     paleta = np.zeros((len(usados), 3), np.uint8)
     renumerar = np.full(len(centros), -1, np.int16)
     for nuevo, viejo in enumerate(usados):
         renumerar[viejo] = nuevo
-        grupo = indices == viejo
-        distancia = np.linalg.norm(lab[grupo] - centros[viejo], axis=1)
-        cercanos = rgb[grupo][distancia <= np.median(distancia)]
+        propios = grupo_m == viejo
+        if not propios.any():  # grupo diminuto que no cayó en la muestra
+            propios = indices.ravel() == viejo
+            colores_g = rgb.reshape(-1, 3)[propios]
+            paleta[nuevo] = np.round(colores_g.mean(axis=0)).astype(np.uint8)
+            continue
+        d = distancia_m[propios]
+        cercanos = rgb_m[propios][d <= np.median(d)]
         paleta[nuevo] = np.round(cercanos.mean(axis=0)).astype(np.uint8)
     indices = np.where(indices >= 0, renumerar[np.maximum(indices, 0)], -1).astype(np.int16)
     return paleta, indices, error
@@ -139,4 +170,4 @@ def posterization_warning(rgb: np.ndarray, visible: np.ndarray, error: float) ->
     """True si la imagen parece una foto o un degradado: muchos colores y error de cuantización alto."""
     if error < _ERROR_FOTO:
         return False
-    return len(np.unique(rgb[visible], axis=0)) > _COLORES_FOTO
+    return _distintos(rgb[visible], _COLORES_FOTO) is None

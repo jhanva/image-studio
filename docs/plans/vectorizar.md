@@ -159,4 +159,40 @@ Suite completa, prueba manual en la app con un logo sintético y PR a `develop`.
 
 ## Mediciones
 
-Pendiente (tarea 9).
+`scripts/bench_vector.py`, logo sintético de 2000x2000 con 6 colores (círculos, rectángulos y
+texto con antialiasing), equipo del autor, 2026-11-30, dos ejecuciones:
+
+| Paso | Ejecución 1 | Ejecución 2 |
+|---|---|---|
+| Primer cálculo completo (V1 a V4) | 4535 ms | 4587 ms |
+| Cambiar la precisión (solo V4) | 1489 ms | 1601 ms |
+| Cambiar los colores (V2 a V4) | 1973 ms | 2226 ms |
+| Vista a 1600 px | 232 ms | 196 ms |
+| **T3 (<= 5 s), peor caso** | **4.53 s** | **4.59 s** |
+
+Resultado: 5 capas, 184 contornos, unas 1700 curvas.
+
+La primera medición dio 9.7 s. Optimizaciones aplicadas:
+
+- asignación de colores con producto de matrices y distancia al cuadrado, en lugar de un array
+  de distancias de cuatro dimensiones;
+- conteo de colores distintos con RGB empaquetado en un entero y una muestra previa, en lugar
+  de `np.unique` por filas;
+- color de cada entrada de la paleta calculado sobre una muestra de 200 mil píxeles;
+- base de Bernstein calculada una vez por parametrización y reutilizada con productos de
+  matrices; Newton-Raphson con 4 iteraciones en lugar de 12. T1 sigue cumpliéndose.
+
+Calidad (T1), IoU mínimo por color a 4x: círculos 0.989, polígonos 0.991, letras 0.974.
+
+Decisiones tomadas durante la implementación y reflejadas en la spec:
+
+- **Sin mediana en la limpieza**: por canal inventaba colores donde se tocan dos colores (un
+  magenta entre un rojo y un azul). Quedan dos pasadas de bilateral.
+- **Grupos de borde**: al pedir más colores de los que tiene el logo, k-means creaba grupos con
+  los píxeles de borde, que se trazaban como contornos finos de color falso. Se reparten entre
+  los demás.
+- **Esquinas**: el giro se mide en los tramos que rodean el punto, saltando la zona redondeada,
+  y el vértice se restaura intersecando esos tramos. Valor por defecto 95 grados.
+- **Render**: los contornos se desplazan medio píxel hacia la tinta para compensar el redondeo
+  de `fillPoly`; el margen de la máscara repite el borde para que las formas que tocan el marco
+  lo cubran.
