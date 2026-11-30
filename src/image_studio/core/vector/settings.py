@@ -22,7 +22,7 @@ class VectorSettings:
     colores: int = 6
     suavizado: float = 1.0
     quitar_manchas: float = 16.0
-    esquinas: float = 100.0
+    esquinas: float = 95.0
     precision: float = 0.5
 
     def __post_init__(self) -> None:

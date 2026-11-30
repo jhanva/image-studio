@@ -1,0 +1,124 @@
+"""Trazado propio por capas apiladas (spec-vectorizar 3.3)."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from image_studio.core.vector.bezier import fit_closed, fit_cubic
+from image_studio.core.vector.settings import VectorSettings
+
+_MARGEN = 3  # px de relleno alrededor para que las formas que tocan el borde se cierren
+
+
+@dataclass(frozen=True)
+class Layer:
+    color: tuple[int, int, int]
+    contornos: list[list[np.ndarray]]  # cada contorno: curvas cúbicas 4 x 2 que se cierran
+
+
+def layer_order(indices: np.ndarray, n: int) -> list[int]:
+    """Índices de la paleta de mayor a menor área (los grandes van abajo)."""
+    areas = np.bincount(indices[indices >= 0].ravel(), minlength=n)
+    return [int(i) for i in np.argsort(-areas, kind="stable") if areas[i] > 0]
+
+
+def subpixel_contours(mascara: np.ndarray, suavizado: float) -> list[tuple[np.ndarray, bool]]:
+    """Contornos (puntos N x 2 en coordenadas de imagen, es_hueco) del borde suavizado al 50%."""
+    alto, ancho = mascara.shape
+    k = 4 if alto * ancho <= 1_000_000 else 2
+    campo = np.pad(mascara.astype(np.float32), _MARGEN)
+    campo = cv2.GaussianBlur(campo, (0, 0), suavizado)
+    ampliado = cv2.resize(campo, (campo.shape[1] * k, campo.shape[0] * k), interpolation=cv2.INTER_LINEAR)
+    binario = (ampliado >= 0.5).astype(np.uint8)
+    contornos, jerarquia = cv2.findContours(binario, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    salida = []
+    for i, c in enumerate(contornos):
+        if len(c) < 3:
+            continue
+        # El centro del píxel ampliado j está en (j + 0.5) / k; un píxel i de la imagen ocupa [i, i + 1].
+        puntos = (c[:, 0, :].astype(np.float64) + 0.5) / k - _MARGEN
+        salida.append((puntos, bool(jerarquia[0][i][3] != -1)))
+    return salida
+
+
+def _area(puntos: np.ndarray) -> float:
+    x, y = puntos[:, 0], puntos[:, 1]
+    return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def resample(puntos: np.ndarray, paso: float = 1.0) -> np.ndarray:
+    """Contorno cerrado remuestreado a `paso` px por longitud de arco (sin repetir el primero)."""
+    cerrado = np.vstack([puntos, puntos[:1]])
+    d = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(cerrado, axis=0), axis=1))])
+    total = d[-1]
+    n = max(4, int(round(total / paso)))
+    t = np.linspace(0.0, total, n, endpoint=False)
+    return np.stack([np.interp(t, d, cerrado[:, 0]), np.interp(t, d, cerrado[:, 1])], 1)
+
+
+def find_corners(puntos: np.ndarray, esquinas: float, suavizado: float) -> list[int]:
+    """Índices de las esquinas de un contorno cerrado remuestreado a 1 px."""
+    if esquinas <= 0:
+        return []
+    n = len(puntos)
+    # Se compara la dirección de los tramos a cada lado, saltando la zona que el suavizado
+    # redondea (unos 2 * suavizado px): así una esquina de 90 grados mide 90 con cualquier suavizado.
+    salto = max(1, math.ceil(2 * suavizado))
+    k = salto + 4
+    if n < 2 * k + 1:
+        return []
+    a = np.roll(puntos, salto, axis=0) - np.roll(puntos, k, axis=0)
+    b = np.roll(puntos, -k, axis=0) - np.roll(puntos, -salto, axis=0)
+    coseno = (a * b).sum(1) / np.maximum(np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1), 1e-12)
+    giro = np.degrees(np.arccos(np.clip(coseno, -1.0, 1.0)))
+    umbral = 180.0 - esquinas
+    resultado: list[int] = []
+    for i in np.flatnonzero(giro > umbral):
+        ventana = giro[[(i + j) % n for j in range(-k, k + 1)]]
+        cerca = any(min(abs(i - r), n - abs(i - r)) <= k for r in resultado)
+        if giro[i] >= ventana.max() and not cerca:
+            resultado.append(int(i))
+    return sorted(resultado)
+
+
+def _ajustar_contorno(puntos: np.ndarray, ajustes: VectorSettings) -> list[np.ndarray]:
+    p = resample(puntos)
+    esquinas = find_corners(p, ajustes.esquinas, ajustes.suavizado)
+    if not esquinas:
+        return fit_closed(p, ajustes.precision)
+    p = np.roll(p, -esquinas[0], axis=0)
+    cortes = [e - esquinas[0] for e in esquinas] + [len(p)]
+    cerrado = np.vstack([p, p[:1]])
+    curvas: list[np.ndarray] = []
+    for inicio, fin in zip(cortes, cortes[1:]):
+        curvas += fit_cubic(cerrado[inicio : fin + 1], ajustes.precision)
+    return curvas
+
+
+def trace(indices: np.ndarray, paleta: np.ndarray, ajustes: VectorSettings) -> list[Layer]:
+    """Capas de abajo hacia arriba; la capa i cubre su color y todos los que van encima."""
+    orden = layer_order(indices, len(paleta))
+    if not orden:
+        return []
+    # Una entrada extra al final: el índice -1 (invisible) cae ahí y tiene rango -1.
+    rango = np.full(len(paleta) + 1, -1, np.int32)
+    for posicion, indice in enumerate(orden):
+        rango[indice] = posicion
+    rangos = rango[indices]
+    capas = []
+    for posicion, indice in enumerate(orden):
+        mascara = rangos >= posicion
+        contornos = []
+        for puntos, _hueco in subpixel_contours(mascara, ajustes.suavizado):
+            if len(puntos) < 4 or _area(puntos) < ajustes.quitar_manchas:
+                continue
+            curvas = _ajustar_contorno(puntos, ajustes)
+            if curvas:
+                contornos.append(curvas)
+        if contornos:
+            capas.append(Layer(tuple(int(c) for c in paleta[indice]), contornos))
+    return capas

@@ -94,9 +94,11 @@ Entrada: índices de color por píxel (`int16`, -1 en lo transparente) y la pale
    que se llevan a coordenadas de la imagen (un píxel `i` ocupa `[i, i + 1]`).
 4. **Manchas**: se descartan los contornos (exteriores y huecos) de área menor que
    `quitar_manchas` px².
-5. **Esquinas**: sobre el contorno remuestreado a 1 px de paso, el ángulo de giro en cada punto
-   se mide con vecinos a `max(2, 2 * suavizado)` px; los puntos con giro mayor que
-   `180 - esquinas` grados que son máximos locales son esquinas.
+5. **Esquinas**: sobre el contorno remuestreado a 1 px de paso, el giro en cada punto es el
+   ángulo entre los tramos que lo rodean, saltando la zona que redondea el suavizado
+   (`ceil(2 * suavizado)` px) y tomando 4 px a cada lado. Los puntos con giro mayor que
+   `180 - esquinas` grados que son máximos locales son esquinas. Así una esquina de 90 grados
+   mide 90 con cualquier suavizado, y un círculo de 6 px de radio mide unos 81.
 6. **Curvas**: cada tramo entre esquinas se ajusta con Bézier cúbicas por el método de
    Schneider (mínimos cuadrados con reparametrización de Newton y división recursiva) con un
    error máximo de `precision` px. Un contorno sin esquinas se ajusta como curva cerrada.
@@ -113,7 +115,7 @@ Entrada: índices de color por píxel (`int16`, -1 en lo transparente) y la pale
 | Colores | 6 | 2 a 16 | 3.1, paso 4 |
 | Suavizado | 1.0 px | 0.3 a 3 px | 3.3, paso 3 |
 | Quitar manchas | 16 px² | 0 a 400 px² | 3.3, paso 4 |
-| Esquinas | 100° | 0 a 180° | 3.3, paso 5 (0: ninguna esquina, todo curvo; 180: toda dirección que gira es esquina) |
+| Esquinas | 95° | 0 a 180° | 3.3, paso 5 (0: ninguna esquina, todo curvo; 180: toda dirección que gira es esquina) |
 | Precisión | 0.5 px | 0.1 a 3 px | 3.3, paso 6 |
 
 La paleta editada (reemplazos y fusiones) es parte de la sesión, no de los ajustes.

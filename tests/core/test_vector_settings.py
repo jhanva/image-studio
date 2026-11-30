@@ -8,7 +8,7 @@ from image_studio.core.vector.settings import VectorSettings
 def test_valores_por_defecto():
     a = VectorSettings()
     assert a.limpiar and a.quitar_fondo and a.tolerancia == 8.0
-    assert (a.colores, a.suavizado, a.quitar_manchas, a.esquinas, a.precision) == (6, 1.0, 16.0, 100.0, 0.5)
+    assert (a.colores, a.suavizado, a.quitar_manchas, a.esquinas, a.precision) == (6, 1.0, 16.0, 95.0, 0.5)
 
 
 @pytest.mark.parametrize(
