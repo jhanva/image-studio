@@ -18,6 +18,7 @@ _MARGEN = 3  # px de relleno alrededor para que las formas que tocan el borde se
 class Layer:
     color: tuple[int, int, int]
     contornos: list[list[np.ndarray]]  # cada contorno: curvas cúbicas 4 x 2 que se cierran
+    huecos: list[bool]  # True si el contorno del mismo índice es un hueco
 
 
 def layer_order(indices: np.ndarray, n: int) -> list[int]:
@@ -85,17 +86,37 @@ def find_corners(puntos: np.ndarray, esquinas: float, suavizado: float) -> list[
     return sorted(resultado)
 
 
+def _vertice(p: np.ndarray, c: int, salto: int, k: int) -> np.ndarray:
+    """Vértice nítido de la esquina c: intersección de las rectas de los tramos a cada lado."""
+    n = len(p)
+    a0, a1 = p[(c - k) % n], p[(c - salto) % n]
+    b0, b1 = p[(c + salto) % n], p[(c + k) % n]
+    da, db = a1 - a0, b1 - b0
+    det = da[0] * db[1] - da[1] * db[0]
+    if abs(det) < 1e-9:
+        return p[c]
+    t = ((b0[0] - a0[0]) * db[1] - (b0[1] - a0[1]) * db[0]) / det
+    v = a0 + t * da
+    # Una intersección lejana (tramos casi paralelos) no es un vértice fiable.
+    return v if np.linalg.norm(v - p[c]) <= 2 * k else p[c]
+
+
 def _ajustar_contorno(puntos: np.ndarray, ajustes: VectorSettings) -> list[np.ndarray]:
     p = resample(puntos)
     esquinas = find_corners(p, ajustes.esquinas, ajustes.suavizado)
     if not esquinas:
         return fit_closed(p, ajustes.precision)
-    p = np.roll(p, -esquinas[0], axis=0)
-    cortes = [e - esquinas[0] for e in esquinas] + [len(p)]
-    cerrado = np.vstack([p, p[:1]])
+    n = len(p)
+    salto = max(1, math.ceil(2 * ajustes.suavizado))
+    vertices = [_vertice(p, c, salto, salto + 4) for c in esquinas]
     curvas: list[np.ndarray] = []
-    for inicio, fin in zip(cortes, cortes[1:]):
-        curvas += fit_cubic(cerrado[inicio : fin + 1], ajustes.precision)
+    for i, c in enumerate(esquinas):
+        siguiente = esquinas[(i + 1) % len(esquinas)]
+        fin = siguiente if siguiente > c else siguiente + n
+        # Entre dos vértices van los puntos del tramo sin la zona que el suavizado redondea.
+        interior = [p[j % n] for j in range(c + salto, fin - salto + 1)]
+        tramo = np.array([vertices[i], *interior, vertices[(i + 1) % len(esquinas)]])
+        curvas += fit_cubic(tramo, ajustes.precision)
     return curvas
 
 
@@ -112,13 +133,14 @@ def trace(indices: np.ndarray, paleta: np.ndarray, ajustes: VectorSettings) -> l
     capas = []
     for posicion, indice in enumerate(orden):
         mascara = rangos >= posicion
-        contornos = []
-        for puntos, _hueco in subpixel_contours(mascara, ajustes.suavizado):
+        contornos, huecos = [], []
+        for puntos, hueco in subpixel_contours(mascara, ajustes.suavizado):
             if len(puntos) < 4 or _area(puntos) < ajustes.quitar_manchas:
                 continue
             curvas = _ajustar_contorno(puntos, ajustes)
             if curvas:
                 contornos.append(curvas)
+                huecos.append(hueco)
         if contornos:
-            capas.append(Layer(tuple(int(c) for c in paleta[indice]), contornos))
+            capas.append(Layer(tuple(int(c) for c in paleta[indice]), contornos, huecos))
     return capas
