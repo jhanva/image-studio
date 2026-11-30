@@ -83,7 +83,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG | Publicada (0.3.0) |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, ajuste de tono, modo de tinta única, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0 |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en `develop` |
 
 ## Instalación
 
@@ -192,9 +192,10 @@ mientras se ajusta) y se exporta.
 |---|---|
 | **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
-| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas o puntos ondulados |
+| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
-| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y modo de tinta |
+| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta, punto y hueco mínimos (mm) y modo de tinta |
+| **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
 
@@ -203,6 +204,23 @@ mientras se ajusta) y se exporta.
 puntos salen de un mismo color, elegido o tomado del arte: sirve para fotos y para serigrafía o
 DTF de un color. Los presets **Una tinta blanca** (camiseta negra) y **Una tinta negra**
 (camiseta blanca) lo dejan listo.
+
+**Punto y hueco mínimos.** El DTF no sujeta el polvo en puntos de menos de unos 0.25 mm y los
+huecos muy pequeños se cierran al imprimir. La herramienta quita los puntos sueltos menores que
+el punto mínimo y rellena los huecos menores que el hueco mínimo, sin tocar las zonas sólidas ni
+lo protegido. Con 0 mm se desactiva.
+
+**Calibrar el tono una vez.** Cada impresora, film y polvo expanden el punto distinto, así que el
+semitono puede verse más claro u oscuro que el diseño. Para ajustarlo:
+
+1. Con la camiseta, la tinta y la trama que vas a usar, exporta **Carta de calibración...**.
+2. Imprímela y mírala a 1 o 1.5 m. Cada parche tiene arriba el color sólido y abajo su semitono,
+   con una fila por valor de peso.
+3. Elige la fila cuyo semitono se parece más al sólido en los tonos medios y usa ese **Peso del
+   punto**. Guárdalo en un preset.
+
+**Vista a distancia** (D) muestra en pantalla cómo se percibe la prenda a esa distancia; no cambia
+lo que se exporta.
 
 T alterna la vista sobre la camiseta o sobre transparencia; B muestra el original; Ctrl+Shift+S
 exporta un PNG RGBA con alfa binario (solo 0 o 255), como exige el film DTF.
