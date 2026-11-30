@@ -281,7 +281,91 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 | S11 | Deshacer | 50 trazos de borrador deshechos devuelven la `EraseMask` original exacta |
 | S12 | Fronteras | `core/halftone` y los módulos nuevos de `pipeline` no importan PySide6 |
 
-## 7. Siguiente paso
+## 7. Ampliación: tinta única y ajuste de tono
+
+Estado: aprobada. Fecha: 2026-11-30.
+
+### 7.1 Motivo
+
+La herramienta convierte en puntos la distancia al color de la camiseta y conserva el color
+original del arte. Las plantillas comerciales de semitono "knockout" para Photoshop resuelven
+otro caso frecuente: una foto o un arte pasa a **una sola tinta** sobre fondo transparente, con
+el tamaño del punto según la luminosidad. Ese caso sirve para serigrafía de una pantalla, para
+DTF de un color y para fotos sobre camisetas oscuras con tinta blanca. Hoy se puede aproximar
+con knockout blanco y restaurar 0%, pero los puntos salen del color original y la distancia
+por canal (`max(d_r, d_g, d_b)`) no sigue la luminosidad percibida.
+
+Esas plantillas también ajustan **brillo y contraste** antes de tramar. `alcance` y `peso`
+cubren parte de eso, pero una foto con poco contraste necesita estirar los tonos medios antes
+de calcular la cobertura.
+
+### 7.2 Ajuste de tono
+
+Dos parámetros nuevos, `brillo` y `contraste`, en [-100, 100], los dos con 0 por defecto. Se
+aplican al RGB antes del paso 2 de 3.1, con la misma tabla de 256 entradas para cada canal:
+
+```
+f = 2 ** (contraste / 50)                      # de 0.25 a 4
+v' = clip((v / 255 - 0.5) * f + 0.5 + brillo / 200, 0, 1) * 255
+```
+
+- El RGB ajustado solo alimenta la distancia y la cobertura (pasos 2 y 3). El color de los
+  puntos en el modo de color original y la restauración del paso 9 usan el RGB sin ajustar, así
+  que el tono cambia dónde hay tinta y no el color de la tinta.
+- Con `brillo = contraste = 0` la tabla es la identidad y el resultado es idéntico al actual.
+- El knockout se mide sobre la imagen ajustada. Con tono distinto de 0, un píxel del color
+  exacto de la camiseta puede llevar tinta; S4 se exige solo con el tono neutro.
+
+### 7.3 Modo de tinta
+
+Parámetro nuevo `tinta` (`TintMode`): `original` (por defecto, comportamiento actual) o `unica`.
+En modo `unica`, más el color `color_tinta`:
+
+1. **Distancia por luminancia** en lugar del paso 2: `Y = 0.299 R + 0.587 G + 0.114 B` sobre el
+   RGB ajustado (7.2), y `Y_k` la luminancia del color de la camiseta `k`.
+   `d = (Y - Y_k) / (255 - Y_k)` si `Y > Y_k`, y `d = (Y_k - Y) / Y_k` si `Y < Y_k` (0 si el
+   denominador es 0). Con knockout blanco, `d` es la oscuridad de la imagen; con knockout
+   negro, su claridad, que es lo que pide una tinta blanca sobre camiseta negra.
+2. Los pasos 3 a 8 no cambian (cobertura, semitransparencia, descartar, bordes limpios,
+   Proteger y trama).
+3. **Salida**: todo píxel con tinta toma `color_tinta`; el paso 9 (restaurar) no se aplica y
+   su control queda deshabilitado. Los píxeles con Proteger salen sólidos con `color_tinta`.
+   El alfa sigue siendo binario como en el paso 10.
+
+`color_tinta` se elige con un botón de color o con el cuentagotas; por defecto es negro.
+
+### 7.4 Cambios en datos, caché e interfaz
+
+| Lugar | Cambio |
+|---|---|
+| `HalftoneSettings` (3.4) | Campos `brillo`, `contraste`, `tinta` y `color_tinta` con rangos y validación. Los presets guardados antes de la ampliación siguen cargando: `from_dict` ignora claves desconocidas y los campos nuevos toman su valor por defecto |
+| `TintMode` (3.4) | Enum nuevo: `original` o `unica` |
+| Presets incluidos | **Una tinta blanca** (knockout negro, tinta única blanca) y **Una tinta negra** (knockout blanco, tinta única negra) |
+| Caché (3.6) | `brillo`, `contraste` y `tinta` recalculan desde E3. `color_tinta` solo recalcula E5 |
+| `knockout.py` | Tabla de tono y distancia por luminancia |
+| `render.py` | Salida de un solo color cuando `tinta` es `unica` |
+| Panel (3.7) | Grupo **Tono** con brillo y contraste; selector **Tinta** (Color original / Tinta única) con su color. El cuentagotas suma el destino "color de tinta" |
+
+Ninguna otra herramienta cambia y `core/halftone` sigue sin importar PySide6.
+
+### 7.5 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S13 | Tono neutro | Con `brillo = contraste = 0`, la salida es idéntica píxel a píxel a la de antes de la ampliación para las imágenes sintéticas de las pruebas existentes |
+| S14 | Tinta única | En modo `unica`, la exportación solo contiene píxeles con alfa 0 o píxeles con alfa 255 y RGB igual a `color_tinta` |
+| S15 | Linealidad por luminancia | Knockout blanco, tinta única, `alcance` 100%, `peso` 0 y descartar 0: en zonas grises planas de 512x512 con luminancia `Y`, la fracción de píxeles con tinta difiere de `(255 - Y) / 255` en menos de 0.02 |
+| S16 | Contraste | Con `contraste > 0`, la distancia entre la cobertura de dos grises planos simétricos respecto a 128 crece frente a `contraste = 0` |
+| S17 | Caché | Cambiar solo `color_tinta` no recalcula E1 a E4 (test con contadores) |
+
+### 7.6 Excluido de la ampliación
+
+- Más patrones decorativos: los siete actuales cubren la producción y cada patrón nuevo exige
+  su tabla CDF y su prueba de linealidad. Se reconsidera aparte si hace falta.
+- Curvas de tono libres o niveles por canal.
+- Varias tintas o separación por colores.
+
+## 8. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
-`plan`.
+`plan`. La ampliación de la sección 7, ya aprobada, se planifica aparte.
