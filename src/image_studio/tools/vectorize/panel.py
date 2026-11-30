@@ -1,0 +1,451 @@
+"""Herramienta Vectorizar: paleta editable, trazado propio y exportación SVG o PNG (spec-vectorizar)."""
+
+from __future__ import annotations
+
+import math
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QScrollArea,
+    QStyle,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
+from image_studio.core.vector.settings import VectorSettings
+from image_studio.core.vector.svg import render
+from image_studio.pipeline.vector_session import VectorSession
+from image_studio.tools.base import Tool
+from image_studio.tools.halftone.panel import Deslizador, _muestra
+from image_studio.ui.canvas.view import CanvasView
+from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.workers.tasks import ejecutar
+
+FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
+ESPERA_MS = 300
+ANCHO_POR_DEFECTO = 10.0
+MAX_PIXELES_VISTA = 4_000_000
+ESCALA_VISTA_MAX = 4.0
+
+
+class VectorizeTool(Tool):
+    id = "vectorizar"
+    nombre = "Vectorizar"
+    icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+        self.sesion: VectorSession | None = None
+        self._datos: np.ndarray | None = None
+        self._vista: QImage | None = None
+        self._antes: RgbaBuffer | None = None
+        self._paleta: np.ndarray = np.zeros((0, 3), np.uint8)
+        self._fondo_vista: tuple[int, int, int] | None = None
+        self.calculando = False
+        self._pendiente = False
+        self.generacion_vista = -1
+        self.escala_vista = 1.0
+        self._cargando = False
+        self._temporizador = QTimer(self)
+        self._temporizador.setSingleShot(True)
+        self._temporizador.setInterval(ESPERA_MS)
+        self._temporizador.timeout.connect(self.calcular)
+
+        self.barra = QToolBar("Vectorizar")
+        self.lienzo = CanvasView(self)
+        self.controles = self._crear_controles()
+        desplazable = QScrollArea()
+        desplazable.setWidgetResizable(True)
+        desplazable.setWidget(self.controles)
+        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        desplazable.setFixedWidth(380)
+        derecha = QVBoxLayout()
+        derecha.setContentsMargins(0, 0, 0, 0)
+        derecha.addWidget(self.barra)
+        derecha.addWidget(self.lienzo)
+        diseno = QHBoxLayout(self)
+        diseno.setContentsMargins(0, 0, 0, 0)
+        diseno.addWidget(desplazable)
+        diseno.addLayout(derecha, 1)
+        self._crear_barra()
+        self._actualizar_estado()
+        self.informar("Abre un logo o arte plano (Ctrl+O) o arrástralo aquí")
+
+    # Interfaz
+
+    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
+        accion = QAction(texto, self)
+        accion.setShortcuts([QKeySequence(a) for a in atajos])
+        accion.setCheckable(marcable)
+        accion.triggered.connect(funcion)
+        self.addAction(accion)
+        return accion
+
+    def _deslizador(self, *args, **kwargs) -> Deslizador:
+        control = Deslizador(*args, **kwargs)
+        control.valueChanged.connect(lambda *_: self._cambio())
+        return control
+
+    def _casilla(self, texto: str, marcada: bool) -> QCheckBox:
+        casilla = QCheckBox(texto)
+        casilla.setChecked(marcada)
+        casilla.toggled.connect(lambda *_: self._cambio())
+        return casilla
+
+    def _crear_controles(self) -> QWidget:
+        base = VectorSettings()
+        panel = QWidget()
+        columna = QVBoxLayout(panel)
+
+        grupo = QGroupBox("Limpieza")
+        forma = QFormLayout(grupo)
+        self.casilla_limpiar = self._casilla("Quitar artefactos de compresión", base.limpiar)
+        self.casilla_fondo = self._casilla("Quitar el fondo sólido alrededor del arte", base.quitar_fondo)
+        self.casilla_interior = self._casilla("Quitar también ese color dentro del arte", base.fondo_interior)
+        self.control_tolerancia = self._deslizador(0, 50, 1, sufijo=" %")
+        forma.addRow(self.casilla_limpiar)
+        forma.addRow(self.casilla_fondo)
+        forma.addRow(self.casilla_interior)
+        forma.addRow("Tolerancia", self.control_tolerancia)
+        columna.addWidget(grupo)
+
+        grupo = QGroupBox("Colores")
+        forma = QFormLayout(grupo)
+        self.control_colores = self._deslizador(2, 16, 1)
+        self.lista_paleta = QListWidget()
+        self.lista_paleta.setMaximumHeight(150)
+        self.boton_reemplazar = QPushButton("Reemplazar...")
+        self.boton_reemplazar.clicked.connect(self._reemplazar_dialogo)
+        self.boton_fusionar = QPushButton("Fusionar con...")
+        self.boton_fusionar.clicked.connect(self._fusionar_dialogo)
+        self.boton_restablecer = QPushButton("Restablecer")
+        self.boton_restablecer.clicked.connect(self.restablecer_paleta)
+        fila = QHBoxLayout()
+        for boton in (self.boton_reemplazar, self.boton_fusionar, self.boton_restablecer):
+            fila.addWidget(boton)
+        self.aviso = QLabel("La imagen parece una foto o tiene degradados: el vector se verá posterizado.")
+        self.aviso.setWordWrap(True)
+        self.aviso.setStyleSheet("color: rgb(240, 180, 80);")
+        self.aviso.hide()
+        forma.addRow("Cantidad", self.control_colores)
+        forma.addRow(self.lista_paleta)
+        forma.addRow(fila)
+        forma.addRow(self.aviso)
+        columna.addWidget(grupo)
+
+        grupo = QGroupBox("Trazado")
+        forma = QFormLayout(grupo)
+        self.control_suavizado = self._deslizador(0.3, 3, 0.1, decimales=1, sufijo=" px")
+        self.control_manchas = self._deslizador(0, 400, 1, sufijo=" px²")
+        self.control_esquinas = self._deslizador(0, 180, 1, sufijo=" °")
+        self.control_precision = self._deslizador(0.1, 3, 0.1, decimales=1, sufijo=" px")
+        forma.addRow("Suavizado", self.control_suavizado)
+        forma.addRow("Quitar manchas", self.control_manchas)
+        forma.addRow("Esquinas", self.control_esquinas)
+        forma.addRow("Precisión", self.control_precision)
+        ayuda = QLabel("Esquinas más alto marca más vértices; texto pequeño: bajar suavizado y manchas.")
+        ayuda.setWordWrap(True)
+        forma.addRow(ayuda)
+        columna.addWidget(grupo)
+
+        grupo = QGroupBox("Impresión")
+        forma = QFormLayout(grupo)
+        self.casilla_ancho = QDoubleSpinBox()
+        self.casilla_ancho.setRange(1.0, 30.0)
+        self.casilla_ancho.setDecimals(2)
+        self.casilla_ancho.setSuffix(" in")
+        self.casilla_ancho.setValue(ANCHO_POR_DEFECTO)
+        self.casilla_ancho.valueChanged.connect(lambda *_: self._actualizar_pixeles())
+        self.etiqueta_pixeles = QLabel()
+        forma.addRow("Ancho a 300 DPI", self.casilla_ancho)
+        forma.addRow("Píxeles del PNG", self.etiqueta_pixeles)
+        columna.addWidget(grupo)
+        columna.addStretch(1)
+        self.cargar_ajustes(base)
+        return panel
+
+    def _crear_barra(self) -> None:
+        self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
+        self.accion_exportar_svg = self._accion("Exportar SVG...", ["Ctrl+Shift+S"], lambda *_: self._exportar_svg_dialogo())
+        self.accion_exportar_png = self._accion("Exportar PNG...", ["Ctrl+Shift+P"], lambda *_: self._exportar_png_dialogo())
+        self.accion_antes = self._accion(
+            "Ver original", ["B"], lambda marcado: self.lienzo.capa.set_show_before(marcado), marcable=True
+        )
+        self.accion_fondo = self._accion("Color de fondo...", [], lambda *_: self._elegir_fondo())
+        self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
+        self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
+        self.barra.setMovable(False)
+        for accion in (self.accion_abrir, self.accion_exportar_svg, self.accion_exportar_png):
+            self.barra.addAction(accion)
+        self.barra.addSeparator()
+        for accion in (self.accion_antes, self.accion_fondo, self.accion_ajustar, self.accion_100):
+            self.barra.addAction(accion)
+
+    # Ajustes
+
+    def ajustes_actuales(self) -> VectorSettings:
+        return VectorSettings(
+            limpiar=self.casilla_limpiar.isChecked(),
+            quitar_fondo=self.casilla_fondo.isChecked(),
+            fondo_interior=self.casilla_interior.isChecked(),
+            tolerancia=self.control_tolerancia.value(),
+            colores=int(self.control_colores.value()),
+            suavizado=self.control_suavizado.value(),
+            quitar_manchas=self.control_manchas.value(),
+            esquinas=self.control_esquinas.value(),
+            precision=self.control_precision.value(),
+        )
+
+    def cargar_ajustes(self, ajustes: VectorSettings) -> None:
+        self._cargando = True
+        try:
+            self.casilla_limpiar.setChecked(ajustes.limpiar)
+            self.casilla_fondo.setChecked(ajustes.quitar_fondo)
+            self.casilla_interior.setChecked(ajustes.fondo_interior)
+            self.control_tolerancia.setValue(ajustes.tolerancia)
+            self.control_colores.setValue(ajustes.colores)
+            self.control_suavizado.setValue(ajustes.suavizado)
+            self.control_manchas.setValue(ajustes.quitar_manchas)
+            self.control_esquinas.setValue(ajustes.esquinas)
+            self.control_precision.setValue(ajustes.precision)
+        finally:
+            self._cargando = False
+
+    def _cambio(self) -> None:
+        if self._cargando or self.sesion is None:
+            return
+        self.sesion.set_ajustes(self.ajustes_actuales())
+        self._temporizador.start()
+
+    # Paleta
+
+    def color_mostrado(self, indice: int) -> tuple[int, int, int]:
+        return tuple(int(c) for c in self._paleta[indice])
+
+    def reemplazar_color(self, indice: int, color: tuple[int, int, int]) -> None:
+        if self.sesion is None:
+            return
+        self.sesion.reemplazar(self.sesion.base_de(indice), color)
+        self._temporizador.start()
+
+    def fusionar_colores(self, origen: int, destino: int) -> None:
+        if self.sesion is None or origen == destino:
+            return
+        self.sesion.fusionar(self.sesion.base_de(origen), self.sesion.base_de(destino))
+        self._temporizador.start()
+
+    def restablecer_paleta(self) -> None:
+        if self.sesion is None:
+            return
+        self.sesion.restablecer_paleta()
+        self._temporizador.start()
+
+    def _reemplazar_dialogo(self) -> None:
+        fila = self.lista_paleta.currentRow()
+        if fila < 0:
+            self.informar("Elige un color de la paleta")
+            return
+        color = QColorDialog.getColor(QColor(*self.color_mostrado(fila)), self, "Reemplazar color")
+        if color.isValid():
+            self.reemplazar_color(fila, (color.red(), color.green(), color.blue()))
+
+    def _fusionar_dialogo(self) -> None:
+        fila = self.lista_paleta.currentRow()
+        if fila < 0 or self.lista_paleta.count() < 2:
+            self.informar("Elige un color de la paleta")
+            return
+        otros = [i for i in range(self.lista_paleta.count()) if i != fila]
+        textos = [self.lista_paleta.item(i).text() for i in otros]
+        texto, ok = QInputDialog.getItem(self, "Fusionar color", "Fusionar con:", textos, 0, False)
+        if ok:
+            self.fusionar_colores(fila, otros[textos.index(texto)])
+
+    def _mostrar_paleta(self, paleta: np.ndarray, indices: np.ndarray) -> None:
+        self._paleta = paleta
+        total = max(1, int((indices >= 0).sum()))
+        fila = self.lista_paleta.currentRow()
+        self.lista_paleta.clear()
+        for i, color in enumerate(paleta):
+            r, g, b = (int(c) for c in color)
+            porcentaje = 100.0 * int((indices == i).sum()) / total
+            item = QListWidgetItem(_muestra((r, g, b)), f"#{r:02X}{g:02X}{b:02X}  ({porcentaje:.1f}%)")
+            self.lista_paleta.addItem(item)
+        if 0 <= fila < self.lista_paleta.count():
+            self.lista_paleta.setCurrentRow(fila)
+
+    # Abrir
+
+    def abrir(self, ruta: str | Path) -> bool:
+        try:
+            doc = load_image(ruta)
+        except ImageLoadError as exc:
+            self.informar(str(exc))
+            return False
+        self.sesion = VectorSession(doc, self.ajustes_actuales())
+        alto, ancho = self.sesion.forma
+        # La vista se renderiza más grande que la imagen para que se vea la suavidad del vector.
+        self.escala_vista = max(1.0, min(ESCALA_VISTA_MAX, math.sqrt(MAX_PIXELES_VISTA / (alto * ancho))))
+        ancho_v, alto_v = round(ancho * self.escala_vista), round(alto * self.escala_vista)
+        self._datos = np.zeros((alto_v, ancho_v, 4), np.uint8)
+        self._vista = QImage(self._datos.data, ancho_v, alto_v, ancho_v * 4, QImage.Format.Format_RGBA8888)
+        rgb_v = cv2.resize(self.sesion.rgb, (ancho_v, alto_v), interpolation=cv2.INTER_NEAREST)
+        alpha_v = cv2.resize(self.sesion.alpha, (ancho_v, alto_v), interpolation=cv2.INTER_NEAREST)
+        self._antes = RgbaBuffer(rgb_v, alpha_v)
+        self.lienzo.set_images(self._vista, self._antes.imagen)
+        self.accion_antes.setChecked(False)
+        self.lienzo.capa.set_show_before(False)
+        self.generacion_vista = -1
+        self.lista_paleta.clear()
+        self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
+        self._actualizar_pixeles()
+        self._actualizar_estado()
+        self.calcular()
+        return True
+
+    def _abrir_dialogo(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir logo", "", FILTRO_IMAGENES)
+        if ruta:
+            self.abrir(Path(ruta))
+
+    def dragEnterEvent(self, evento) -> None:
+        if evento.mimeData().hasUrls():
+            evento.acceptProposedAction()
+
+    def dropEvent(self, evento) -> None:
+        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
+        if rutas:
+            self.abrir(rutas[0])
+
+    # Cálculo en segundo plano
+
+    def calcular(self) -> None:
+        if self.sesion is None:
+            return
+        if self.calculando:
+            self._pendiente = True
+            return
+        sesion = self.sesion
+        generacion = sesion.generacion
+        self.calculando = True
+        self._pendiente = False
+        alto_v, ancho_v = self._datos.shape[:2]
+        escala = self.escala_vista
+
+        def trabajo():
+            inicio = time.perf_counter()
+            resultado = sesion.calcular(generacion)
+            if resultado is None:
+                return generacion, None, None, 0.0
+            vista = render(resultado.capas, ancho_v, alto_v, escala)
+            return generacion, resultado, vista, (time.perf_counter() - inicio) * 1000
+
+        ejecutar(trabajo, al_terminar=lambda r: self._calculo_listo(sesion, *r), al_fallar=self._calculo_fallido)
+
+    def _calculo_listo(self, sesion, generacion: int, resultado, vista, tiempo_ms: float) -> None:
+        self.calculando = False
+        vigente = sesion is self.sesion and resultado is not None and generacion == sesion.generacion
+        if vigente and self._datos is not None and vista.shape == self._datos.shape:
+            self._datos[...] = vista
+            self.lienzo.actualizar((0, 0, vista.shape[1], vista.shape[0]))
+            self._mostrar_paleta(resultado.paleta, resultado.indices)
+            self.aviso.setVisible(resultado.aviso_posterizacion)
+            curvas = sum(len(c) for capa in resultado.capas for c in capa.contornos)
+            self.generacion_vista = generacion
+            self.informar(
+                f"Vista actualizada en {tiempo_ms:.0f} ms: {len(resultado.capas)} capas, {curvas} curvas"
+            )
+            self._actualizar_estado()
+        if self.sesion is not None and (
+            self._pendiente or (self.generacion_vista != self.sesion.generacion and not self._temporizador.isActive())
+        ):
+            self.calcular()
+
+    def _calculo_fallido(self, mensaje: str) -> None:
+        self.calculando = False
+        self.informar(f"Error al vectorizar: {mensaje}")
+
+    @property
+    def vista_al_dia(self) -> bool:
+        return self.sesion is not None and self.generacion_vista == self.sesion.generacion
+
+    # Vista
+
+    def _elegir_fondo(self) -> None:
+        inicial = QColor(*(self._fondo_vista or (255, 255, 255)))
+        color = QColorDialog.getColor(inicial, self, "Color de fondo de la vista")
+        if color.isValid():
+            self._fondo_vista = (color.red(), color.green(), color.blue())
+            self.lienzo.set_fondo(color)
+
+    # Exportar
+
+    def exportar_svg_en(self, ruta: Path) -> Path | None:
+        if self.sesion is None:
+            return None
+        destino = self.sesion.export_svg(ruta, self.casilla_ancho.value())
+        self.informar(f"SVG guardado: {destino}")
+        return destino
+
+    def exportar_png_en(self, ruta: Path) -> Path | None:
+        if self.sesion is None:
+            return None
+        destino = self.sesion.export_png(ruta, self.casilla_ancho.value())
+        self.informar(f"PNG guardado a 300 DPI: {destino}")
+        return destino
+
+    def _exportar_svg_dialogo(self) -> None:
+        if self.sesion is None:
+            return
+        sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar SVG", sugerido, "SVG (*.svg)")
+        if ruta:
+            self.exportar_svg_en(Path(ruta))
+
+    def _exportar_png_dialogo(self) -> None:
+        if self.sesion is None:
+            return
+        sugerido = str(self.sesion.doc.path.with_name(self.sesion.doc.path.stem + "-vector.png"))
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
+        if ruta:
+            self.exportar_png_en(Path(ruta))
+
+    # Estado
+
+    def _actualizar_pixeles(self) -> None:
+        if self.sesion is None:
+            self.etiqueta_pixeles.setText("")
+            return
+        ancho, alto = self.sesion.tamano_impresion(self.casilla_ancho.value())
+        self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
+
+    def _actualizar_estado(self) -> None:
+        hay = self.sesion is not None
+        lista = hay and self.generacion_vista >= 0
+        for accion in (self.accion_exportar_svg, self.accion_exportar_png):
+            accion.setEnabled(lista)
+        for boton in (self.boton_reemplazar, self.boton_fusionar, self.boton_restablecer):
+            boton.setEnabled(lista)
+
+    def detener(self) -> None:
+        self._temporizador.stop()
+        self._pendiente = False
