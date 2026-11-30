@@ -12,7 +12,7 @@ import numpy as np
 
 from image_studio.core.halftone.knockout import clean_edges, coverage, drop_small, restore_ink, tone_lut
 from image_studio.core.halftone.screen import UMBRAL_MAX, threshold_field
-from image_studio.core.halftone.settings import AlphaMode, Color, HalftoneSettings, TintMode
+from image_studio.core.halftone.settings import AlphaMode, Color, HalftoneSettings, TintMode, mm_a_px
 
 BORRAR = 1
 PROTEGER = 2
@@ -48,6 +48,43 @@ def ink_mask(cov: np.ndarray, umbral: np.ndarray) -> np.ndarray:
     return (cov >= 1.0) | (cov * UMBRAL_MAX > umbral)
 
 
+def min_feature(
+    tinta: np.ndarray, cov: np.ndarray, visible: np.ndarray, d_punto: float, d_hueco: float
+) -> np.ndarray:
+    """Paso 8b (spec 8.2): quita puntos y rellena huecos menores que el mínimo, en píxeles.
+
+    El criterio es el lado mayor de la caja de cada componente, así que es local: un componente
+    afectado nunca se extiende más de d píxeles. Los puntos con algún píxel sólido se conservan,
+    y los huecos que tocan lo invisible o el borde del recorte no se rellenan.
+    """
+    if d_punto <= 0 and d_hueco <= 0:
+        return tinta
+    tinta = tinta.copy()
+    if d_punto > 0:
+        n, etiquetas, stats, _ = cv2.connectedComponentsWithStats(tinta.view(np.uint8), connectivity=8)
+        if n > 1:
+            lado = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+            con_solido = np.bincount(etiquetas[tinta & (cov >= 1.0)], minlength=n) > 0
+            quitar = (lado < d_punto) & ~con_solido
+            quitar[0] = False
+            if quitar.any():
+                tinta &= ~quitar[etiquetas]
+    if d_hueco > 0:
+        sin_tinta = ~tinta
+        n, etiquetas, stats, _ = cv2.connectedComponentsWithStats(sin_tinta.view(np.uint8), connectivity=4)
+        if n > 1:
+            lado = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+            tocan = np.zeros(n, bool)
+            tocan[etiquetas[sin_tinta & ~visible]] = True
+            for borde in (etiquetas[0], etiquetas[-1], etiquetas[:, 0], etiquetas[:, -1]):
+                tocan[borde] = True
+            rellenar = (lado < d_hueco) & ~tocan
+            rellenar[0] = False
+            if rellenar.any():
+                tinta |= rellenar[etiquetas]
+    return tinta
+
+
 def ink_color(ajustes: HalftoneSettings) -> Color | None:
     """El color de tinta única, o None si los puntos conservan el color original."""
     return ajustes.color_tinta if ajustes.tinta is TintMode.UNICA else None
@@ -60,12 +97,20 @@ def compose_output(
     k: Color,
     restaurar: float,
     color_tinta: Color | None = None,
+    visible: np.ndarray | None = None,
+    d_punto: float = 0.0,
+    d_hueco: float = 0.0,
 ) -> np.ndarray:
     """RGBA uint8 con alfa binario; RGB 0 donde no hay tinta.
 
-    Con color_tinta, todo punto lleva ese color y no se restaura el color original.
+    Con color_tinta, todo punto lleva ese color y no se restaura el color original. Con d_punto o
+    d_hueco aplica el paso 8b; `visible` (bool) indica dónde puede rellenar huecos.
     """
     tinta = ink_mask(cov, umbral)
+    if d_punto > 0 or d_hueco > 0:
+        if visible is None:
+            visible = np.ones(cov.shape, bool)
+        tinta = min_feature(tinta, cov, visible, d_punto, d_hueco)
     mascara = tinta.view(np.uint8)
     if color_tinta is not None:
         color = np.empty(rgb.shape, np.uint8)
@@ -90,4 +135,12 @@ def render(
     visible = visible_alpha(alpha, eliminado, marcas, ajustes.semitransparencia)
     cov = coverage_map(rgb, visible, marcas, ajustes, k)
     umbral = threshold_field((0, 0, ancho, alto), ajustes)
-    return compose_output(rgb, cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes))
+    return compose_output(
+        rgb, cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes),
+        visible > 0, *min_feature_px(ajustes),
+    )
+
+
+def min_feature_px(ajustes: HalftoneSettings) -> tuple[float, float]:
+    """Punto y hueco mínimos en píxeles de impresión."""
+    return mm_a_px(ajustes.punto_minimo_mm), mm_a_px(ajustes.hueco_minimo_mm)
