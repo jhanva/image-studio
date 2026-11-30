@@ -365,7 +365,160 @@ Ninguna otra herramienta cambia y `core/halftone` sigue sin importar PySide6.
 - Curvas de tono libres o niveles por canal.
 - Varias tintas o separación por colores.
 
-## 8. Siguiente paso
+## 8. Ampliación: impresión DTF
+
+Estado: borrador para aprobación. Fecha: 2026-11-30.
+
+### 8.1 Motivo
+
+Una auditoría con cartas sintéticas a 300 DPI (valores por defecto, camiseta negra) encontró:
+
+- **Puntos que el DTF no retiene**: 82 manchas de tinta de 2 px o menos y puntos de 1 px al
+  inicio de los degradados. Por debajo de unos 0.2 a 0.25 mm (3 px) el punto no sujeta el polvo
+  y se pierde en el lavado. También quedan 91 huecos de 3 px o menos que la ganancia de punto
+  cierra. `descartar` está en % de cobertura, así que el tamaño real del punto mínimo depende
+  del LPI.
+- **Tono sin calibrar**: al mezclar la salida en luz lineal (mezcla óptica física), los tonos
+  medios se ven entre 20 y 30 puntos de L* más claros que el original; al mezclar en sRGB, el
+  restaurar por defecto (50%) da ΔE medio 9.8. La ganancia de punto real del DTF empuja en
+  sentido contrario y solo una impresión dice cuál domina. `peso` puede compensarlo (peso -57
+  equivale a la conversión a luz lineal), pero no hay forma de elegir su valor.
+- **La vista previa no muestra el tono percibido**: el lienzo reduce en sRGB y no simula la
+  distancia de visión.
+
+Además, la investigación de mercado mostró patrones decorativos y texturas de desgaste como
+funciones habituales de las herramientas pagas.
+
+Esta ampliación agrega punto y hueco mínimos en milímetros (8.2), una carta de calibración
+(8.3), una vista a distancia (8.4) y patrones y desgaste (8.5). La protección automática del
+detalle fino queda para una ampliación posterior, después de calibrar con impresiones reales.
+
+### 8.2 Punto y hueco mínimos
+
+Parámetros nuevos `punto_minimo_mm` y `hueco_minimo_mm`, en [0, 1], con 0.25 y 0.15 por
+defecto. En píxeles de impresión: `d = mm * 300 / 25.4` (0.25 mm son 2.95 px).
+
+Paso nuevo **8b**, después de la trama (paso 8 de 3.1) y antes de restaurar el color:
+
+1. **Puntos**: cada componente conexo de tinta (vecindad de 8) cuya caja delimitadora tiene un
+   lado mayor menor que `d_punto` se queda sin tinta, salvo que contenga algún píxel con
+   `cov == 1` (zonas sólidas y Proteger no pierden detalle).
+2. **Huecos**: cada componente conexo sin tinta (vecindad de 4) que está completamente dentro de
+   lo visible y cuya caja tiene un lado mayor menor que `d_hueco` pasa a tener tinta, con el
+   color restaurado de cada píxel (o `color_tinta` en tinta única).
+
+El criterio usa la caja delimitadora y no el área para que sea local: un componente afectado
+nunca se extiende más de `d` píxeles. La vista parcial (3.7, paso 3) calcula el paso 8b sobre el
+rectángulo ampliado en `max(d_punto, d_hueco) + 1` píxeles y recorta, así que coincide con la
+imagen completa.
+
+`descartar` se conserva: ajusta los extremos del tono, mientras que el punto mínimo garantiza
+que lo impreso se sostenga.
+
+Con `punto_minimo_mm = hueco_minimo_mm = 0` el paso 8b no se aplica y la salida es la de la
+versión 0.7.0. La prueba de no regresión (S13) fija esos dos valores en 0 y conserva sus hashes.
+
+Interfaz: dos controles en el grupo Degradado, **Punto mínimo** y **Hueco mínimo**, en mm con
+paso 0.05, mostrando al lado su equivalente en píxeles.
+
+### 8.3 Carta de calibración
+
+Acción **Carta de calibración...** en la barra de Semitonos. Exporta un PNG a 300 DPI, generado
+en `core/halftone/calibration.py` sin Qt:
+
+- **Filas**: un valor de peso por fila: -80, -60, -40, -20, 0, 20 y 40.
+- **Columnas**: nueve parches de 10% a 90%. El color de cada parche es la mezcla
+  `k + (tinta - k) * p` entre el color de la camiseta `k` y un color de tinta de referencia:
+  `color_tinta` en tinta única; en color original, blanco si la luminancia de `k` es menor que
+  128 y negro si no.
+- **Parche** de 0.6 x 0.6 pulgadas: la mitad superior es el color de la mezcla impreso sólido
+  (referencia) y la inferior es el semitono de ese mismo color con los ajustes actuales y el peso
+  de su fila.
+- **Rótulos** con `cv2.putText`: el peso de cada fila, el porcentaje de cada columna y una
+  cabecera con LPI, patrón, color a eliminar, modo de tinta y punto mínimo.
+
+La carta usa los ajustes actuales salvo el peso, sin limpieza ni borradores. El README explica
+el uso: imprimir la carta, mirarla a 1 o 1.5 m y elegir la fila cuyo semitono se parece más a su
+referencia sólida en los tonos medios; ese es el peso para esa combinación de camiseta, tinta y
+trama.
+
+### 8.4 Vista a distancia
+
+Opción **Vista a distancia** en la barra (tecla D), que solo cambia lo que se muestra; la
+exportación no cambia.
+
+`core/halftone/preview.py`, `distance_view(rgba, camiseta, sigma_px)`:
+
+1. Compone la salida sobre el color de la camiseta de la vista, en luz lineal (conversión sRGB
+   exacta).
+2. Reduce la imagen en luz lineal a 2 MP como máximo (`cv2.INTER_AREA`).
+3. Desenfoca con una gaussiana de `sigma = 0.5 * L` (lado de la celda, 3.2), escalada a la
+   resolución reducida.
+4. Vuelve a sRGB.
+
+Se recalcula en segundo plano tras cada vista previa completa, mientras la opción esté activa.
+
+### 8.5 Patrones nuevos y desgaste
+
+Tres patrones nuevos en la tabla de 3.2:
+
+| Patrón | Función de punto |
+|---|---|
+| Cruz | `-min(abs(fu), abs(fv))` |
+| Anillo | `-abs(sqrt(fu² + fv²) - 0.3)` |
+| Estocástico | Sin función de punto: el umbral sale de una baldosa de ruido azul de 128x128 generada una vez por *void-and-cluster* con semilla fija y convertida a rangos uniformes |
+
+- Cruz y Anillo usan la tabla CDF de 3.2, así que mantienen la linealidad (S3).
+- En Estocástico cada celda de la baldosa ocupa `max(1, round(d_punto))` píxeles para que el
+  grano respete el punto mínimo. LPI, ángulo y ajuste a la rejilla no se aplican y sus
+  controles se deshabilitan. Su linealidad viene de los rangos uniformes.
+
+**Desgaste** (textura vintage generada, sin imágenes de terceros):
+
+- Parámetros: `desgaste` en [0, 100]% (0 por defecto), `escala_desgaste_mm` en [1, 20] (6 por
+  defecto) y `semilla` entera.
+- Campo de ruido: ruido de valor fractal de 3 octavas con periodo base de
+  `escala_desgaste_mm` en píxeles de impresión, convertido a rangos uniformes en [0, 1).
+  Depende solo de la forma de la imagen, la escala y la semilla, y se guarda en caché como el
+  campo de umbral.
+- Paso nuevo **7b**, después de Proteger: los píxeles con `ruido < desgaste / 100` pasan a
+  `cov = 0`, salvo los pintados con Proteger. En una zona sólida se pierde una fracción igual a
+  `desgaste`.
+
+### 8.6 Cambios en datos, caché e interfaz
+
+| Lugar | Cambio |
+|---|---|
+| `HalftoneSettings` | `punto_minimo_mm`, `hueco_minimo_mm`, `desgaste`, `escala_desgaste_mm`, `semilla`. Presets anteriores cargan con los valores por defecto |
+| `Pattern` | `cruz`, `anillo`, `estocastico` |
+| Caché (3.6) | `desgaste`, `escala_desgaste_mm` y `semilla` recalculan desde E3; el campo de ruido se guarda aparte con clave (forma, escala, semilla). `punto_minimo_mm` y `hueco_minimo_mm` solo afectan a E5. En Estocástico, el campo de umbral depende también de `punto_minimo_mm` |
+| `knockout.py` / `render.py` | Pasos 7b y 8b |
+| `screen.py` | Patrones Cruz, Anillo y la baldosa estocástica |
+| Módulos nuevos | `core/halftone/calibration.py`, `core/halftone/preview.py` y `core/halftone/noise.py` |
+| Panel | Punto y hueco mínimos en Degradado; grupo **Desgaste** (cantidad, escala, semilla y botón Otra semilla); acciones Carta de calibración y Vista a distancia |
+
+### 8.7 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S18 | Punto mínimo | Con `punto_minimo_mm` 0.25, la salida no tiene componentes de tinta sin píxeles de `cov == 1` cuya caja tenga un lado mayor menor que 2.95 px |
+| S19 | Hueco mínimo | Con `hueco_minimo_mm` 0.15, no quedan huecos dentro de lo visible con caja menor que 1.77 px |
+| S20 | Parcial con 8b | Una vista parcial con punto y hueco mínimos coincide píxel a píxel con la imagen completa |
+| S21 | Costo de 8b | El paso 8b suma <= 150 ms a la imagen de 3600x4800 (script de medición) |
+| S22 | Carta | 7 filas y 9 columnas; las referencias son sólidas (alfa 255) con el color exacto de la mezcla y cada semitono coincide con el render de un parche uniforme con ese peso |
+| S23 | Vista a distancia | En una zona plana con fracción `f` de tinta blanca sobre negro, la vista vale `sRGB(f)` con error <= 2; la exportación es idéntica con la vista activa o no |
+| S24 | Linealidad de patrones | S3 se cumple para Cruz, Anillo y Estocástico |
+| S25 | Desgaste | En una zona sólida, la fracción sin tinta es `desgaste` con error <= 0.03; la misma semilla repite el resultado; Proteger no pierde tinta |
+| S26 | Sin regresión | Con punto y hueco mínimos en 0 y desgaste 0, la salida es la de 0.7.0 (S13) |
+
+### 8.8 Excluido de esta ampliación
+
+- Protección automática de detalle fino (siguiente ampliación).
+- Curvas de ganancia de punto por canal o perfiles de impresora.
+- Texturas a partir de imágenes.
+- Ampliar con IA (spec aparte, en espera).
+
+## 9. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
-`plan`. La ampliación de la sección 7, ya aprobada, se planifica aparte.
+`plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0) y 8 se planifican aparte.
