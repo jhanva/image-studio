@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from image_studio.core.halftone.knockout import clean_edges, coverage, drop_small, restore_ink, tone_lut
+from image_studio.core.halftone.noise import value_noise
 from image_studio.core.halftone.screen import UMBRAL_MAX, threshold_field
 from image_studio.core.halftone.settings import AlphaMode, Color, HalftoneSettings, TintMode, mm_a_px
 
@@ -30,16 +31,32 @@ def visible_alpha(
     return visible
 
 
+def wear_noise(forma: tuple[int, int], ajustes: HalftoneSettings) -> np.ndarray | None:
+    """Campo de ruido del desgaste para la imagen completa, o None sin desgaste."""
+    if ajustes.desgaste <= 0:
+        return None
+    return value_noise(forma, mm_a_px(ajustes.escala_desgaste_mm), ajustes.semilla)
+
+
 def coverage_map(
-    rgb: np.ndarray, visible: np.ndarray, marcas: np.ndarray, ajustes: HalftoneSettings, k: Color
+    rgb: np.ndarray,
+    visible: np.ndarray,
+    marcas: np.ndarray,
+    ajustes: HalftoneSettings,
+    k: Color,
+    ruido: np.ndarray | None = None,
 ) -> np.ndarray:
+    """Pasos 2 a 7b. `ruido` es el recorte del campo de wear_noise que corresponde a rgb."""
     tono = tone_lut(ajustes.brillo, ajustes.contraste)
     cov = coverage(rgb, k, ajustes.alcance / 100.0, ajustes.gamma, tono, ajustes.tinta)
     cov *= visible
     drop_small(cov, ajustes.descartar / 100.0)
     hay = visible > 0
     clean_edges(cov, hay, ajustes.bordes_limpios_px)
-    cov[(marcas == PROTEGER) & hay] = 1.0
+    proteger = marcas == PROTEGER
+    cov[proteger & hay] = 1.0
+    if ruido is not None and ajustes.desgaste > 0:
+        cov[(ruido < np.float32(ajustes.desgaste / 100.0)) & ~proteger] = 0.0
     return cov
 
 
@@ -133,7 +150,7 @@ def render(
     """Las cuatro etapas sobre la imagen completa."""
     alto, ancho = alpha.shape
     visible = visible_alpha(alpha, eliminado, marcas, ajustes.semitransparencia)
-    cov = coverage_map(rgb, visible, marcas, ajustes, k)
+    cov = coverage_map(rgb, visible, marcas, ajustes, k, wear_noise((alto, ancho), ajustes))
     umbral = threshold_field((0, 0, ancho, alto), ajustes)
     return compose_output(
         rgb, cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes),

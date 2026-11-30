@@ -28,9 +28,10 @@ from image_studio.core.halftone.render import (
     ink_color,
     min_feature_px,
     visible_alpha,
+    wear_noise,
 )
-from image_studio.core.halftone.screen import threshold_field
-from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings
+from image_studio.core.halftone.screen import grano_estocastico, threshold_field
+from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
 from image_studio.core.history import MaskHistory
 from image_studio.core.image_io import ImageDoc
 
@@ -41,7 +42,7 @@ ANCHO_MAX_PULGADAS = 30.0
 _LIMPIEZA = ("quitar_fondo", "fondo_interior", "colores_borrar", "tolerancia", "encoger_px")
 _COBERTURA = (
     "knockout", "color_elegido", "alcance", "peso", "descartar", "bordes_limpios_px",
-    "brillo", "contraste", "tinta",
+    "brillo", "contraste", "tinta", "desgaste", "escala_desgaste_mm", "semilla",
 )
 # color_tinta, restaurar y punto y hueco mínimos no entran en ninguna clave: solo afectan a la
 # salida (E5), que se recalcula siempre.
@@ -199,22 +200,31 @@ class HalftoneSession:
         ax0, ay0, ax1, ay1 = max(0, x0 - m8), max(0, y0 - m8), min(ancho, x1 + m8), min(alto, y1 + m8)
         amplio = (ax0, ay0, ax1, ay1)
         zona = (slice(ay0, ay1), slice(ax0, ax1))
+        ruido = None
+        if ajustes.desgaste > 0:
+            clave_ruido = ((alto, ancho), ajustes.escala_desgaste_mm, ajustes.semilla)
+            ruido = self._cache("ruido", clave_ruido, lambda: wear_noise((alto, ancho), ajustes), generacion)
         guardada = self._caches.get("cobertura")
         if completo or (guardada is not None and guardada[0] == clave_cov):
             cov = self._cache(
-                "cobertura", clave_cov, lambda: coverage_map(rgb, visible, marcas, ajustes, k), generacion
+                "cobertura", clave_cov, lambda: coverage_map(rgb, visible, marcas, ajustes, k, ruido), generacion
             )[zona]
         else:
             # Vista parcial sin caché: la cobertura solo depende de vecinos a bordes_limpios px.
             m = ajustes.bordes_limpios_px + 1
             ex0, ey0, ex1, ey1 = max(0, ax0 - m), max(0, ay0 - m), min(ancho, ax1 + m), min(alto, ay1 + m)
             extendida = (slice(ey0, ey1), slice(ex0, ex1))
-            cov = coverage_map(rgb[extendida], visible[extendida], marcas[extendida], ajustes, k)
+            cov = coverage_map(
+                rgb[extendida], visible[extendida], marcas[extendida], ajustes, k,
+                None if ruido is None else ruido[extendida],
+            )
             cov = cov[ay0 - ey0 : ay1 - ey0, ax0 - ex0 : ax1 - ex0]
             self.contadores["cobertura_parcial"] += 1
         if not self._vigente(generacion):
             return None
-        clave_umbral = (v_img, _clave(ajustes, _TRAMA))
+        # En el patrón estocástico el punto mínimo fija el grano de la trama.
+        grano = grano_estocastico(ajustes) if ajustes.patron is Pattern.ESTOCASTICO else None
+        clave_umbral = (v_img, _clave(ajustes, _TRAMA), grano)
         if completo:
             umbral = self._cache(
                 "umbral", clave_umbral, lambda: threshold_field(rect, ajustes), generacion

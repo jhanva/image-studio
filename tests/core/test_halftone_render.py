@@ -157,3 +157,20 @@ def test_tinta_unica_rellena_huecos_con_el_color_de_tinta():
     rgb[5:7, 5:7] = 0
     salida = _render(rgb, tinta="unica", color_tinta=(200, 10, 10), hueco_minimo_mm=0.3, bordes_limpios_px=0, descartar=0)
     assert (salida[5:7, 5:7] == (200, 10, 10, 255)).all()
+
+
+def test_s25_desgaste_quita_la_fraccion_pedida_y_respeta_proteger():
+    rgb = np.full((300, 300, 3), 255, np.uint8)
+    marcas = np.zeros((300, 300), np.uint8)
+    marcas[:50, :50] = PROTEGER
+    # Escala de 1 mm (12 px): la zona libre contiene cientos de manchas y la fracción es estable.
+    base = dict(punto_minimo_mm=0, hueco_minimo_mm=0, bordes_limpios_px=0, descartar=0, escala_desgaste_mm=1)
+    for desgaste in (10, 30, 60):
+        salida = _render(rgb, marcas=marcas, desgaste=desgaste, semilla=3, **base)
+        libre = salida[50:, 50:, 3] == 0
+        assert abs(libre.mean() - desgaste / 100) < 0.03, desgaste
+        assert (salida[:50, :50, 3] == 255).all()
+    a = _render(rgb, desgaste=30, semilla=3, **base)
+    np.testing.assert_array_equal(a, _render(rgb, desgaste=30, semilla=3, **base))
+    assert not np.array_equal(a, _render(rgb, desgaste=30, semilla=4, **base))
+    assert (_render(rgb, desgaste=0, **base)[..., 3] == 255).all()
