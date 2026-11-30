@@ -1,4 +1,4 @@
-"""Parámetros de la herramienta de semitonos (spec-semitonos 3.4)."""
+"""Parámetros de la herramienta de semitonos (spec-semitonos 3.4, 7 y 8)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,11 @@ from enum import Enum
 
 DPI_IMPRESION = 300
 Color = tuple[int, int, int]
+
+
+def mm_a_px(mm: float) -> float:
+    """Milímetros a píxeles de impresión a 300 DPI."""
+    return mm * DPI_IMPRESION / 25.4
 
 
 class KnockoutMode(str, Enum):
@@ -48,6 +53,11 @@ _RANGOS: dict[str, tuple[float, float]] = {
     "restaurar": (0.0, 100.0),
     "brillo": (-100.0, 100.0),
     "contraste": (-100.0, 100.0),
+    "punto_minimo_mm": (0.0, 1.0),
+    "hueco_minimo_mm": (0.0, 1.0),
+    "desgaste": (0.0, 100.0),
+    "escala_desgaste_mm": (1.0, 20.0),
+    "semilla": (0, 2**31 - 1),
 }
 
 
@@ -83,6 +93,11 @@ class HalftoneSettings:
     contraste: float = 0.0
     tinta: TintMode = TintMode.ORIGINAL
     color_tinta: Color = (0, 0, 0)
+    punto_minimo_mm: float = 0.25
+    hueco_minimo_mm: float = 0.15
+    desgaste: float = 0.0
+    escala_desgaste_mm: float = 6.0
+    semilla: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "knockout", KnockoutMode(self.knockout))
@@ -96,7 +111,7 @@ class HalftoneSettings:
             valor = getattr(self, nombre)
             if isinstance(valor, bool) or not minimo <= valor <= maximo:
                 raise ValueError(f"{nombre} debe estar entre {minimo} y {maximo}")
-        for nombre in ("encoger_px", "bordes_limpios_px"):
+        for nombre in ("encoger_px", "bordes_limpios_px", "semilla"):
             if int(getattr(self, nombre)) != getattr(self, nombre):
                 raise ValueError(f"{nombre} debe ser entero")
             object.__setattr__(self, nombre, int(getattr(self, nombre)))
