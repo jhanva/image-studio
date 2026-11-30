@@ -1,15 +1,30 @@
-"""Distancia al color de la camiseta, cobertura de tinta y reglas de impresión (spec-semitonos 3.1)."""
+"""Distancia al color de la camiseta, cobertura de tinta y reglas de impresión (spec-semitonos 3.1 y 7)."""
 
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
-from image_studio.core.halftone.settings import Color, HalftoneSettings, KnockoutMode
+from image_studio.core.halftone.settings import Color, HalftoneSettings, KnockoutMode, TintMode
 
 NEGRO: Color = (0, 0, 0)
 BLANCO: Color = (255, 255, 255)
 _CRUZ = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+
+
+def tone_lut(brillo: float, contraste: float) -> np.ndarray | None:
+    """Tabla uint8 de brillo y contraste (spec 7.2); None con tono neutro."""
+    if brillo == 0 and contraste == 0:
+        return None
+    f = 2.0 ** (contraste / 50.0)
+    v = np.arange(256, dtype=np.float64) / 255.0
+    ajustado = np.clip((v - 0.5) * f + 0.5 + brillo / 200.0, 0.0, 1.0)
+    return np.rint(ajustado * 255.0).astype(np.uint8)
+
+
+def luma(rgb: np.ndarray) -> np.ndarray:
+    """Luminancia uint8 con pesos 0.299, 0.587 y 0.114."""
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
 
 
 def channel_distance(k: int) -> np.ndarray:
@@ -36,9 +51,27 @@ def distance(rgb: np.ndarray, k: Color) -> np.ndarray:
     return np.maximum(np.maximum(tablas[0][rgb[..., 0]], tablas[1][rgb[..., 1]]), tablas[2][rgb[..., 2]])
 
 
-def coverage(rgb: np.ndarray, k: Color, alcance: float, gamma: float) -> np.ndarray:
-    """alcance en (0, 1]. Devuelve float32 HxW en [0, 1]."""
+def coverage(
+    rgb: np.ndarray,
+    k: Color,
+    alcance: float,
+    gamma: float,
+    tono: np.ndarray | None = None,
+    tinta: TintMode = TintMode.ORIGINAL,
+) -> np.ndarray:
+    """alcance en (0, 1]. Devuelve float32 HxW en [0, 1].
+
+    `tono` es la tabla de tone_lut. Con tinta única la distancia se mide sobre la luminancia.
+    """
+    if tinta is TintMode.UNICA:
+        ajustada = rgb if tono is None else cv2.LUT(rgb, tono)
+        y_k = int(luma(np.array([[k]], np.uint8))[0, 0])
+        tabla = np.minimum(1.0, channel_distance(y_k) / alcance) ** gamma
+        return tabla.astype(np.float32)[luma(ajustada)]
     r, g, b = coverage_luts(k, alcance, gamma)
+    if tono is not None:
+        # Componer las tablas equivale a aplicar el tono a la imagen, sin costo por píxel.
+        r, g, b = r[tono], g[tono], b[tono]
     cov = r.astype(np.float32)[rgb[..., 0]]
     np.maximum(cov, g.astype(np.float32)[rgb[..., 1]], out=cov)
     np.maximum(cov, b.astype(np.float32)[rgb[..., 2]], out=cov)

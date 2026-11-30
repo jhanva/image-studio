@@ -2,15 +2,21 @@ import json
 
 import pytest
 
-from image_studio.core.halftone.settings import HalftoneSettings, KnockoutMode, Pattern
+from image_studio.core.halftone.settings import HalftoneSettings, KnockoutMode, Pattern, TintMode
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
 from image_studio.pipeline.presets_store import PresetStore
 
 
 def test_incluidos():
     todos = HalftonePresetStore().todos()
-    assert list(todos) == ["Camiseta negra", "Camiseta blanca"]
+    assert list(todos) == ["Camiseta negra", "Camiseta blanca", "Una tinta blanca", "Una tinta negra"]
     assert todos["Camiseta blanca"].knockout is KnockoutMode.BLANCO
+    blanca, negra = todos["Una tinta blanca"], todos["Una tinta negra"]
+    assert (blanca.knockout, blanca.tinta, blanca.color_tinta) == (KnockoutMode.NEGRO, TintMode.UNICA, (255, 255, 255))
+    assert (negra.knockout, negra.tinta, negra.color_tinta) == (KnockoutMode.BLANCO, TintMode.UNICA, (0, 0, 0))
+    for nombre in todos:
+        with pytest.raises(ValueError):
+            HalftonePresetStore().borrar(nombre)
 
 
 def test_guardar_releer_y_borrar(tmp_path):
@@ -37,3 +43,13 @@ def test_nombres_invalidos_y_archivo_corrupto(tmp_path):
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text("{roto", encoding="utf-8")
     assert HalftonePresetStore().todos() == HALFTONE_PRESETS
+
+
+def test_un_archivo_anterior_a_la_ampliacion_carga(tmp_path):
+    viejo = HalftoneSettings(lpi=40).to_dict()
+    for clave in ("brillo", "contraste", "tinta", "color_tinta"):
+        del viejo[clave]
+    ruta = tmp_path / "config" / "halftone_presets.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"presets": {"Viejo": viejo}}), encoding="utf-8")
+    assert HalftonePresetStore().todos()["Viejo"] == HalftoneSettings(lpi=40)

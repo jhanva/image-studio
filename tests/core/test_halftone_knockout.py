@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 
@@ -11,8 +12,11 @@ from image_studio.core.halftone.knockout import (
     drop_small,
     knockout_color,
     restore_ink,
+    tone_lut,
 )
-from image_studio.core.halftone.settings import HalftoneSettings
+from image_studio.core.halftone.settings import HalftoneSettings, TintMode
+
+UNICA = TintMode.UNICA
 
 
 def _px(*colores):
@@ -75,9 +79,65 @@ def test_color_automatico_segun_el_marco():
 
 
 @pytest.mark.parametrize("k", [NEGRO, BLANCO])
-def test_cobertura_es_float32_y_no_toca_la_entrada(k):
+@pytest.mark.parametrize("tinta", list(TintMode))
+@pytest.mark.parametrize("tono", [None, (20, 40)])
+def test_cobertura_es_float32_y_no_toca_la_entrada(k, tinta, tono):
     rgb = np.random.default_rng(0).integers(0, 256, (10, 10, 3), dtype=np.uint8)
     copia = rgb.copy()
-    cov = coverage(rgb, k, 0.7, 1.3)
+    lut = tone_lut(*tono) if tono else None
+    cov = coverage(rgb, k, 0.7, 1.3, lut, tinta)
     assert cov.dtype == np.float32 and 0 <= cov.min() and cov.max() <= 1
     np.testing.assert_array_equal(rgb, copia)
+
+
+def _grises(*valores):
+    return np.array([[(v, v, v) for v in valores]], np.uint8)
+
+
+def test_tabla_de_tono():
+    assert tone_lut(0, 0) is None
+    brillo = tone_lut(100, 0)
+    assert brillo.dtype == np.uint8 and brillo.shape == (256,)
+    assert brillo[0] in (127, 128) and brillo[200] == 255
+    oscuro = tone_lut(-100, 0)
+    assert oscuro[100] == 0 and oscuro[255] in (127, 128)
+    contraste = tone_lut(0, 50)
+    assert abs(int(contraste[128]) - 128) <= 1
+    assert int(contraste[140]) - int(contraste[116]) > 140 - 116
+    assert contraste[0] == 0 and contraste[255] == 255
+
+
+def test_el_tono_en_modo_original_equivale_a_ajustar_la_imagen():
+    rgb = np.random.default_rng(1).integers(0, 256, (16, 16, 3), dtype=np.uint8)
+    lut = tone_lut(-15, 60)
+    for k in (NEGRO, BLANCO, (30, 90, 200)):
+        np.testing.assert_array_equal(
+            coverage(rgb, k, 0.8, 1.2, lut), coverage(cv2.LUT(rgb, lut), k, 0.8, 1.2)
+        )
+
+
+def test_s15_tinta_unica_sigue_la_luminancia():
+    valores = (0, 51, 128, 204, 255)
+    cov = coverage(_grises(*valores), BLANCO, 1.0, 1.0, None, UNICA)[0]
+    np.testing.assert_allclose(cov, [(255 - v) / 255 for v in valores], atol=1 / 255)
+
+
+def test_tinta_unica_usa_la_luminancia_y_no_el_maximo_por_canal():
+    # Azul puro es oscuro (Y ~ 29) aunque un canal esté al máximo.
+    azul = _px((0, 0, 255))
+    assert coverage(azul, NEGRO, 1.0, 1.0)[0, 0] == 1.0
+    assert coverage(azul, NEGRO, 1.0, 1.0, None, UNICA)[0, 0] < 0.15
+
+
+def test_tinta_unica_con_camiseta_negra_crece_con_la_claridad():
+    cov = coverage(_grises(0, 60, 120, 180, 255), NEGRO, 1.0, 1.0, None, UNICA)[0]
+    assert cov[0] == 0.0 and cov[-1] == 1.0
+    assert (np.diff(cov) > 0).all()
+
+
+@pytest.mark.parametrize("tinta", list(TintMode))
+def test_s16_el_contraste_separa_los_tonos_medios(tinta):
+    grises = _grises(96, 160)
+    sin = coverage(grises, BLANCO, 1.0, 1.0, None, tinta)[0]
+    con = coverage(grises, BLANCO, 1.0, 1.0, tone_lut(0, 50), tinta)[0]
+    assert con[0] - con[1] > sin[0] - sin[1]

@@ -73,3 +73,35 @@ def test_modos_de_semitransparencia():
     rgb = np.full((4, 4, 3), 255, np.uint8)
     cov = coverage_map(rgb, np.full((4, 4), 0.4, np.float32), marcas, HalftoneSettings(), NEGRO)
     np.testing.assert_allclose(cov, 0.4)
+
+
+def test_s14_tinta_unica_solo_tiene_el_color_de_tinta():
+    salida = _render(_degradado(), tinta="unica", color_tinta=(250, 240, 10), descartar=0)
+    alfa = salida[..., 3]
+    assert set(np.unique(alfa)) == {0, 255}
+    assert (salida[alfa == 255][:, :3] == (250, 240, 10)).all()
+    assert (salida[alfa == 0] == 0).all()
+
+
+def test_tinta_unica_no_restaura_color():
+    rgb = np.full((8, 8, 3), 120, np.uint8)
+    umbral = np.zeros((8, 8), np.uint16)
+    cov = np.full((8, 8), 0.5, np.float32)
+    salida = compose_output(rgb, cov, umbral, NEGRO, 1.0, color_tinta=(255, 255, 255))
+    assert (salida == 255).all()
+
+
+def test_s8_proteger_en_tinta_unica_sale_solido_con_el_color_de_tinta():
+    rgb = np.full((20, 20, 3), 30, np.uint8)
+    marcas = np.zeros((20, 20), np.uint8)
+    marcas[5:10, 5:10] = PROTEGER
+    salida = _render(rgb, marcas=marcas, tinta="unica", color_tinta=(255, 255, 255))
+    assert (salida[5:10, 5:10] == 255).all()
+
+
+def test_el_tono_cambia_la_tinta_y_no_su_color():
+    rgb = np.full((32, 32, 3), (90, 0, 0), np.uint8)
+    base = _render(rgb, descartar=0, bordes_limpios_px=0, restaurar=0)
+    clara = _render(rgb, descartar=0, bordes_limpios_px=0, restaurar=0, brillo=40)
+    assert (clara[..., 3] > 0).sum() > (base[..., 3] > 0).sum()
+    assert (clara[clara[..., 3] > 0][:, :3] == (90, 0, 0)).all()

@@ -151,3 +151,43 @@ def test_vista_parcial_sin_cache_coincide_con_la_completa():
     assert parcial.contadores["cobertura_parcial"] == 1 and parcial.contadores["cobertura"] == 0
     _, todo = parcial.render()
     np.testing.assert_array_equal(zona, todo[50:100, 100:200])
+
+
+def test_s17_cambiar_solo_el_color_de_tinta_no_recalcula_las_etapas_anteriores():
+    sesion = HalftoneSession(_doc(), HalftoneSettings(tinta="unica"))
+    sesion.render()
+    antes = dict(sesion.contadores)
+    sesion.set_ajustes(HalftoneSettings(tinta="unica", color_tinta=(255, 255, 255)))
+    _, salida = sesion.render()
+    for etapa in ("imagen", "limpieza", "visible", "cobertura", "umbral"):
+        assert sesion.contadores[etapa] == antes.get(etapa, 0), etapa
+    assert (salida[salida[..., 3] > 0][:, :3] == 255).all()
+
+
+@pytest.mark.parametrize("cambio", [{"brillo": 20}, {"contraste": -30}, {"tinta": "unica"}])
+def test_tono_y_modo_de_tinta_recalculan_la_cobertura(cambio):
+    sesion = HalftoneSession(_doc())
+    sesion.render()
+    antes = sesion.contadores["cobertura"]
+    sesion.set_ajustes(HalftoneSettings(**cambio))
+    sesion.render()
+    assert sesion.contadores["cobertura"] == antes + 1
+
+
+def test_s7_en_tinta_unica(tmp_path):
+    ajustes = HalftoneSettings(tinta="unica", color_tinta=(10, 200, 30), brillo=15, contraste=40)
+    sesion = HalftoneSession(_doc(), ajustes)
+    _, vista = sesion.render()
+    ruta = sesion.export(tmp_path / "una tinta.png")
+    with Image.open(ruta) as imagen:
+        np.testing.assert_array_equal(np.asarray(imagen), vista)
+    assert (vista[vista[..., 3] > 0][:, :3] == (10, 200, 30)).all()
+
+
+def test_vista_parcial_con_tono_y_tinta_unica_coincide_con_la_completa():
+    ajustes = HalftoneSettings(tinta="unica", knockout="blanco", brillo=-10, contraste=50, angulo=45)
+    sesion = HalftoneSession(_doc(), ajustes)
+    rect, zona = sesion.render((37, 21, 211, 133))
+    assert sesion.contadores["cobertura_parcial"] == 1
+    _, todo = sesion.render()
+    np.testing.assert_array_equal(zona, todo[21:133, 37:211])
