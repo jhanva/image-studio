@@ -1,6 +1,6 @@
 # Image Studio - Spec: Vectorizar
 
-Estado: aprobada
+Estado: aprobada; enfoque revisado el 2026-11-30 (trazado propio, ver sección 2)
 Fecha: 2026-11-30
 Autor: Johan (jhanva)
 
@@ -26,27 +26,20 @@ La herramienta es independiente: el PNG que exporta se puede abrir después en S
 
 ## 2. Enfoque elegido y justificación
 
-**Cuantizar colores con un paso propio (numpy y OpenCV) y trazar con VTracer** (biblioteca en
-Rust con bindings de Python, paquete `vtracer`).
+**Trazado propio con numpy y OpenCV, sin dependencias nuevas**: cuantización a una paleta,
+contornos subpíxel de cada capa de color, detección de esquinas y ajuste de curvas Bézier
+cúbicas. El render de los trazados también es propio (`cv2.fillPoly`), así que la vista previa,
+el PNG exportado y la medición de calidad dibujan exactamente lo mismo.
 
 | Enfoque | Resultado |
 |---|---|
-| A. Cuantización propia + VTracer | Elegido. VTracer traza imágenes a color con curvas spline y apila capas por color. La versión 0.6.x declara licencia MIT en su PyPI y su repositorio |
-| B. Potrace | Descartado: licencia GPL-2, y solo traza imágenes de un color |
-| C. Trazado propio con contornos de OpenCV y ajuste de Bézier | Descartado para la primera versión: mucho trabajo para igualar la calidad de curvas de VTracer. Queda como respaldo si VTracer no sirve |
+| A. Trazado propio con OpenCV | **Elegido.** Sin dependencias nuevas ni código nativo de terceros: un error no puede cerrar la app. Control total del resultado |
+| B. VTracer (Rust, paquete `vtracer`) | Descartado tras la verificación del 2026-11-30: la 0.6.15 (licencia MIT, archivo incluido) provoca un fallo de segmentación con Python 3.14 en sus funciones en memoria y en la de archivos con parámetros. La 1.0.0 funcionó en las pruebas, pero se publicó ese mismo día y es una reescritura completa. Un fallo nativo no se puede capturar y cerraría la app |
+| C. Potrace | Descartado: licencia GPL-2 y solo un color |
 
-**A verificar en la tarea 1 del plan, antes de comprometerse:**
-
-1. La licencia MIT en el archivo LICENSE del wheel exacto que se fije en `requirements.txt`
-   (0.6.x estable; la 1.0 está en alfa y no se usa).
-2. Los nombres y rangos reales de los parámetros de la API de Python (`convert_raw_image_to_svg`
-   o equivalente). La tabla de 3.3 usa los nombres documentados de VTracer y hay que
-   confirmarlos.
-3. Que el wheel funcione dentro del empaquetado con PyInstaller (`packaging/image_studio.spec`).
-4. Que `PySide6-Essentials` incluya `QtSvg` para la vista previa y la exportación a PNG; si no,
-   agregar el módulo necesario.
-
-Si la verificación 1 o la 3 fallan, se vuelve a esta spec y se reevalúa el enfoque C.
+Principios de diseño del trazado (sección 3.3): pila de capas para que no queden rendijas entre
+colores vecinos, contorno subpíxel para que las formas no se encojan medio píxel, y esquinas
+explícitas para que las letras y los logos geométricos conserven sus vértices.
 
 ## 3. Diseño detallado
 
@@ -56,14 +49,15 @@ Si la verificación 1 o la 3 fallan, se vuelve a esta spec y se reevalúa el enf
    transparente no se traza.
 2. **Limpiar** (opcional, activo por defecto): filtro de mediana de 3 px y filtro bilateral para
    quitar artefactos JPEG sin redondear las esquinas.
-3. **Quitar fondo sólido** (opcional): mismo criterio que Semitonos (3.3 de spec-semitonos): el
-   color dominante del marco de 1 px, eliminado por inundación desde el borde con tolerancia.
+3. **Quitar fondo sólido** (opcional): mismo criterio que Semitonos (`core/halftone/cleanup.py`):
+   el color dominante del marco de 1 px, eliminado por inundación desde el borde con tolerancia.
 4. **Cuantizar** a `colores` colores: k-means en Lab sobre los píxeles visibles (submuestreo a
    200 mil píxeles como máximo, semilla fija), y asignación de cada píxel al centro más cercano.
    La paleta resultante se muestra y cada color se puede reemplazar por otro o fusionar con
    otro.
-5. **Trazar** la imagen cuantizada con VTracer en modo color, apilado, con curvas spline.
-6. **Mostrar** el SVG renderizado sobre tablero o sobre un color, con zoom, y antes/después.
+5. **Trazar** cada capa de color (3.3) y obtener los trazados.
+6. **Mostrar** el render de los trazados sobre tablero o sobre un color, con zoom y
+   antes/después.
 7. **Exportar** SVG, o PNG a 300 DPI al ancho de impresión elegido.
 
 ### 3.2 Componentes
@@ -71,83 +65,104 @@ Si la verificación 1 o la 3 fallan, se vuelve a esta spec y se reevalúa el enf
 ```
 src/image_studio/
   core/vector/              # Python puro, sin Qt
-    quantize.py             # limpieza, k-means en Lab, paleta, fusionar y reemplazar colores
     settings.py             # VectorSettings y validación
-  engines/
-    tracer_vtracer.py       # envoltorio de vtracer: imagen cuantizada -> texto SVG
+    quantize.py             # limpieza, k-means en Lab, paleta, fusionar y reemplazar colores
+    trace.py                # capas apiladas, contornos subpíxel, esquinas, ajuste de Bézier
+    bezier.py               # ajuste de curvas cúbicas (Schneider) y aplanado
+    svg.py                  # escritura del SVG y render de trazados a RGBA con cv2.fillPoly
   pipeline/
-    vector_session.py       # imagen, paleta, caché por etapas, generación, export SVG
+    vector_session.py       # imagen, paleta, caché por etapas, generación, exportar SVG y PNG
   tools/vectorize/
     panel.py                # Tool "Vectorizar": controles, paleta, lienzo, exportar
-    raster.py               # SVG -> imagen con QSvgRenderer (vista previa y PNG)
 ```
 
-- El render del SVG a imagen usa Qt (`QSvgRenderer`) y por eso vive en `tools/`; `core`,
-  `engines` y `pipeline` siguen sin importar PySide6.
-- `pipeline/vector_session` reutiliza la limpieza de fondo de `core/halftone/cleanup.py`.
+- `core/vector` reutiliza `core/halftone/cleanup.py` para quitar el fondo sólido.
 - `panel` reutiliza `ui.canvas.CanvasView` y `workers.ejecutar`.
+- No hay módulo en `engines/`: el trazado no usa IA ni modelos.
 
-### 3.3 Parámetros (`VectorSettings`)
+### 3.3 Trazado
+
+Entrada: índices de color por píxel (`int16`, -1 en lo transparente) y la paleta.
+
+1. **Orden de capas**: los colores se ordenan por área de mayor a menor.
+2. **Pila**: la máscara de la capa `i` es la unión de los píxeles de los colores `i` en adelante.
+   Cada capa cubre también lo que se pinta encima, así que al apilarlas no quedan rendijas entre
+   colores vecinos y las capas grandes quedan con formas simples.
+3. **Contorno subpíxel**: la máscara se suaviza con una gaussiana de `suavizado` px, se amplía
+   `K` veces con interpolación lineal (`K` = 4 hasta 1 MP y 2 por encima) y se umbraliza al 50%;
+   `cv2.findContours` con `RETR_CCOMP` y `CHAIN_APPROX_NONE` da contornos exteriores y huecos,
+   que se llevan a coordenadas de la imagen (un píxel `i` ocupa `[i, i + 1]`).
+4. **Manchas**: se descartan los contornos (exteriores y huecos) de área menor que
+   `quitar_manchas` px².
+5. **Esquinas**: sobre el contorno remuestreado a 1 px de paso, el ángulo de giro en cada punto
+   se mide con vecinos a `max(2, 2 * suavizado)` px; los puntos con giro mayor que
+   `180 - esquinas` grados que son máximos locales son esquinas.
+6. **Curvas**: cada tramo entre esquinas se ajusta con Bézier cúbicas por el método de
+   Schneider (mínimos cuadrados con reparametrización de Newton y división recursiva) con un
+   error máximo de `precision` px. Un contorno sin esquinas se ajusta como curva cerrada.
+7. **Salida**: un trazado por capa (`M ... C ... Z` de todos sus contornos) con el color de la
+   capa y `fill-rule="evenodd"`, que resuelve los huecos y las islas dentro de huecos.
+
+### 3.4 Parámetros (`VectorSettings`)
 
 | Parámetro | Por defecto | Rango | Uso |
 |---|---|---|---|
-| Limpiar artefactos | sí | sí / no | Paso 2 |
-| Quitar fondo sólido | sí | sí / no | Paso 3 |
-| Tolerancia del fondo | 8% | 0 a 50% | Paso 3 |
-| Colores | 6 | 2 a 16 | Paso 4 |
-| Quitar manchas | 4 px | 0 a 64 px | VTracer `filter_speckle` |
-| Esquinas | 60° | 0 a 180° | VTracer `corner_threshold` |
-| Largo mínimo de segmento | 4 | 3.5 a 10 | VTracer `length_threshold` |
-| Empalme de curvas | 45° | 0 a 180° | VTracer `splice_threshold` |
-| Precisión de coordenadas | 2 decimales | 0 a 4 | VTracer `path_precision` |
+| Limpiar artefactos | sí | sí / no | 3.1, paso 2 |
+| Quitar fondo sólido | sí | sí / no | 3.1, paso 3 |
+| Tolerancia del fondo | 8% | 0 a 50% | 3.1, paso 3 |
+| Colores | 6 | 2 a 16 | 3.1, paso 4 |
+| Suavizado | 1.0 px | 0.3 a 3 px | 3.3, paso 3 |
+| Quitar manchas | 16 px² | 0 a 400 px² | 3.3, paso 4 |
+| Esquinas | 100° | 0 a 180° | 3.3, paso 5 (0: ninguna esquina, todo curvo; 180: toda dirección que gira es esquina) |
+| Precisión | 0.5 px | 0.1 a 3 px | 3.3, paso 6 |
 
-Los parámetros de VTracer se pasan con su nombre documentado (a verificar, sección 2). La paleta
-editada (reemplazos y fusiones) es parte de la sesión, no de los ajustes.
+La paleta editada (reemplazos y fusiones) es parte de la sesión, no de los ajustes.
 
-### 3.4 Caché por etapas
+### 3.5 Caché por etapas
 
 | Etapa | Se recalcula cuando cambia |
 |---|---|
 | V1 Limpieza | Imagen, limpiar artefactos, quitar fondo, tolerancia |
 | V2 Cuantización | V1, colores |
 | V3 Paleta aplicada | V2, reemplazos y fusiones |
-| V4 SVG | V3, parámetros de VTracer |
-| V5 Vista | V4, zoom o tamaño de la vista |
+| V4 Trazados | V3, suavizado, quitar manchas, esquinas, precisión |
+| V5 Vista | V4, tamaño de la vista |
 
 Cada cambio incrementa una generación y lanza el cálculo tras 300 ms sin nuevos cambios; un
 resultado de generación vieja se descarta, como en Semitonos.
 
-### 3.5 Exportación
+### 3.6 Exportación
 
-- **SVG**: el texto que produce VTracer, con `width` y `height` en pulgadas según el ancho de
-  impresión elegido y el `viewBox` en píxeles de la imagen.
-- **PNG**: render del SVG con `QSvgRenderer` al ancho de impresión a 300 DPI (1 a 30 pulgadas,
-  60 MP como máximo), con antialiasing y luego alfa binario al 50% para DTF; 300 DPI en los
-  metadatos.
+- **SVG**: escrito por `core/vector/svg.py`, con `width` y `height` en pulgadas según el ancho
+  de impresión elegido, `viewBox` en píxeles de la imagen y coordenadas con 2 decimales.
+- **PNG**: render de los trazados con `cv2.fillPoly` (curvas aplanadas, coordenadas subpíxel)
+  al ancho de impresión a 300 DPI (1 a 30 pulgadas, 60 MP como máximo), sin antialiasing:
+  el alfa es binario, como necesita el DTF; 300 DPI en los metadatos.
 - Exportación a PDF: excluida de esta versión.
 
-### 3.6 Casos límite
+### 3.7 Casos límite
 
 | Caso | Manejo |
 |---|---|
-| Foto o degradado | Aviso si la imagen tiene más de 64 colores distintos después de la limpieza con un error medio de cuantización alto: el resultado se verá posterizado |
-| Texto muy pequeño (menos de 10 px de alto) | Quitar manchas y Largo mínimo pueden borrarlo; la ayuda sugiere bajarlos |
+| Foto o degradado | Aviso si la imagen tiene más de 64 colores distintos después de la limpieza y el error medio de cuantización es alto: el resultado se verá posterizado |
+| Texto muy pequeño (menos de 10 px de alto) | Quitar manchas y Suavizado pueden borrarlo; la ayuda sugiere bajarlos |
 | Imagen muy grande (más de 4 MP) | Se traza a 4 MP como máximo (Lanczos) para mantener el tiempo; el vector no pierde nitidez al imprimirse |
 | Imagen con alfa | Lo transparente queda fuera de la cuantización y del trazado |
-| VTracer falla o tarda más de 30 s | Mensaje claro; la sesión sigue usable |
 | Rutas con tildes y ñ | Se cargan y exportan correctamente |
 
-### 3.7 Pruebas
+### 3.8 Pruebas
 
 - **Unidad**: cuantización sobre imágenes sintéticas (formas planas con ruido JPEG simulado): la
   paleta recupera los colores originales con un error de menos de 3 ΔE; fusionar y reemplazar.
-- **Motor**: el envoltorio de VTracer devuelve un SVG válido (se parsea como XML con `path` y
-  `fill`) para una forma conocida.
+- **Bézier**: el ajuste de un arco y de una recta queda dentro de la precisión pedida; aplanar
+  una curva conserva sus extremos.
+- **Trazado**: un cuadrado conserva sus cuatro esquinas; un círculo sale sin esquinas; un anillo
+  tiene exterior y hueco; las capas apiladas no dejan píxeles sin cubrir entre colores vecinos.
 - **Calidad**: formas sintéticas (círculos, letras dibujadas con OpenCV, polígonos de 3 colores)
-  a 400 px, vectorizadas y renderizadas a 4 veces su tamaño, frente a las mismas formas dibujadas
-  a ese tamaño: IoU por color >= 0.95.
+  a 400 px, vectorizadas y renderizadas a 4 veces su tamaño, frente a las mismas formas
+  dibujadas a ese tamaño: IoU por color >= 0.95.
 - **Interfaz (pytest-qt)**: abrir, cambiar colores, recibir la vista, exportar SVG y PNG.
-- El test de fronteras cubre `core/vector` y los módulos nuevos de `pipeline` y `engines`.
+- El test de fronteras cubre `core/vector` y `pipeline/vector_session.py`.
 
 ## 4. Decisiones explícitas
 
@@ -155,7 +170,7 @@ resultado de generación vieja se descarta, como en Semitonos.
 
 - Herramienta **Vectorizar** en la barra lateral, una imagen a la vez.
 - Limpieza de artefactos, quitar fondo sólido, cuantización con paleta editable.
-- Trazado a color con VTracer y ajustes de curvas y manchas.
+- Trazado propio a color con capas apiladas, esquinas y curvas Bézier.
 - Exportación SVG y PNG a 300 DPI con alfa binario.
 
 ### Excluido
@@ -170,24 +185,24 @@ resultado de generación vieja se descarta, como en Semitonos.
 
 | Id | Riesgo | Mitigación |
 |---|---|---|
-| R1 | La licencia o el empaquetado de VTracer no sirven | Verificación en la tarea 1; respaldo con el enfoque C |
-| R2 | `QSvgRenderer` no soporta algo del SVG de VTracer | VTracer produce rutas simples con relleno; se prueba en la tarea 1 |
-| R3 | La cuantización con k-means es lenta en imágenes grandes | Submuestreo para entrenar y asignación vectorizada; límite de 4 MP |
+| R1 | La calidad de curvas queda por debajo de las herramientas comerciales | Criterio T1 medido con formas conocidas; los cuatro parámetros del trazado se exponen en la interfaz |
+| R2 | El ajuste de Bézier en Python es lento con muchos contornos | Remuestreo a 1 px antes de ajustar, numpy por tramo y límite de 4 MP; medición T3 |
+| R3 | La cuantización con k-means es lenta en imágenes grandes | Submuestreo para entrenar y asignación vectorizada |
 | R4 | Resultados pobres en arte con degradados | Aviso de posterización; está fuera del uso previsto |
 
 ## 6. Criterios de verificación
 
 | Id | Criterio | Cómo se mide |
 |---|---|---|
-| T1 | Calidad de forma | IoU por color >= 0.95 en el conjunto sintético de 3.7 |
+| T1 | Calidad de forma | IoU por color >= 0.95 en el conjunto sintético de 3.8 |
 | T2 | Paleta | Error de cuantización < 3 ΔE en colores planos con ruido JPEG simulado |
 | T3 | Tiempo | Logo de 2000x2000 con 6 colores en el equipo objetivo: <= 5 s desde el último cambio hasta la vista actualizada |
-| T4 | Fidelidad | El PNG exportado es idéntico al render del SVG exportado con los mismos parámetros |
+| T4 | Fidelidad | El PNG exportado es idéntico al render de los trazados del SVG exportado con los mismos parámetros |
 | T5 | Alfa binario | El PNG exportado solo contiene alfa 0 o 255 y declara 300 DPI |
-| T6 | Fronteras | `core/vector`, `engines/tracer_vtracer.py` y `pipeline/vector_session.py` no importan PySide6 |
+| T6 | Fronteras | `core/vector` y `pipeline/vector_session.py` no importan PySide6 |
 | T7 | Codificación | Rutas con tildes y ñ funcionan |
+| T8 | Sin rendijas | Al renderizar las capas apiladas, ningún píxel visible del original queda sin color |
 
 ## 7. Siguiente paso
 
-Con la spec aprobada, la tarea 1 del plan verifica los cuatro puntos de la sección 2 antes de
-escribir código de la herramienta.
+Implementar según `docs/plans/vectorizar.md`, revisado para el trazado propio.
