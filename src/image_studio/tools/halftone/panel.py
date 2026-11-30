@@ -39,8 +39,9 @@ from image_studio.core.brush import Rect
 from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
+from image_studio.core.halftone.noise import blue_noise_tile
 from image_studio.core.halftone.preview import distance_view
-from image_studio.core.halftone.screen import grano_estocastico, screen_for
+from image_studio.core.halftone.screen import LADO_RUIDO, grano_estocastico, screen_for
 from image_studio.core.halftone.settings import (
     DPI_IMPRESION,
     AlphaMode,
@@ -183,6 +184,9 @@ class HalftoneTool(Tool):
         self.recargar_presets("Camiseta negra")
         self._actualizar_estado()
         self.informar("Abre un diseño (Ctrl+O) o arrástralo aquí")
+        # La baldosa del patrón estocástico tarda en generarse; se prepara en segundo plano para
+        # que elegir ese patrón no espere.
+        ejecutar(blue_noise_tile, LADO_RUIDO, al_terminar=lambda _r: None, al_fallar=lambda _m: None)
 
     # Interfaz
 

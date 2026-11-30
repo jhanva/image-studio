@@ -16,7 +16,7 @@ _NIVELES = 1 << 16
 _MUESTRAS = 512
 _ONDA = 0.15
 _ONDULADOS = (Pattern.LINEAS_ONDULADAS, Pattern.PUNTOS_ONDULADOS)
-_LADO_RUIDO = 128
+LADO_RUIDO = 128
 Rect = tuple[int, int, int, int]
 
 
@@ -197,8 +197,8 @@ def _baldosa(pantalla: Screen, patron: Pattern) -> np.ndarray:
 @cache
 def _baldosa_estocastica(grano: int) -> np.ndarray:
     """Ruido azul en umbrales uniformes; cada celda ocupa grano x grano píxeles (spec 8.5)."""
-    rangos = blue_noise_tile(_LADO_RUIDO)
-    total = _LADO_RUIDO * _LADO_RUIDO
+    rangos = blue_noise_tile(LADO_RUIDO)
+    total = LADO_RUIDO * LADO_RUIDO
     umbral = np.round((rangos + 0.5) * UMBRAL_MAX / total).astype(np.uint16)
     return np.repeat(np.repeat(umbral, grano, axis=0), grano, axis=1)
 
