@@ -20,7 +20,14 @@ from image_studio.core.brush import Rect, brush_profile, footprint_rect, huella_
 from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.cleanup import CleanupResult, cleanup_mask
 from image_studio.core.halftone.knockout import knockout_color
-from image_studio.core.halftone.render import BORRAR, PROTEGER, compose_output, coverage_map, visible_alpha
+from image_studio.core.halftone.render import (
+    BORRAR,
+    PROTEGER,
+    compose_output,
+    coverage_map,
+    ink_color,
+    visible_alpha,
+)
 from image_studio.core.halftone.screen import threshold_field
 from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings
 from image_studio.core.history import MaskHistory
@@ -31,7 +38,11 @@ ANCHO_MIN_PULGADAS = 1.0
 ANCHO_MAX_PULGADAS = 30.0
 
 _LIMPIEZA = ("quitar_fondo", "fondo_interior", "colores_borrar", "tolerancia", "encoger_px")
-_COBERTURA = ("knockout", "color_elegido", "alcance", "peso", "descartar", "bordes_limpios_px")
+_COBERTURA = (
+    "knockout", "color_elegido", "alcance", "peso", "descartar", "bordes_limpios_px",
+    "brillo", "contraste", "tinta",
+)
+# color_tinta y restaurar no entran en ninguna clave: solo afectan a la salida (E5).
 _TRAMA = ("lpi", "angulo", "ajustar_rejilla", "patron")
 
 
@@ -203,7 +214,7 @@ class HalftoneSession:
         else:
             umbral = threshold_field(rect, ajustes)
             self.contadores["umbral_parcial"] += 1
-        salida = compose_output(rgb[zona], cov, umbral, k, ajustes.restaurar / 100.0)
+        salida = compose_output(rgb[zona], cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes))
         self.contadores["salida"] += 1
         if not self._vigente(generacion):
             return None
