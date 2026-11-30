@@ -55,13 +55,14 @@ explícitas para que las letras y los logos geométricos conserven sus vértices
 4. **Cuantizar** a `colores` colores: k-means en Lab sobre los píxeles visibles (submuestreo a
    200 mil píxeles como máximo, semilla fija), y asignación de cada píxel al centro más cercano.
    Los grupos delgados (al erosionar 1 px queda menos del 20%) cuyo color es una mezcla de otros
-   dos (a menos de 6 ΔE del segmento entre ellos) son píxeles de borde y se reparten entre los
+   dos (en RGB, a menos de 30 del segmento entre ellos: el antialiasing mezcla en sRGB) son píxeles de borde y se reparten entre los
    demás. El color de cada entrada es la media del 50% de sus píxeles más cercanos al centro.
    La paleta resultante se muestra y cada color se puede reemplazar por otro o fusionar con
    otro.
 5. **Trazar** cada capa de color (3.3) y obtener los trazados.
 6. **Mostrar** el render de los trazados sobre tablero o sobre un color, con zoom y
-   antes/después.
+   antes/después. La vista se renderiza hasta 4 veces el tamaño de la imagen (4 MP como
+   máximo) para que se vea la suavidad del vector.
 7. **Exportar** SVG, o PNG a 300 DPI al ancho de impresión elegido.
 
 ### 3.2 Componentes
@@ -115,6 +116,7 @@ Entrada: índices de color por píxel (`int16`, -1 en lo transparente) y la pale
 |---|---|---|---|
 | Limpiar artefactos | sí | sí / no | 3.1, paso 2 |
 | Quitar fondo sólido | sí | sí / no | 3.1, paso 3 |
+| Quitar ese color dentro del arte | no | sí / no | 3.1, paso 3: también los huecos encerrados (interior de letras) |
 | Tolerancia del fondo | 8% | 0 a 50% | 3.1, paso 3 |
 | Colores | 6 | 2 a 16 | 3.1, paso 4 |
 | Suavizado | 1.0 px | 0.3 a 3 px | 3.3, paso 3 |

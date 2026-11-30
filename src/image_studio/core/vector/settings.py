@@ -18,6 +18,7 @@ _RANGOS: dict[str, tuple[float, float]] = {
 class VectorSettings:
     limpiar: bool = True
     quitar_fondo: bool = True
+    fondo_interior: bool = False
     tolerancia: float = 8.0
     colores: int = 6
     suavizado: float = 1.0

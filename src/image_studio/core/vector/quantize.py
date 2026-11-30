@@ -8,7 +8,7 @@ import numpy as np
 Color = tuple[int, int, int]
 _COLORES_FOTO = 64
 _ERROR_FOTO = 4.0
-_MEZCLA_DE = 6.0
+_MEZCLA_RGB = 30.0
 
 
 def clean(rgb: np.ndarray) -> np.ndarray:
@@ -66,15 +66,18 @@ def _distancia_a_segmento(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(p - (a + t * ab)))
 
 
-def _grupos_de_borde(indices: np.ndarray, centros: np.ndarray) -> list[int]:
+def _grupos_de_borde(indices: np.ndarray, centros: np.ndarray, parejas: list[np.ndarray] | None = None) -> list[int]:
     """Grupos delgados cuyo color es una mezcla de otros dos: píxeles de borde entre colores vecinos.
 
-    Delgado: al erosionar 1 px queda menos del 20% del grupo. Mezcla: su centro está a menos de
-    6 ΔE del segmento entre otros dos centros.
+    Delgado: al erosionar 1 px queda menos del 20% del grupo. Mezcla: en RGB, su centro está a
+    menos de _MEZCLA_RGB del segmento entre otros dos centros (el antialiasing mezcla en sRGB, y
+    la compresión JPEG desvía algo el color).
     """
     n = len(centros)
-    if n < 3:
+    extra = [np.asarray(c, np.float32) for c in (parejas or [])]
+    if n + len(extra) < 3:
         return []
+    rgb_centros = cv2.cvtColor(centros.reshape(1, -1, 3).astype(np.float32), cv2.COLOR_LAB2RGB)[0] * 255.0
     cruz = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
     resultado = []
     for c in range(n):
@@ -84,9 +87,9 @@ def _grupos_de_borde(indices: np.ndarray, centros: np.ndarray) -> list[int]:
             continue
         if int(cv2.erode(mascara, cruz).sum()) >= 0.2 * total:
             continue
-        otros = [o for o in range(n) if o != c and o not in resultado]
+        otros = [rgb_centros[o] for o in range(n) if o != c and o not in resultado] + extra
         if any(
-            _distancia_a_segmento(centros[c], centros[a], centros[b]) < _MEZCLA_DE
+            _distancia_a_segmento(rgb_centros[c], a, b) < _MEZCLA_RGB
             for i, a in enumerate(otros) for b in otros[i + 1 :]
         ):
             resultado.append(c)
@@ -94,9 +97,17 @@ def _grupos_de_borde(indices: np.ndarray, centros: np.ndarray) -> list[int]:
 
 
 def kmeans_lab(
-    rgb: np.ndarray, visible: np.ndarray, colores: int, semilla: int = 0, max_muestras: int = 200_000
+    rgb: np.ndarray,
+    visible: np.ndarray,
+    colores: int,
+    semilla: int = 0,
+    max_muestras: int = 200_000,
+    fondo: Color | None = None,
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Paleta RGB (n x 3 uint8), índices int16 (-1 en lo invisible) y error medio en ΔE."""
+    """Paleta RGB (n x 3 uint8), índices int16 (-1 en lo invisible) y error medio en ΔE.
+
+    `fondo` es el color de fondo quitado: los bordes entre el arte y ese fondo también son mezclas.
+    """
     lab = _a_lab(rgb)
     muestras = lab[visible]
     if len(muestras) == 0:
@@ -116,7 +127,7 @@ def kmeans_lab(
     centros = centros.astype(np.float32)
     indices, error = _asignar(lab, centros, visible)
     # Los grupos de borde se reparten entre los demás colores.
-    borde = _grupos_de_borde(indices, centros)
+    borde = _grupos_de_borde(indices, centros, [np.array(fondo)] if fondo is not None else None)
     if borde:
         centros = np.delete(centros, borde, axis=0)
         indices, error = _asignar(lab, centros, visible)
@@ -148,6 +159,14 @@ def kmeans_lab(
     return paleta, indices, error
 
 
+def palette_mapping(n: int, fusiones: dict[int, int]) -> list[int]:
+    """Índices de la paleta base que sobreviven a las fusiones, en el orden de la paleta compacta."""
+    destino = np.arange(n)
+    for origen, hacia in fusiones.items():
+        destino[destino == origen] = hacia
+    return sorted(set(int(d) for d in destino))
+
+
 def apply_palette(
     indices: np.ndarray, paleta: np.ndarray, reemplazos: dict[int, Color], fusiones: dict[int, int]
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -158,7 +177,7 @@ def apply_palette(
     colores = paleta.copy()
     for indice, color in reemplazos.items():
         colores[indice] = color
-    usados = sorted(set(int(d) for d in destino))
+    usados = palette_mapping(len(paleta), fusiones)
     nuevo = np.full(len(paleta), -1, np.int16)
     for posicion, indice in enumerate(usados):
         nuevo[destino == indice] = posicion

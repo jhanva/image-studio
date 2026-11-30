@@ -19,7 +19,14 @@ from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.settings import HalftoneSettings
 from image_studio.core.image_io import ImageDoc
-from image_studio.core.vector.quantize import Color, apply_palette, clean, kmeans_lab, posterization_warning
+from image_studio.core.vector.quantize import (
+    Color,
+    apply_palette,
+    clean,
+    kmeans_lab,
+    palette_mapping,
+    posterization_warning,
+)
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render, to_svg
 from image_studio.core.vector.trace import Layer, trace
@@ -28,7 +35,7 @@ MAX_PIXELES_TRAZADO = 4_000_000
 MAX_PIXELES_EXPORTACION = 60_000_000
 DPI = 300
 
-_LIMPIEZA = ("limpiar", "quitar_fondo", "tolerancia")
+_LIMPIEZA = ("limpiar", "quitar_fondo", "fondo_interior", "tolerancia")
 _TRAZADO = ("suavizado", "quitar_manchas", "esquinas", "precision")
 
 
@@ -88,6 +95,12 @@ class VectorSession:
             self._fusiones[int(origen)] = int(destino)
         return self.nueva_generacion()
 
+    def base_de(self, mostrado: int) -> int:
+        """Índice en la paleta base del color `mostrado` de la paleta compacta del último resultado."""
+        guardada = self._caches.get("cuantizacion")
+        n = len(guardada[1][0]) if guardada is not None else 0
+        return palette_mapping(n, self._fusiones)[mostrado]
+
     def restablecer_paleta(self) -> int:
         self._reemplazos, self._fusiones = {}, {}
         return self.nueva_generacion()
@@ -116,7 +129,13 @@ class VectorSession:
     def _limpiar(self, ajustes: VectorSettings):
         rgb = clean(self.rgb) if ajustes.limpiar else self.rgb
         limpieza = cleanup_mask(
-            rgb, self.alpha, HalftoneSettings(quitar_fondo=ajustes.quitar_fondo, tolerancia=ajustes.tolerancia)
+            rgb,
+            self.alpha,
+            HalftoneSettings(
+                quitar_fondo=ajustes.quitar_fondo,
+                fondo_interior=ajustes.fondo_interior,
+                tolerancia=ajustes.tolerancia,
+            ),
         )
         visible = (self.alpha > 0.5) & ~limpieza.eliminado
         return rgb, visible, limpieza.fondo
@@ -132,7 +151,10 @@ class VectorSession:
             return None
         clave_cuant = (clave_limpieza, ajustes.colores)
         paleta, indices, error = self._cache(
-            "cuantizacion", clave_cuant, lambda: kmeans_lab(rgb, visible, ajustes.colores), generacion
+            "cuantizacion",
+            clave_cuant,
+            lambda: kmeans_lab(rgb, visible, ajustes.colores, fondo=fondo),
+            generacion,
         )
         if not self._vigente(generacion):
             return None

@@ -103,14 +103,28 @@ def _vertice(p: np.ndarray, c: int, salto: int, k: int) -> np.ndarray:
     return v if np.linalg.norm(v - p[c]) <= 2 * k else p[c]
 
 
+def _suavizar(p: np.ndarray, sigma: float = 1.5) -> np.ndarray:
+    """Gaussiana circular sobre los puntos de un contorno cerrado: quita la ondulación del ruido."""
+    radio = max(1, math.ceil(3 * sigma))
+    if len(p) <= 2 * radio:
+        return p
+    t = np.arange(-radio, radio + 1)
+    nucleo = np.exp(-0.5 * (t / sigma) ** 2)
+    nucleo /= nucleo.sum()
+    extendido = np.vstack([p[-radio:], p, p[:radio]])
+    return np.stack([np.convolve(extendido[:, i], nucleo, mode="valid") for i in range(2)], 1)
+
+
 def _ajustar_contorno(puntos: np.ndarray, ajustes: VectorSettings) -> list[np.ndarray]:
-    p = resample(puntos)
-    esquinas = find_corners(p, ajustes.esquinas, ajustes.suavizado)
+    original = resample(puntos)
+    esquinas = find_corners(original, ajustes.esquinas, ajustes.suavizado)
+    # Las curvas se ajustan sobre el contorno suavizado; esquinas y vértices salen del original.
+    p = _suavizar(original)
     if not esquinas:
         return fit_closed(p, ajustes.precision)
     n = len(p)
     salto = max(1, math.ceil(2 * ajustes.suavizado))
-    vertices = [_vertice(p, c, salto, salto + 4) for c in esquinas]
+    vertices = [_vertice(original, c, salto, salto + 4) for c in esquinas]
     curvas: list[np.ndarray] = []
     for i, c in enumerate(esquinas):
         siguiente = esquinas[(i + 1) % len(esquinas)]

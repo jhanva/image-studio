@@ -88,3 +88,24 @@ def test_alfa_original_queda_fuera():
     sesion = VectorSession(_doc(alpha=alpha), VectorSettings(quitar_fondo=False))
     r = sesion.calcular()
     assert (r.indices[:, :150] == -1).all()
+
+
+def test_base_de_traduce_los_colores_mostrados_tras_fusionar():
+    sesion = VectorSession(_doc(), VectorSettings(quitar_fondo=False, colores=3))
+    sesion.calcular()
+    sesion.fusionar(0, 1)
+    r = sesion.calcular()
+    assert len(r.paleta) == 2
+    # El segundo color mostrado es el índice 2 de la base (el 0 se fusionó en el 1).
+    assert [sesion.base_de(i) for i in range(2)] == [1, 2]
+
+
+def test_quitar_el_fondo_tambien_dentro_del_arte():
+    rgb = np.full((200, 200, 3), FONDO, np.uint8)
+    cv2.circle(rgb, (100, 100), 80, (20, 20, 20), -1)
+    cv2.circle(rgb, (100, 100), 35, FONDO, -1)  # hueco encerrado del color del fondo
+    doc = ImageDoc(Path("o.png"), rgb, None, None, None)
+    sin = VectorSession(doc, VectorSettings(colores=2)).calcular()
+    assert len(sin.paleta) == 2 and sin.indices[100, 100] >= 0
+    con = VectorSession(doc, VectorSettings(colores=2, fondo_interior=True)).calcular()
+    assert len(con.paleta) == 1 and con.indices[100, 100] == -1
