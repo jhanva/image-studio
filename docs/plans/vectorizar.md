@@ -172,6 +172,11 @@ texto con antialiasing), equipo del autor, 2026-11-30, dos ejecuciones:
 
 Resultado: 5 capas, 184 contornos, unas 1700 curvas.
 
+Tras las correcciones de calidad de la tarea 10 (suavizado del contorno antes de ajustar), la
+misma medición dio: primer cálculo 2615 ms, cambiar la precisión 1134 ms, cambiar los colores
+1586 ms y 1341 curvas. El suavizado quita la ondulación del ruido y el ajuste necesita menos
+curvas.
+
 La primera medición dio 9.7 s. Optimizaciones aplicadas:
 
 - asignación de colores con producto de matrices y distancia al cuadrado, en lugar de un array
@@ -196,3 +201,15 @@ Decisiones tomadas durante la implementación y reflejadas en la spec:
 - **Render**: los contornos se desplazan medio píxel hacia la tinta para compensar el redondeo
   de `fillPoly`; el margen de la máscara repite el borde para que las formas que tocan el marco
   lo cubran.
+- **Prueba en la app con un JPEG** (tarea 10): aparecieron tres problemas que las pruebas
+  sintéticas no mostraban y se corrigieron:
+  - el interior de las letras quedaba del color del fondo: opción **Quitar también ese color
+    dentro del arte**, como en Semitonos;
+  - los bordes entre el arte y el fondo quitado dejaban capas de color de mezcla: la prueba de
+    mezcla se hace en RGB (tolerancia 30) y considera también el color de fondo detectado;
+  - la vista a la resolución de la imagen se veía pixelada y el ruido del JPEG daba facetas en
+    los arcos: la vista se renderiza hasta 4x (4 MP como máximo) y el contorno se suaviza con una
+    gaussiana de 1.5 puntos antes de ajustar las curvas.
+- El cálculo en segundo plano parecía tardar más de 30 s en un script de prueba: era el bucle
+  `QTest.qWait` del propio script, que retenía el GIL. Con un bucle de eventos real la vista
+  queda lista en 0.6 s.
