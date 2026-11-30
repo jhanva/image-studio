@@ -31,6 +31,11 @@ class AlphaMode(str, Enum):
     CORTAR = "cortar"
 
 
+class TintMode(str, Enum):
+    ORIGINAL = "original"
+    UNICA = "unica"
+
+
 _RANGOS: dict[str, tuple[float, float]] = {
     "tolerancia": (0.0, 50.0),
     "encoger_px": (0, 10),
@@ -41,6 +46,8 @@ _RANGOS: dict[str, tuple[float, float]] = {
     "descartar": (0.0, 20.0),
     "bordes_limpios_px": (0, 10),
     "restaurar": (0.0, 100.0),
+    "brillo": (-100.0, 100.0),
+    "contraste": (-100.0, 100.0),
 }
 
 
@@ -72,11 +79,17 @@ class HalftoneSettings:
     semitransparencia: AlphaMode = AlphaMode.TRAMAR
     bordes_limpios_px: int = 2
     restaurar: float = 50.0
+    brillo: float = 0.0
+    contraste: float = 0.0
+    tinta: TintMode = TintMode.ORIGINAL
+    color_tinta: Color = (0, 0, 0)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "knockout", KnockoutMode(self.knockout))
         object.__setattr__(self, "patron", Pattern(self.patron))
         object.__setattr__(self, "semitransparencia", AlphaMode(self.semitransparencia))
+        object.__setattr__(self, "tinta", TintMode(self.tinta))
+        object.__setattr__(self, "color_tinta", _color(self.color_tinta))
         object.__setattr__(self, "color_elegido", _color(self.color_elegido))
         object.__setattr__(self, "colores_borrar", tuple(_color(c) for c in self.colores_borrar))
         for nombre, (minimo, maximo) in _RANGOS.items():
@@ -95,9 +108,10 @@ class HalftoneSettings:
 
     def to_dict(self) -> dict:
         datos = asdict(self)
-        for nombre in ("knockout", "patron", "semitransparencia"):
+        for nombre in ("knockout", "patron", "semitransparencia", "tinta"):
             datos[nombre] = datos[nombre].value
         datos["color_elegido"] = list(self.color_elegido)
+        datos["color_tinta"] = list(self.color_tinta)
         datos["colores_borrar"] = [list(c) for c in self.colores_borrar]
         return datos
 

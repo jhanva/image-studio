@@ -5,7 +5,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor
 
 from image_studio.core.halftone.render import BORRAR, PROTEGER
-from image_studio.core.halftone.settings import KnockoutMode, Pattern
+from image_studio.core.halftone.settings import KnockoutMode, Pattern, TintMode
 from image_studio.pipeline.halftone_presets import HalftonePresetStore
 from image_studio.tools.halftone.panel import HalftoneTool
 
@@ -151,3 +151,43 @@ def test_archivo_invalido(herramienta, tmp_path):
     (tmp_path / "roto.png").write_bytes(b"no es imagen")
     assert not herramienta.abrir(tmp_path / "roto.png")
     assert herramienta.sesion is None
+
+
+def test_mover_el_brillo_recalcula(abierta, qtbot):
+    generacion = abierta.generacion_completa
+    abierta.control_brillo.setValue(40)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=5000)
+    assert abierta.sesion.ajustes.brillo == 40
+    abierta.control_contraste.setValue(-25)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    assert abierta.sesion.ajustes.contraste == -25
+
+
+def test_tinta_unica_deshabilita_restaurar_y_usa_un_solo_color(abierta, qtbot):
+    assert abierta.control_restaurar.isEnabled() and not abierta.boton_elegir_tinta.isEnabled()
+    abierta.fijar_color_tinta((255, 255, 255))
+    abierta.combo_tinta.setCurrentIndex(abierta.combo_tinta.findData(TintMode.UNICA.value))
+    assert not abierta.control_restaurar.isEnabled() and abierta.boton_elegir_tinta.isEnabled()
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.tinta is TintMode.UNICA, timeout=5000)
+    datos = abierta._datos
+    con_tinta = datos[..., 3] == 255
+    assert con_tinta.any() and (datos[con_tinta][:, :3] == 255).all()
+
+
+def test_cuentagotas_toma_el_color_de_tinta(abierta):
+    abierta.combo_tinta.setCurrentIndex(abierta.combo_tinta.findData(TintMode.UNICA.value))
+    abierta.activar_cuentagotas("tinta")
+    abierta._trazo_inicio(QPointF(400, 160))
+    assert abierta.ajustes_actuales().color_tinta == (255, 255, 255)
+    assert not abierta.lienzo.pintura_habilitada
+
+
+def test_preset_de_una_tinta_carga_todos_los_campos(abierta):
+    abierta.control_brillo.setValue(30)
+    abierta.aplicar_preset("Una tinta blanca")
+    ajustes = abierta.ajustes_actuales()
+    assert ajustes == HalftonePresetStore().todos()["Una tinta blanca"]
+    assert not abierta.control_restaurar.isEnabled()
+    abierta.aplicar_preset("Camiseta negra")
+    assert abierta.ajustes_actuales().tinta is TintMode.ORIGINAL
+    assert abierta.control_restaurar.isEnabled()

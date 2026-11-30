@@ -42,6 +42,7 @@ from image_studio.core.halftone.settings import (
     HalftoneSettings,
     KnockoutMode,
     Pattern,
+    TintMode,
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
@@ -76,6 +77,7 @@ NOMBRES_PATRON = {
     Pattern.PUNTOS_ONDULADOS: "Puntos ondulados",
 }
 NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
+NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
 
 
 class Deslizador(QWidget):
@@ -132,6 +134,7 @@ class HalftoneTool(Tool):
         self._vista: QImage | None = None
         self._antes: RgbaBuffer | None = None
         self._color_elegido = (0, 0, 0)
+        self._color_tinta = (0, 0, 0)
         self._camiseta: tuple[int, int, int] | None = None
         self._cuentagotas: str | None = None
         self.calculando = False
@@ -262,6 +265,14 @@ class HalftoneTool(Tool):
         forma.addRow("Patrón", self.combo_patron)
         columna.addWidget(grupo)
 
+        grupo = QGroupBox("Tono")
+        forma = QFormLayout(grupo)
+        self.control_brillo = self._deslizador(-100, 100, 1)
+        self.control_contraste = self._deslizador(-100, 100, 1)
+        forma.addRow("Brillo", self.control_brillo)
+        forma.addRow("Contraste", self.control_contraste)
+        columna.addWidget(grupo)
+
         grupo = QGroupBox("Degradado")
         forma = QFormLayout(grupo)
         self.control_alcance = self._deslizador(1, 100, 1, sufijo=" %")
@@ -276,6 +287,18 @@ class HalftoneTool(Tool):
         forma.addRow("Semitransparentes", self.combo_alfa)
         forma.addRow("Bordes limpios", self.control_bordes)
         forma.addRow("Restaurar color", self.control_restaurar)
+        self.combo_tinta = self._combo(NOMBRES_TINTA)
+        self.muestra_tinta = QLabel()
+        self.boton_elegir_tinta = QPushButton("Elegir...")
+        self.boton_elegir_tinta.clicked.connect(self._elegir_tinta)
+        self.boton_tomar_tinta = QPushButton("Tomar del arte")
+        self.boton_tomar_tinta.clicked.connect(lambda: self.activar_cuentagotas("tinta"))
+        fila = QHBoxLayout()
+        fila.addWidget(self.muestra_tinta)
+        fila.addWidget(self.boton_elegir_tinta, 1)
+        fila.addWidget(self.boton_tomar_tinta, 1)
+        forma.addRow("Tinta", self.combo_tinta)
+        forma.addRow("Color de tinta", fila)
         columna.addWidget(grupo)
 
         grupo = QGroupBox("Impresión")
@@ -378,6 +401,10 @@ class HalftoneTool(Tool):
             semitransparencia=self.combo_alfa.currentData(),
             bordes_limpios_px=int(self.control_bordes.value()),
             restaurar=self.control_restaurar.value(),
+            brillo=self.control_brillo.value(),
+            contraste=self.control_contraste.value(),
+            tinta=self.combo_tinta.currentData(),
+            color_tinta=self._color_tinta,
         )
 
     def cargar_ajustes(self, ajustes: HalftoneSettings) -> None:
@@ -402,6 +429,10 @@ class HalftoneTool(Tool):
             self.combo_alfa.setCurrentIndex(self.combo_alfa.findData(ajustes.semitransparencia.value))
             self.control_bordes.setValue(ajustes.bordes_limpios_px)
             self.control_restaurar.setValue(ajustes.restaurar)
+            self.control_brillo.setValue(ajustes.brillo)
+            self.control_contraste.setValue(ajustes.contraste)
+            self.combo_tinta.setCurrentIndex(self.combo_tinta.findData(ajustes.tinta.value))
+            self._color_tinta = ajustes.color_tinta
         finally:
             self._cargando_controles = False
         self._cambio()
@@ -413,6 +444,8 @@ class HalftoneTool(Tool):
         pantalla = screen_for(ajustes)
         self.etiqueta_trama.setText(f"{pantalla.lpi:.1f} LPI a {pantalla.angulo:.1f}°")
         self.muestra_knockout.setPixmap(_muestra(self._knockout_mostrado(ajustes)))
+        self.muestra_tinta.setPixmap(_muestra(ajustes.color_tinta))
+        self._actualizar_estado()
         self._actualizar_fondo()
         self.programar()
 
@@ -629,6 +662,15 @@ class HalftoneTool(Tool):
         if color.isValid():
             self.fijar_color_camiseta((color.red(), color.green(), color.blue()))
 
+    def _elegir_tinta(self) -> None:
+        color = QColorDialog.getColor(QColor(*self._color_tinta), self, "Color de tinta")
+        if color.isValid():
+            self.fijar_color_tinta((color.red(), color.green(), color.blue()))
+
+    def fijar_color_tinta(self, color: tuple[int, int, int]) -> None:
+        self._color_tinta = tuple(int(c) for c in color)
+        self._cambio()
+
     def fijar_color_camiseta(self, color: tuple[int, int, int] | None) -> None:
         """None sigue al color a eliminar."""
         self._camiseta = color
@@ -638,7 +680,7 @@ class HalftoneTool(Tool):
     # Cuentagotas y borradores
 
     def activar_cuentagotas(self, destino: str) -> None:
-        """destino: 'knockout' o 'borrar'. El siguiente clic en el lienzo toma el color."""
+        """destino: 'knockout', 'borrar' o 'tinta'. El siguiente clic en el lienzo toma el color."""
         self._cuentagotas = destino
         self.informar("Haz clic en el diseño para tomar el color")
         self._actualizar_estado()
@@ -655,6 +697,8 @@ class HalftoneTool(Tool):
         elif destino == "borrar":
             self._agregar_item_color(color)
             self._cambio()
+        elif destino == "tinta":
+            self.fijar_color_tinta(color)
         self._actualizar_estado()
 
     def _modo_borrador(self) -> ModoBorrador | None:
@@ -761,6 +805,10 @@ class HalftoneTool(Tool):
         self.casilla_ancho.setEnabled(libre)
         self.boton_tomar_knockout.setEnabled(hay)
         self.boton_agregar_color.setEnabled(hay)
+        unica = self.combo_tinta.currentData() == TintMode.UNICA.value
+        self.control_restaurar.setEnabled(not unica)
+        self.boton_elegir_tinta.setEnabled(unica)
+        self.boton_tomar_tinta.setEnabled(hay and unica)
         cuentagotas = self._cuentagotas is not None
         self.lienzo.pintura_habilitada = hay and (cuentagotas or self._modo_borrador() is not None)
         self.lienzo.set_brush_radius(2.0 if cuentagotas else self._radio_px())

@@ -73,6 +73,21 @@ def main() -> None:
     )
     print("S1", "cumple" if total <= 1.5 else "NO cumple", "| S2", "cumple" if t_rect <= 0.3 else "NO cumple")
 
+    print("Ampliación: tono y tinta única (spec 7)")
+    con_tono = HalftoneSettings(quitar_fondo=True, brillo=10, contraste=30)
+    _medir("E3 cobertura con tono", lambda: coverage_map(rgb, visible, marcas, con_tono, NEGRO))
+    unica = HalftoneSettings(quitar_fondo=True, brillo=10, contraste=30, tinta="unica")
+    cov_u, t_cov_u = _medir("E3 cobertura tinta única con tono", lambda: coverage_map(rgb, visible, marcas, unica, NEGRO))
+    blanco = (255, 255, 255)
+    _, t_salida_u = _medir("E5 salida tinta única", lambda: compose_output(rgb, cov_u, umbral, NEGRO, 0.5, blanco))
+    total_u = t_limpieza + t_visible + t_cov_u + t_umbral + t_salida_u
+    print(f"{'Total E2 a E5 tinta única':38s} {total_u * 1000:8.0f} ms")
+    _, t_rect_u = _medir(
+        "Rectángulo E4+E5 tinta única",
+        lambda: compose_output(rgb[sub], cov_u[sub], threshold_field(rect, ajustes), NEGRO, 0.5, blanco),
+    )
+    print("S1", "cumple" if total_u <= 1.5 else "NO cumple", "| S2", "cumple" if t_rect_u <= 0.3 else "NO cumple")
+
 
 if __name__ == "__main__":
     main()

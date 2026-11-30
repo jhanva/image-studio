@@ -7,7 +7,7 @@ fondos con IA y convierte diseños a semitonos listos para imprimir, una imagen 
 
 **Dos herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.6.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.7.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-2-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -83,7 +83,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG | Publicada (0.3.0) |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0) |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, ajuste de tono, modo de tinta única, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0 |
 
 ## Instalación
 
@@ -193,9 +193,16 @@ mientras se ajusta) y se exporta.
 | **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
 | **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas o puntos ondulados |
-| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios y restaurar color de tinta |
+| **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
+| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y modo de tinta |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
+
+**Modo de tinta.** Con **Color original**, cada punto conserva el color del arte. Con **Tinta
+única**, el tamaño del punto sigue la luminancia de la imagen respecto a la camiseta y todos los
+puntos salen de un mismo color, elegido o tomado del arte: sirve para fotos y para serigrafía o
+DTF de un color. Los presets **Una tinta blanca** (camiseta negra) y **Una tinta negra**
+(camiseta blanca) lo dejan listo.
 
 T alterna la vista sobre la camiseta o sobre transparencia; B muestra el original; Ctrl+Shift+S
 exporta un PNG RGBA con alfa binario (solo 0 o 255), como exige el film DTF.
@@ -335,6 +342,7 @@ versión vive solo en `pyproject.toml`.
 | 0.4.0 | Instalador único que se adapta al equipo, CLI `diagnostico` y `preparar` |
 | 0.5.0 | Semitonos para DTF y sublimación |
 | 0.6.0 | Se retiran los lotes: todas las herramientas trabajan una imagen a la vez |
+| 0.7.0 | Semitonos: ajuste de tono y modo de tinta única |
 
 Pendiente:
 
