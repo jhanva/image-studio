@@ -246,5 +246,6 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 ## 8. Herramientas posteriores
 
 - Semitonos para DTF y sublimación: [spec-semitonos.md](spec-semitonos.md).
+- Ampliar con IA: [spec-ampliar.md](spec-ampliar.md).
 - 0.6.0: se retira el procesamiento por lotes (panel Lotes y comando `batch`). Toda la suite
   trabaja una imagen a la vez.
