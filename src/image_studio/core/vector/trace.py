@@ -11,7 +11,7 @@ import numpy as np
 from image_studio.core.vector.bezier import fit_closed, fit_cubic
 from image_studio.core.vector.settings import VectorSettings
 
-_MARGEN = 3  # px de relleno alrededor para que las formas que tocan el borde se cierren
+_MARGEN = 3  # px de margen alrededor de la máscara
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,9 @@ def subpixel_contours(mascara: np.ndarray, suavizado: float) -> list[tuple[np.nd
     """Contornos (puntos N x 2 en coordenadas de imagen, es_hueco) del borde suavizado al 50%."""
     alto, ancho = mascara.shape
     k = 4 if alto * ancho <= 1_000_000 else 2
-    campo = np.pad(mascara.astype(np.float32), _MARGEN)
+    # El margen repite el borde: una forma que toca el marco sigue más allá y cubre los píxeles del
+    # borde; findContours la cierra en el límite del margen.
+    campo = cv2.copyMakeBorder(mascara.astype(np.float32), *(4 * [_MARGEN]), cv2.BORDER_REPLICATE)
     campo = cv2.GaussianBlur(campo, (0, 0), suavizado)
     ampliado = cv2.resize(campo, (campo.shape[1] * k, campo.shape[0] * k), interpolation=cv2.INTER_LINEAR)
     binario = (ampliado >= 0.5).astype(np.uint8)
