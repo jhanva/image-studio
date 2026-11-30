@@ -1,4 +1,4 @@
-"""Diálogo de exportación: formato, fondo, color, recorte, margen y DPI."""
+"""Diálogo de exportación: formato, fondo, color, recorte, margen, DPI y preparar para DTF."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QLabel,
     QPushButton,
@@ -44,6 +45,25 @@ class ExportDialog(QDialog):
         self.spin_dpi.setRange(0, 2400)
         self.spin_dpi.setSpecialValueText("Sin cambiar")
         self.spin_dpi.setValue(ajustes.dpi or 0)
+        self.check_dtf = QCheckBox("Preparar para DTF (sin semitransparencias)")
+        self.check_dtf.setChecked(ajustes.alfa_dtf)
+        self.check_dtf.setToolTip(
+            "El film DTF imprime la base blanca también bajo los bordes semitransparentes y deja un halo."
+        )
+        self.spin_umbral = QSpinBox()
+        self.spin_umbral.setRange(1, 99)
+        self.spin_umbral.setSuffix(" %")
+        self.spin_umbral.setValue(round(ajustes.umbral_alfa * 100))
+        self.spin_contraer = QSpinBox()
+        self.spin_contraer.setRange(0, 5)
+        self.spin_contraer.setSuffix(" px")
+        self.spin_contraer.setValue(ajustes.contraer_px)
+        self.spin_motas = QDoubleSpinBox()
+        self.spin_motas.setRange(0.0, 1.0)
+        self.spin_motas.setSingleStep(0.05)
+        self.spin_motas.setDecimals(2)
+        self.spin_motas.setSuffix(" mm")
+        self.spin_motas.setValue(ajustes.motas_mm)
         self.aviso = QLabel("JPG no admite transparencia: se exporta con fondo blanco.")
         self.aviso.setWordWrap(True)
 
@@ -54,6 +74,10 @@ class ExportDialog(QDialog):
         formulario.addRow("", self.check_recortar)
         formulario.addRow("Margen", self.spin_margen)
         formulario.addRow("DPI", self.spin_dpi)
+        formulario.addRow("", self.check_dtf)
+        formulario.addRow("Umbral", self.spin_umbral)
+        formulario.addRow("Contraer borde", self.spin_contraer)
+        formulario.addRow("Quitar motas", self.spin_motas)
         botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botones.accepted.connect(self.accept)
         botones.rejected.connect(self.reject)
@@ -65,6 +89,7 @@ class ExportDialog(QDialog):
         for senal in (self.combo_formato.currentTextChanged, self.combo_fondo.currentTextChanged):
             senal.connect(self._actualizar)
         self.check_recortar.toggled.connect(self._actualizar)
+        self.check_dtf.toggled.connect(self._actualizar)
         self._actualizar()
 
     def ajustes(self) -> ExportSettings:
@@ -75,6 +100,10 @@ class ExportDialog(QDialog):
             recortar=self.check_recortar.isChecked(),
             margen_px=self.spin_margen.value(),
             dpi=self.spin_dpi.value() or None,
+            alfa_dtf=self.check_dtf.isChecked(),
+            umbral_alfa=self.spin_umbral.value() / 100,
+            contraer_px=self.spin_contraer.value(),
+            motas_mm=round(self.spin_motas.value(), 2),
         )
 
     def set_color(self, color: tuple[int, int, int]) -> None:
@@ -97,3 +126,10 @@ class ExportDialog(QDialog):
             and self.combo_fondo.currentText() == Fondo.TRANSPARENTE.value
         )
         self.aviso.setHidden(not transparente_en_jpg)
+        admite_dtf = (
+            self.combo_formato.currentText() in ("png", "webp")
+            and self.combo_fondo.currentText() == Fondo.TRANSPARENTE.value
+        )
+        self.check_dtf.setEnabled(admite_dtf)
+        for control in (self.spin_umbral, self.spin_contraer, self.spin_motas):
+            control.setEnabled(admite_dtf and self.check_dtf.isChecked())

@@ -125,3 +125,18 @@ def test_v8_cincuenta_trazos_en_6000x4000():
     for _ in range(50):
         sesion.undo()
     assert (sesion.alpha == 1.0).all()
+
+
+def test_exportar_para_dtf_informa_los_semitransparentes(tmp_path):
+    doc = _doc()
+    sesion = EditSession(doc)
+    resultado = _resultado(doc)
+    resultado.alpha[50:150, 148:150] = 0.4  # borde semitransparente de 2 px
+    sesion.apply_result(resultado)
+    assert sesion.ultimo_conteo_dtf is None
+    ruta = sesion.export(tmp_path / "dtf.png", ExportSettings(alfa_dtf=True), limpiar_color=False)
+    assert sesion.ultimo_conteo_dtf == 200
+    with Image.open(ruta) as imagen:
+        assert set(np.unique(np.array(imagen)[..., 3])) <= {0, 255}
+    sesion.export(tmp_path / "normal.png", ExportSettings(), limpiar_color=False)
+    assert sesion.ultimo_conteo_dtf is None

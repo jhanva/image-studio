@@ -168,3 +168,16 @@ def test_exportar_jpg_con_fondo_blanco(abierto, qtbot, tmp_path):
     assert destino.suffix == ".jpg"
     with Image.open(destino) as imagen:
         assert imagen.getpixel((0, 0)) == (255, 255, 255)
+
+
+def test_exportar_para_dtf_informa_y_binariza(abierto, qtbot, tmp_path):
+    import numpy as np
+
+    from image_studio.core.export import ExportSettings
+
+    abierto.quitar_fondo()
+    qtbot.waitUntil(lambda: not abierto.ocupado)
+    destino = abierto.exportar_en(tmp_path / "dtf", ExportSettings(alfa_dtf=True))
+    with Image.open(destino) as imagen:
+        assert set(np.unique(np.asarray(imagen)[..., 3])) <= {0, 255}
+    assert "DTF" in abierto.ultimo_mensaje

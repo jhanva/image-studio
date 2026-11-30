@@ -82,7 +82,7 @@ fronteras estrictas:
 
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
-| **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG | Publicada (0.3.0) |
+| **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en `develop` |
 | **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en `develop` |
 
 ## Instalación
@@ -178,6 +178,16 @@ en el lienzo es lo que se exporta.
 | Ctrl+Z / Ctrl+Y | Deshacer / rehacer | Ctrl+0 / Ctrl+1 | Ajustar / 100% |
 
 Rueda del ratón: zoom. Botón central: desplazar.
+
+**Preparar para DTF.** En **Exportar con opciones**, con PNG o WebP y fondo transparente, la
+casilla **Preparar para DTF (sin semitransparencias)** evita el halo blanco: el film imprime la
+base blanca también bajo los bordes semitransparentes del pelo o del matting. La exportación
+deja el alfa en 0 o 255 con el **Umbral** elegido, contrae el borde (**Contraer borde**, 1 px por
+defecto) para que el blanco no asome, y quita las motas sueltas menores que **Quitar motas**
+(0.25 mm). El lienzo sigue mostrando el borde suave para retocar, y la barra de estado informa
+cuántos píxeles semitransparentes se binarizaron. Con pelo fino, contraer 1 px borra los mechones
+de un píxel: bajar el umbral (por ejemplo, 30%) y contraer 0 conserva más pelo a cambio de algo
+de borde claro.
 
 ### Semitonos
 
