@@ -367,7 +367,7 @@ Ninguna otra herramienta cambia y `core/halftone` sigue sin importar PySide6.
 
 ## 8. Ampliación: impresión DTF
 
-Estado: borrador para aprobación. Fecha: 2026-11-30.
+Estado: aprobada. Fecha: 2026-11-30.
 
 ### 8.1 Motivo
 

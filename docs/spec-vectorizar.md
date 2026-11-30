@@ -1,6 +1,6 @@
 # Image Studio - Spec: Vectorizar
 
-Estado: borrador para aprobación
+Estado: aprobada
 Fecha: 2026-11-30
 Autor: Johan (jhanva)
 

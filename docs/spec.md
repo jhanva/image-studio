@@ -246,14 +246,14 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 ## 8. Herramientas posteriores
 
 - Semitonos para DTF y sublimación: [spec-semitonos.md](spec-semitonos.md).
-- Vectorizar logos y arte plano: [spec-vectorizar.md](spec-vectorizar.md) (borrador).
+- Vectorizar logos y arte plano: [spec-vectorizar.md](spec-vectorizar.md).
 - 0.6.0: se retira el procesamiento por lotes (panel Lotes y comando `batch`). Toda la suite
   trabaja una imagen a la vez.
-- Exportar para DTF desde Quitar fondo: sección 9 (borrador).
+- Exportar para DTF desde Quitar fondo: sección 9.
 
 ## 9. Ampliación: exportar para DTF
 
-Estado: borrador para aprobación. Fecha: 2026-11-30.
+Estado: aprobada. Fecha: 2026-11-30.
 
 ### 9.1 Motivo
 
