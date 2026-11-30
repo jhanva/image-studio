@@ -9,11 +9,16 @@ Color = tuple[int, int, int]
 _FILAS_TROZO = 512
 _COLORES_FOTO = 64
 _ERROR_FOTO = 4.0
+_MEZCLA_DE = 6.0
 
 
 def clean(rgb: np.ndarray) -> np.ndarray:
-    """Quita artefactos de compresión sin redondear las esquinas."""
-    return cv2.bilateralFilter(cv2.medianBlur(rgb, 3), 5, 25, 5)
+    """Quita artefactos de compresión sin redondear las esquinas.
+
+    Solo filtro bilateral: una mediana por canal inventa colores donde se tocan dos colores
+    distintos (toma el rojo de uno y el azul del otro).
+    """
+    return cv2.bilateralFilter(cv2.bilateralFilter(rgb, 5, 25, 5), 5, 25, 5)
 
 
 def _a_lab(rgb: np.ndarray) -> np.ndarray:
@@ -37,6 +42,39 @@ def _asignar(lab: np.ndarray, centros: np.ndarray, visible: np.ndarray) -> tuple
     return indices, suma / max(1, cuenta)
 
 
+def _distancia_a_segmento(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
+    ab = b - a
+    t = float(np.clip(np.dot(p - a, ab) / max(float(np.dot(ab, ab)), 1e-12), 0.0, 1.0))
+    return float(np.linalg.norm(p - (a + t * ab)))
+
+
+def _grupos_de_borde(indices: np.ndarray, centros: np.ndarray) -> list[int]:
+    """Grupos delgados cuyo color es una mezcla de otros dos: píxeles de borde entre colores vecinos.
+
+    Delgado: al erosionar 1 px queda menos del 20% del grupo. Mezcla: su centro está a menos de
+    6 ΔE del segmento entre otros dos centros.
+    """
+    n = len(centros)
+    if n < 3:
+        return []
+    cruz = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    resultado = []
+    for c in range(n):
+        mascara = (indices == c).astype(np.uint8)
+        total = int(mascara.sum())
+        if total == 0:
+            continue
+        if int(cv2.erode(mascara, cruz).sum()) >= 0.2 * total:
+            continue
+        otros = [o for o in range(n) if o != c and o not in resultado]
+        if any(
+            _distancia_a_segmento(centros[c], centros[a], centros[b]) < _MEZCLA_DE
+            for i, a in enumerate(otros) for b in otros[i + 1 :]
+        ):
+            resultado.append(c)
+    return resultado
+
+
 def kmeans_lab(
     rgb: np.ndarray, visible: np.ndarray, colores: int, semilla: int = 0, max_muestras: int = 200_000
 ) -> tuple[np.ndarray, np.ndarray, float]:
@@ -57,15 +95,24 @@ def kmeans_lab(
         _, _, centros = cv2.kmeans(
             np.ascontiguousarray(muestras, np.float32), colores, None, criterio, 3, cv2.KMEANS_PP_CENTERS
         )
-    indices, error = _asignar(lab, centros.astype(np.float32), visible)
-    # El color de cada entrada es la mediana RGB de sus píxeles: más fiel al original que el centro
-    # y resistente a los píxeles de borde mezclados por la compresión.
+    centros = centros.astype(np.float32)
+    indices, error = _asignar(lab, centros, visible)
+    # Los grupos de borde se reparten entre los demás colores.
+    borde = _grupos_de_borde(indices, centros)
+    if borde:
+        centros = np.delete(centros, borde, axis=0)
+        indices, error = _asignar(lab, centros, visible)
+    # El color de cada entrada es la media RGB del 50% de sus píxeles más cercanos al centro:
+    # fiel al original, sin mezclar canales y sin el sesgo de los píxeles de borde.
     usados = np.unique(indices[indices >= 0])
     paleta = np.zeros((len(usados), 3), np.uint8)
     renumerar = np.full(len(centros), -1, np.int16)
     for nuevo, viejo in enumerate(usados):
         renumerar[viejo] = nuevo
-        paleta[nuevo] = np.median(rgb[indices == viejo], axis=0).round().astype(np.uint8)
+        grupo = indices == viejo
+        distancia = np.linalg.norm(lab[grupo] - centros[viejo], axis=1)
+        cercanos = rgb[grupo][distancia <= np.median(distancia)]
+        paleta[nuevo] = np.round(cercanos.mean(axis=0)).astype(np.uint8)
     indices = np.where(indices >= 0, renumerar[np.maximum(indices, 0)], -1).astype(np.int16)
     return paleta, indices, error
 

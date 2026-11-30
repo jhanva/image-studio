@@ -1,0 +1,173 @@
+"""Sesión de la herramienta Vectorizar: imagen, paleta editable y caché por etapas (spec-vectorizar 3.5).
+
+El cálculo corre en otro hilo. Cada caché guarda la clave de lo que la produjo; un resultado solo
+se guarda si su generación sigue siendo la actual.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from image_studio.core.export import ExportSettings, save
+from image_studio.core.halftone.cleanup import cleanup_mask
+from image_studio.core.halftone.settings import HalftoneSettings
+from image_studio.core.image_io import ImageDoc
+from image_studio.core.vector.quantize import Color, apply_palette, clean, kmeans_lab, posterization_warning
+from image_studio.core.vector.settings import VectorSettings
+from image_studio.core.vector.svg import render, to_svg
+from image_studio.core.vector.trace import Layer, trace
+
+MAX_PIXELES_TRAZADO = 4_000_000
+MAX_PIXELES_EXPORTACION = 60_000_000
+DPI = 300
+
+_LIMPIEZA = ("limpiar", "quitar_fondo", "tolerancia")
+_TRAZADO = ("suavizado", "quitar_manchas", "esquinas", "precision")
+
+
+@dataclass(frozen=True)
+class VectorResult:
+    capas: list[Layer]
+    paleta: np.ndarray
+    indices: np.ndarray
+    error: float
+    aviso_posterizacion: bool
+
+
+def _clave(ajustes: VectorSettings, campos: tuple[str, ...]) -> tuple:
+    return tuple(getattr(ajustes, c) for c in campos)
+
+
+class VectorSession:
+    def __init__(self, doc: ImageDoc, ajustes: VectorSettings | None = None):
+        self.doc = doc
+        self.ajustes = ajustes or VectorSettings()
+        self.contadores: Counter[str] = Counter()
+        self.generacion = 0
+        self.ultimo_fondo: Color | None = None
+        self._lock = threading.Lock()
+        self._caches: dict[str, tuple[tuple, object]] = {}
+        self._reemplazos: dict[int, Color] = {}
+        self._fusiones: dict[int, int] = {}
+        rgb = doc.rgb
+        alpha = doc.alpha.astype(np.float32) if doc.alpha is not None else np.ones(rgb.shape[:2], np.float32)
+        alto, ancho = rgb.shape[:2]
+        if alto * ancho > MAX_PIXELES_TRAZADO:
+            escala = math.sqrt(MAX_PIXELES_TRAZADO / (alto * ancho))
+            tamano = (max(1, int(ancho * escala)), max(1, int(alto * escala)))
+            rgb = cv2.resize(rgb, tamano, interpolation=cv2.INTER_LANCZOS4)
+            alpha = np.clip(cv2.resize(alpha, tamano, interpolation=cv2.INTER_LANCZOS4), 0.0, 1.0)
+        self.rgb, self.alpha = rgb, alpha
+
+    @property
+    def forma(self) -> tuple[int, int]:
+        return self.alpha.shape
+
+    # --- ajustes, paleta y generación ---
+
+    def set_ajustes(self, ajustes: VectorSettings) -> int:
+        if ajustes.colores != self.ajustes.colores or _clave(ajustes, _LIMPIEZA) != _clave(self.ajustes, _LIMPIEZA):
+            # La paleta cambia: las ediciones de la anterior ya no corresponden.
+            self._reemplazos, self._fusiones = {}, {}
+        self.ajustes = ajustes
+        return self.nueva_generacion()
+
+    def reemplazar(self, indice: int, color: Color) -> int:
+        self._reemplazos[int(indice)] = tuple(int(c) for c in color)
+        return self.nueva_generacion()
+
+    def fusionar(self, origen: int, destino: int) -> int:
+        if origen != destino:
+            self._fusiones[int(origen)] = int(destino)
+        return self.nueva_generacion()
+
+    def restablecer_paleta(self) -> int:
+        self._reemplazos, self._fusiones = {}, {}
+        return self.nueva_generacion()
+
+    def nueva_generacion(self) -> int:
+        with self._lock:
+            self.generacion += 1
+            return self.generacion
+
+    def _vigente(self, generacion: int | None) -> bool:
+        return generacion is None or generacion == self.generacion
+
+    def _cache(self, nombre: str, clave: tuple, calcular, generacion: int | None):
+        guardado = self._caches.get(nombre)
+        if guardado is not None and guardado[0] == clave:
+            return guardado[1]
+        valor = calcular()
+        self.contadores[nombre] += 1
+        with self._lock:
+            if self._vigente(generacion):
+                self._caches[nombre] = (clave, valor)
+        return valor
+
+    # --- cálculo ---
+
+    def _limpiar(self, ajustes: VectorSettings):
+        rgb = clean(self.rgb) if ajustes.limpiar else self.rgb
+        limpieza = cleanup_mask(
+            rgb, self.alpha, HalftoneSettings(quitar_fondo=ajustes.quitar_fondo, tolerancia=ajustes.tolerancia)
+        )
+        visible = (self.alpha > 0.5) & ~limpieza.eliminado
+        return rgb, visible, limpieza.fondo
+
+    def calcular(self, generacion: int | None = None) -> VectorResult | None:
+        """Devuelve el resultado o None si la generación quedó vieja durante el cálculo."""
+        ajustes = self.ajustes
+        reemplazos, fusiones = dict(self._reemplazos), dict(self._fusiones)
+        clave_limpieza = _clave(ajustes, _LIMPIEZA)
+        rgb, visible, fondo = self._cache("limpieza", clave_limpieza, lambda: self._limpiar(ajustes), generacion)
+        self.ultimo_fondo = fondo
+        if not self._vigente(generacion):
+            return None
+        clave_cuant = (clave_limpieza, ajustes.colores)
+        paleta, indices, error = self._cache(
+            "cuantizacion", clave_cuant, lambda: kmeans_lab(rgb, visible, ajustes.colores), generacion
+        )
+        if not self._vigente(generacion):
+            return None
+        clave_paleta = (clave_cuant, tuple(sorted(reemplazos.items())), tuple(sorted(fusiones.items())))
+        indices_p, paleta_p = self._cache(
+            "paleta", clave_paleta, lambda: apply_palette(indices, paleta, reemplazos, fusiones), generacion
+        )
+        clave_trazado = (clave_paleta, _clave(ajustes, _TRAZADO))
+        capas = self._cache("trazado", clave_trazado, lambda: trace(indices_p, paleta_p, ajustes), generacion)
+        if not self._vigente(generacion):
+            return None
+        aviso = posterization_warning(rgb, visible, error)
+        return VectorResult(capas, paleta_p, indices_p, error, aviso)
+
+    # --- vista y exportación ---
+
+    def tamano_impresion(self, ancho_pulgadas: float) -> tuple[int, int]:
+        alto, ancho = self.forma
+        ancho_px = max(1, round(ancho_pulgadas * DPI))
+        alto_px = max(1, round(ancho_px * alto / ancho))
+        if ancho_px * alto_px > MAX_PIXELES_EXPORTACION:
+            factor = math.sqrt(MAX_PIXELES_EXPORTACION / (ancho_px * alto_px))
+            ancho_px, alto_px = int(ancho_px * factor), int(alto_px * factor)
+        return ancho_px, alto_px
+
+    def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+        resultado = self.calcular()
+        ancho_px, alto_px = self.tamano_impresion(ancho_pulgadas)
+        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
+        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI))
+
+    def export_svg(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+        resultado = self.calcular()
+        alto, ancho = self.forma
+        destino = Path(ruta).with_suffix(".svg")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(to_svg(resultado.capas, ancho, alto, ancho_pulgadas), encoding="utf-8")
+        return destino

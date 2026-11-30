@@ -70,3 +70,13 @@ def test_aviso_de_posterizacion():
     arte = _arte()
     _, _, error_arte = kmeans_lab(arte, visible[:1, :1].repeat(300, 0).repeat(300, 1), 4)
     assert not posterization_warning(arte, np.ones((300, 300), bool), error_arte)
+
+
+def test_pedir_mas_colores_no_crea_capas_de_borde():
+    grande = np.full((1200, 1200, 3), (245, 245, 240), np.uint8)
+    cv2.circle(grande, (400, 600), 300, (220, 40, 40), -1)
+    cv2.rectangle(grande, (700, 200), (1100, 1000), (30, 90, 200), -1)
+    suave = cv2.resize(grande, (300, 300), interpolation=cv2.INTER_AREA)
+    paleta, indices, _ = kmeans_lab(suave, np.ones((300, 300), bool), 6)
+    # Solo los tres colores reales: los píxeles de borde se reparten entre ellos.
+    assert len(paleta) == 3, paleta

@@ -47,12 +47,16 @@ explícitas para que las letras y los logos geométricos conserven sus vértices
 
 1. **Abrir** la imagen (mismos formatos que el quitafondos). El alfa original se respeta: lo
    transparente no se traza.
-2. **Limpiar** (opcional, activo por defecto): filtro de mediana de 3 px y filtro bilateral para
-   quitar artefactos JPEG sin redondear las esquinas.
+2. **Limpiar** (opcional, activo por defecto): dos pasadas de filtro bilateral para quitar
+   artefactos JPEG sin redondear las esquinas. No se usa mediana: por canal inventa colores donde
+   se tocan dos colores distintos.
 3. **Quitar fondo sólido** (opcional): mismo criterio que Semitonos (`core/halftone/cleanup.py`):
    el color dominante del marco de 1 px, eliminado por inundación desde el borde con tolerancia.
 4. **Cuantizar** a `colores` colores: k-means en Lab sobre los píxeles visibles (submuestreo a
    200 mil píxeles como máximo, semilla fija), y asignación de cada píxel al centro más cercano.
+   Los grupos delgados (al erosionar 1 px queda menos del 20%) cuyo color es una mezcla de otros
+   dos (a menos de 6 ΔE del segmento entre ellos) son píxeles de borde y se reparten entre los
+   demás. El color de cada entrada es la media del 50% de sus píxeles más cercanos al centro.
    La paleta resultante se muestra y cada color se puede reemplazar por otro o fusionar con
    otro.
 5. **Trazar** cada capa de color (3.3) y obtener los trazados.
