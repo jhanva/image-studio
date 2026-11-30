@@ -1,5 +1,52 @@
 # Cambios
 
+## 0.8.0 - 2026-11-30
+
+Mejoras de impresión DTF a partir de una auditoría de calidad con cartas sintéticas y de una
+investigación de herramientas comerciales, y una herramienta nueva.
+
+### Semitonos: impresión DTF
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 8; plan:
+[docs/plans/semitonos-impresion-dtf.md](docs/plans/semitonos-impresion-dtf.md).
+
+- Punto y hueco mínimos en milímetros (0.25 y 0.15 mm por defecto): quita los puntos que el DTF
+  no retiene y rellena los huecos que se cierran al imprimir, sin tocar zonas sólidas ni lo
+  protegido. En la carta de auditoría, las manchas de 2 px o menos pasaron de 82 a 0.
+- Carta de calibración imprimible (7 filas de peso por 9 parches, sólido frente a semitono) para
+  elegir el peso con una impresión real.
+- Vista a distancia (D): mezcla en luz lineal y desenfoque; solo cambia lo que se muestra.
+- Patrones Cruz, Anillo y Estocástico (ruido azul con el grano del punto mínimo).
+- Textura de desgaste generada, con cantidad, escala y semilla.
+- Restaurar color en varios hilos, con resultado idéntico: la salida bajó de 810 a 613 ms.
+
+### Quitar fondo: exportar para DTF
+
+Spec: [docs/spec.md](docs/spec.md), sección 9; plan:
+[docs/plans/quitar-fondo-exportar-dtf.md](docs/plans/quitar-fondo-exportar-dtf.md).
+
+- Casilla **Preparar para DTF (sin semitransparencias)** en la exportación PNG o WebP con fondo
+  transparente: alfa binario con umbral, contraer borde y quitar motas, para que la base blanca
+  no deje halo. La barra de estado informa cuántos píxeles se binarizaron.
+
+### Vectorizar (herramienta nueva)
+
+Spec: [docs/spec-vectorizar.md](docs/spec-vectorizar.md); plan:
+[docs/plans/vectorizar.md](docs/plans/vectorizar.md).
+
+- Logos y arte plano de 2 a 16 colores a vector: limpieza de artefactos, quitar fondo (también
+  dentro del arte), paleta editable (reemplazar, fusionar, restablecer) y aviso de posterización.
+- Trazado propio sin dependencias nuevas: capas apiladas sin rendijas, contorno subpíxel,
+  esquinas nítidas y curvas Bézier cúbicas. Los bordes de mezcla no crean colores falsos.
+- Exportación SVG con tamaño físico y PNG a 300 DPI con alfa binario.
+- Calidad (IoU por color a 4x): círculos 0.989, polígonos 0.991, letras 0.974. Logo de
+  2000x2000 con 6 colores en 2.6 s.
+- Se evaluó VTracer y se descartó: su versión estable provoca un fallo de segmentación con
+  Python 3.14.
+
+Los presets propios de Semitonos guardados con versiones anteriores siguen cargando. Modelos:
+ninguno.
+
 ## 0.7.0 - 2026-11-30
 
 Semitonos a una sola tinta y con ajuste de tono (spec: [docs/spec-semitonos.md](docs/spec-semitonos.md),
