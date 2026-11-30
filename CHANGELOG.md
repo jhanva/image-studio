@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.7.0 - 2026-11-30
+
+Semitonos a una sola tinta y con ajuste de tono (spec: [docs/spec-semitonos.md](docs/spec-semitonos.md),
+sección 7; plan: [docs/plans/semitonos-tinta-unica.md](docs/plans/semitonos-tinta-unica.md)).
+
+### Agregado
+
+- Grupo Tono con brillo y contraste, aplicados antes de calcular los puntos: cambian dónde hay
+  tinta, no su color.
+- Modo de tinta única: el tamaño del punto sigue la luminancia de la imagen respecto a la
+  camiseta y todos los puntos salen de un mismo color, elegido o tomado del arte con el
+  cuentagotas. Restaurar color se deshabilita en ese modo.
+- Presets incluidos Una tinta blanca (camiseta negra) y Una tinta negra (camiseta blanca).
+- Prueba de no regresión que fija la salida de semitonos con los valores por defecto.
+- `scripts/bench_halftone.py` mide también el tono y la tinta única.
+
+Los presets propios guardados con versiones anteriores siguen cargando; los campos nuevos toman
+sus valores por defecto. Modelos: ninguno.
+
 ## 0.6.0 - 2026-11-26
 
 Toda la suite trabaja una imagen a la vez.

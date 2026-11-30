@@ -7,7 +7,7 @@ fondos con IA y convierte diseños a semitonos listos para imprimir, una imagen 
 
 **Dos herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.6.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.7.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-2-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -83,7 +83,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG | Publicada (0.3.0) |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, ajuste de tono, modo de tinta única, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en `develop` |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con siete patrones de trama, ajuste de tono, modo de tinta única, limpieza de fondo, borradores, presets, vista previa en vivo y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0 |
 
 ## Instalación
 
@@ -342,6 +342,7 @@ versión vive solo en `pyproject.toml`.
 | 0.4.0 | Instalador único que se adapta al equipo, CLI `diagnostico` y `preparar` |
 | 0.5.0 | Semitonos para DTF y sublimación |
 | 0.6.0 | Se retiran los lotes: todas las herramientas trabajan una imagen a la vez |
+| 0.7.0 | Semitonos: ajuste de tono y modo de tinta única |
 
 Pendiente:
 
