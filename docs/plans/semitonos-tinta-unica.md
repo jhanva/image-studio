@@ -194,4 +194,24 @@ sintético (tinta blanca sobre camiseta negra y tinta negra sobre camiseta blanc
 
 ## Mediciones
 
-Pendiente (tarea 8).
+`scripts/bench_halftone.py`, imagen sintética de 3600x4800, equipo del autor, 2026-11-30, mejor
+de 3 repeticiones en cada una de dos ejecuciones:
+
+| Etapa | Ejecución 1 | Ejecución 2 |
+|---|---|---|
+| E3 cobertura, tono neutro | 341 ms | 431 ms |
+| E3 cobertura con tono (brillo 10, contraste 30) | 386 ms | 371 ms |
+| E3 cobertura, tinta única con tono | 246 ms | 223 ms |
+| E5 salida, restaurar 50% | 846 ms | 904 ms |
+| E5 salida, tinta única | 347 ms | 265 ms |
+| Total E2 a E5, color original | 1449 ms | 1691 ms |
+| **Total E2 a E5, tinta única** | **855 ms** | **844 ms** |
+| Rectángulo 1920x1080, E4 + E5, tinta única | 52 ms | 31 ms |
+
+- Con color original, el tono no suma un costo medible: la diferencia con el tono neutro queda
+  dentro de la variación entre ejecuciones, como se esperaba al componer las tablas.
+- La tinta única es más rápida que el color original: la luminancia reemplaza tres búsquedas por
+  canal y la salida no pasa por `restore_ink`.
+- El total con color original varió entre 1.35 s (2026-11-25) y 1.7 s según la carga del equipo.
+  La ampliación no cambia ese camino (S13), así que la variación es anterior a ella; queda
+  anotada para revisarla aparte si se repite con el equipo en reposo.
