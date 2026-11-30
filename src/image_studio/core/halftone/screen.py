@@ -8,13 +8,15 @@ from functools import cache
 
 import numpy as np
 
-from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
+from image_studio.core.halftone.noise import blue_noise_tile
+from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern, mm_a_px
 
 UMBRAL_MAX = 65535
 _NIVELES = 1 << 16
 _MUESTRAS = 512
 _ONDA = 0.15
 _ONDULADOS = (Pattern.LINEAS_ONDULADAS, Pattern.PUNTOS_ONDULADOS)
+_LADO_RUIDO = 128
 Rect = tuple[int, int, int, int]
 
 
@@ -192,14 +194,31 @@ def _baldosa(pantalla: Screen, patron: Pattern) -> np.ndarray:
     return umbral[inversa].reshape(p, p)
 
 
+@cache
+def _baldosa_estocastica(grano: int) -> np.ndarray:
+    """Ruido azul en umbrales uniformes; cada celda ocupa grano x grano píxeles (spec 8.5)."""
+    rangos = blue_noise_tile(_LADO_RUIDO)
+    total = _LADO_RUIDO * _LADO_RUIDO
+    umbral = np.round((rangos + 0.5) * UMBRAL_MAX / total).astype(np.uint16)
+    return np.repeat(np.repeat(umbral, grano, axis=0), grano, axis=1)
+
+
+def grano_estocastico(ajustes: HalftoneSettings) -> int:
+    return max(1, round(mm_a_px(ajustes.punto_minimo_mm)))
+
+
 def threshold_field(rect: Rect, ajustes: HalftoneSettings) -> np.ndarray:
     """Umbral uint16 del rectángulo (x0, y0, x1, y1) en coordenadas de la imagen."""
     x0, y0, x1, y1 = rect
-    pantalla = screen_for(ajustes)
-    p = periodo_px(pantalla, ajustes.patron)
-    if p is None or p > 4096:
-        return _campo(pantalla, ajustes.patron, np.arange(x0, x1), np.arange(y0, y1))
-    baldosa = _baldosa(pantalla, ajustes.patron)
+    if ajustes.patron is Pattern.ESTOCASTICO:
+        baldosa = _baldosa_estocastica(grano_estocastico(ajustes))
+        p = baldosa.shape[0]
+    else:
+        pantalla = screen_for(ajustes)
+        p = periodo_px(pantalla, ajustes.patron)
+        if p is None or p > 4096:
+            return _campo(pantalla, ajustes.patron, np.arange(x0, x1), np.arange(y0, y1))
+        baldosa = _baldosa(pantalla, ajustes.patron)
     filas = baldosa[np.arange(y0, y1) % p]
     reps = -(-(x1 - x0 + x0 % p) // p)
     return np.tile(filas, (1, reps))[:, x0 % p : x0 % p + (x1 - x0)]

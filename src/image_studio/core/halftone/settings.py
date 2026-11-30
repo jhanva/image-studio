@@ -31,6 +31,7 @@ class Pattern(str, Enum):
     PUNTOS_ONDULADOS = "puntos_ondulados"
     CRUZ = "cruz"
     ANILLO = "anillo"
+    ESTOCASTICO = "estocastico"
 
 
 class AlphaMode(str, Enum):
