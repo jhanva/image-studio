@@ -1,5 +1,53 @@
 # Cambios
 
+## 0.9.0 - 2026-12-02
+
+Una herramienta nueva para preparar la imagen antes de las demás y ajustes de Semitonos directo
+sobre la imagen.
+
+### Editar (herramienta nueva)
+
+Spec: [docs/spec-editar.md](docs/spec-editar.md); plan: [docs/plans/editar.md](docs/plans/editar.md).
+
+- **Recortar (C)**: marco con manijas, girar arrastrando fuera del marco (-45 a 45 grados),
+  regla de tercios y exterior oscurecido, Shift para mantener la proporción y Alt para escalar
+  desde el centro. Proporciones (Libre, Original, 1:1, 4:5, 3:2, 16:9, personalizada), medida de
+  impresión con resolución, Enderezar trazando una línea y campos en píxeles. Giro con Lanczos
+  sobre alfa premultiplicado; lo que queda fuera de la imagen es transparente.
+- **Tono y saturación (Ctrl+U)**: global o por gama (rojos, amarillos, verdes, cianes, azules,
+  magentas) con barra de matices y cuentagotas, ajuste sobre la imagen (arrastre horizontal para
+  la saturación, con Ctrl el tono) y Colorear. Vista previa en vivo.
+- **Tamaño de imagen (Ctrl+Alt+I)**: píxeles, porcentaje, centímetros o pulgadas con cadena de
+  proporciones, resolución por pulgada o por centímetro, remuestreo opcional, cinco métodos,
+  medidas rápidas a 300 DPI y medidas guardadas. Aviso al ampliar más de 150% y límite de 60 MP.
+- Aplicar y Cancelar, historial de hasta 20 pasos o 1.5 GB, comparador, exportación PNG, JPG o
+  WebP con la resolución del documento y **Abrir en** Quitar fondo, Semitonos o Vectorizar sin
+  guardar un archivo intermedio.
+- Rendimiento a 24 MP: vista previa de tono de 51 a 77 ms, aplicar tono 0.52 s, recorte con giro
+  0.70 s. Tono y recorte procesan por franjas en paralelo, con el mismo resultado que en una
+  pasada.
+
+### Semitonos: interacción en pantalla
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 9; plan:
+[docs/plans/semitonos-interaccion.md](docs/plans/semitonos-interaccion.md).
+
+- Cálculo en vivo: cada cambio calcula de inmediato la zona visible y la imagen completa al
+  calmarse; también lo usa Vectorizar.
+- Trama (G) con manija sobre la imagen para ángulo y LPI; Tono (A) con arrastre para alcance y
+  peso (con Alt, brillo y contraste); Lupa (L), comparador (K), sonda bajo el lienzo y
+  tolerancia desde el cuentagotas con resaltado en vivo.
+- Corregido: durante un arrastre continuo la vista previa podía no actualizarse nunca.
+
+### Limpieza
+
+- Se quitó código muerto, Vectorizar dejó de importar piezas privadas de Semitonos y las sesiones
+  comparten la caché por etapas (`pipeline/etapas.py`).
+- Corregido: la baldosa de ruido azul de Semitonos se generaba al abrir el panel y retenía el
+  intérprete unos 2 s; ahora viene precalculada.
+
+Modelos: ninguno.
+
 ## 0.8.0 - 2026-11-30
 
 Mejoras de impresión DTF a partir de una auditoría de calidad con cartas sintéticas y de una
