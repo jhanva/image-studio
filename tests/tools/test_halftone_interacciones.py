@@ -10,7 +10,7 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from image_studio.pipeline.halftone_presets import HalftonePresetStore
-from image_studio.tools.halftone.interacciones import TramaInteraccion, lpi_a_radio
+from image_studio.tools.halftone.interacciones import TonoInteraccion, TramaInteraccion, lpi_a_radio
 from image_studio.tools.halftone.panel import HalftoneTool
 
 IZQ = Qt.MouseButton.LeftButton
@@ -113,3 +113,52 @@ def test_volver_a_mover_quita_el_modo_de_trama(abierta):
     assert abierta.lienzo.interaccion is None
     abierta.accion_proteger.trigger()
     assert abierta.lienzo.pintura_habilitada
+
+
+ALT = Qt.KeyboardModifier.AltModifier
+
+
+def _arrastre(tool, dx, dy, mods=SIN, soltar=True):
+    c = QPointF(tool.lienzo.viewport().rect().center())
+    _raton(tool, QEvent.Type.MouseButtonPress, c, mods=mods)
+    _raton(tool, QEvent.Type.MouseMove, c + QPointF(dx, dy), NINGUNO, IZQ, mods=mods)
+    if soltar:
+        _raton(tool, QEvent.Type.MouseButtonRelease, c + QPointF(dx, dy), IZQ, NINGUNO, mods=mods)
+
+
+def test_tono_horizontal_alcance_y_vertical_peso(abierta, qtbot):
+    abierta.control_alcance.setValue(50)
+    abierta.accion_tono.trigger()
+    assert isinstance(abierta.lienzo.interaccion, TonoInteraccion)
+    _arrastre(abierta, 40, -30, soltar=False)
+    a = abierta.ajustes_actuales()
+    assert (a.alcance, a.peso) == (60.0, 10.0)
+    assert abierta.lienzo.interaccion.rotulo.texto == "Alcance 60% · Peso +10"
+    c = QPointF(abierta.lienzo.viewport().rect().center()) + QPointF(40, -30)
+    _raton(abierta, QEvent.Type.MouseButtonRelease, c, IZQ, NINGUNO)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+
+
+def test_tono_con_alt_brillo_y_contraste_y_shift_fino(abierta):
+    abierta.control_alcance.setValue(50)
+    abierta.accion_tono.trigger()
+    _arrastre(abierta, 40, -30, mods=ALT)
+    a = abierta.ajustes_actuales()
+    assert (a.brillo, a.contraste, a.alcance) == (10.0, 10.0, 50.0)
+    _arrastre(abierta, 80, 0, mods=SHIFT)
+    assert abierta.ajustes_actuales().alcance == 55.0
+
+
+def test_tono_respeta_los_limites(abierta):
+    abierta.accion_tono.trigger()
+    _arrastre(abierta, 400, 0)  # alcance ya está en 100
+    assert abierta.ajustes_actuales().alcance == 100.0
+
+
+def test_s30_esc_devuelve_el_tono(abierta):
+    antes = abierta.ajustes_actuales()
+    abierta.accion_tono.trigger()
+    _arrastre(abierta, -60, -45, soltar=False)
+    assert abierta.ajustes_actuales() != antes
+    QApplication.sendEvent(abierta.lienzo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, SIN))
+    assert abierta.ajustes_actuales() == antes

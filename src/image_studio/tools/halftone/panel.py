@@ -44,7 +44,7 @@ from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePre
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
-from image_studio.tools.halftone.interacciones import TramaInteraccion
+from image_studio.tools.halftone.interacciones import TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
@@ -154,6 +154,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_trama = self._accion("Trama", ["G"], lambda *_: self._elegir_herramienta(), marcable=True)
         self.accion_trama.setToolTip("Trama (G): girar la manija cambia el ángulo; alejarla, el LPI")
         grupo.addAction(self.accion_trama)
+        self._tono = TonoInteraccion(self)
+        self.accion_tono = self._accion("Tono", ["A"], lambda *_: self._elegir_herramienta(), marcable=True)
+        self.accion_tono.setToolTip("Tono (A): arrastrar en horizontal cambia el alcance y en vertical el peso; con Alt, brillo y contraste")
+        grupo.addAction(self.accion_tono)
         self.accion_mover.setChecked(True)
 
         barra = self.barra
@@ -164,6 +168,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         for accion, _ in self._herramientas:
             barra.addAction(accion)
         barra.addAction(self.accion_trama)
+        barra.addAction(self.accion_tono)
         for accion in (self.accion_deshacer, self.accion_rehacer, self.accion_limpiar):
             barra.addAction(accion)
         barra.addSeparator()
@@ -663,6 +668,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
             return self.lienzo.pincel
         if self.accion_trama.isChecked():
             return self._trama
+        if self.accion_tono.isChecked():
+            return self._tono
         return None
 
     def preset_activo(self) -> HalftoneSettings | None:

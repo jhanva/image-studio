@@ -48,6 +48,9 @@ class _InteraccionConAjustes(InteraccionLienzo):
         self.rotulo = Rotulo()
 
     def _empezar(self) -> None:
+        if self._inicio is not None:
+            # Un gesto que no llegó a soltarse (por ejemplo, el ratón se soltó fuera): se cierra.
+            self.h._vivo.terminar_gesto()
         self._inicio = self.h.ajustes_actuales()
         self.h._vivo.iniciar_gesto()
 
@@ -172,3 +175,48 @@ def _celdas(centro: QPointF, ajustes: HalftoneSettings, n: int = 3) -> QPainterP
         ruta.moveTo(origen + u * i)
         ruta.lineTo(origen + u * i + v * n)
     return ruta
+
+
+class TonoInteraccion(_InteraccionConAjustes):
+    """Ajuste directo de tono (9.5): horizontal alcance, vertical peso; con Alt, brillo y contraste."""
+
+    cursor = Qt.CursorShape.SizeAllCursor
+    PX_HORIZONTAL = 4.0  # px de pantalla por punto
+    PX_VERTICAL = 3.0
+    FINO = 0.25
+
+    def __init__(self, herramienta: HalftoneTool):
+        super().__init__(herramienta)
+        self._presion = QPointF()
+
+    def presionar(self, punto: QPointF, evento) -> bool:
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return False
+        self._empezar()
+        self._presion = QPointF(punto)
+        self._agregar(self.rotulo)
+        self.mover(punto, evento)
+        return True
+
+    def mover(self, punto: QPointF, evento) -> None:
+        inicio = self._inicio
+        d = (punto - self._presion) * self.vista.escala
+        factor = self.FINO if evento.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0
+        dx = d.x() / self.PX_HORIZONTAL * factor
+        dy = -d.y() / self.PX_VERTICAL * factor  # hacia arriba, más tinta
+        if evento.modifiers() & Qt.KeyboardModifier.AltModifier:
+            brillo = _limitar(round(inicio.brillo + dx), -100, 100)
+            contraste = _limitar(round(inicio.contraste + dy), -100, 100)
+            self.h.fijar_ajustes(brillo=brillo, contraste=contraste)
+            texto = f"Brillo {brillo:+.0f} · Contraste {contraste:+.0f}"
+        else:
+            alcance = _limitar(round(inicio.alcance + dx), 1, 100)
+            peso = _limitar(round(inicio.peso + dy), -100, 100)
+            self.h.fijar_ajustes(alcance=alcance, peso=peso)
+            texto = f"Alcance {alcance:.0f}% · Peso {peso:+.0f}"
+        self.rotulo.set_texto(texto)
+        self.rotulo.setPos(punto)
+
+
+def _limitar(valor: float, minimo: float, maximo: float) -> float:
+    return float(min(max(valor, minimo), maximo))
