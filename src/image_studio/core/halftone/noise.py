@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import math
+import zlib
 from functools import cache
 
 import cv2
 import numpy as np
+
+from image_studio.core.halftone import _ruido_azul
 
 _SIGMA = 1.5
 _FRACCION_INICIAL = 0.1
@@ -19,10 +23,19 @@ def _nucleo(n: int) -> np.ndarray:
 
 @cache
 def blue_noise_tile(n: int = 128, semilla: int = 0) -> np.ndarray:
-    """Rangos 0..n*n-1 de una baldosa toroidal de ruido azul, por void-and-cluster (Ulichney).
+    """Rangos 0..n*n-1 de una baldosa toroidal de ruido azul; int32 n x n, cada rango una vez.
 
-    Determinista para cada (n, semilla). Devuelve int32 n x n; cada rango aparece una vez.
+    La de 128x128 con semilla 0, la que usa el patrón estocástico, viene ya calculada en
+    `_ruido_azul.py`: calcularla tarda unos 2 s y retiene el GIL. Las demás se calculan.
     """
+    if (n, semilla) == (_ruido_azul.LADO, 0):
+        datos = zlib.decompress(base64.b64decode("".join(_ruido_azul.DATOS)))
+        return np.frombuffer(datos, "<u2").astype(np.int32).reshape(n, n)
+    return generate_blue_noise(n, semilla)
+
+
+def generate_blue_noise(n: int, semilla: int) -> np.ndarray:
+    """Void-and-cluster (Ulichney), determinista para cada (n, semilla)."""
     total = n * n
     nucleo = _nucleo(n)
     fft_nucleo = np.fft.rfft2(nucleo)

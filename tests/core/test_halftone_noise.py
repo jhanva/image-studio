@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from image_studio.core.halftone.noise import blue_noise_tile, value_noise
+from image_studio.core.halftone.noise import blue_noise_tile, generate_blue_noise, value_noise
 from image_studio.core.halftone.screen import UMBRAL_MAX, threshold_field
 from image_studio.core.halftone.settings import HalftoneSettings
 
@@ -58,3 +58,8 @@ def test_estocastico_ignora_lpi_y_angulo_y_es_el_mismo_por_rectangulos():
     np.testing.assert_array_equal(threshold_field((0, 0, 200, 200), a), threshold_field((0, 0, 200, 200), b))
     np.testing.assert_array_equal(threshold_field((0, 0, 500, 500), a)[333:444, 100:400],
                                   threshold_field((100, 333, 400, 444), a))
+
+
+def test_la_baldosa_incluida_es_la_calculada():
+    # _ruido_azul.py se regenera con scripts/generar_ruido_azul.py; debe coincidir con el cálculo.
+    np.testing.assert_array_equal(blue_noise_tile(128), generate_blue_noise(128, 0))
