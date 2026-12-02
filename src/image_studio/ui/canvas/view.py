@@ -1,4 +1,4 @@
-"""Lienzo: tablero de transparencia, zoom, desplazamiento y trazos de pincel."""
+"""Lienzo: tablero de transparencia, zoom, desplazamiento y modos de interacción (pincel y otros)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsPathItem, QGraphicsScene, QGraphicsView
 
 from image_studio.core.brush import Rect
+from image_studio.ui.canvas.interaccion import InteraccionLienzo, PincelInteraccion
 from image_studio.ui.canvas.layer import ImageLayer
 
 FONDO_VISTA = QColor(45, 45, 48)
@@ -50,12 +51,46 @@ class CanvasView(QGraphicsView):
         # El tablero está fijo a la pantalla, así que hay que repintar todo al desplazar.
         self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.setMouseTracking(True)
-        self.pintura_habilitada = False
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._radio = 30.0
-        self._pintando = False
+        self._pincel = PincelInteraccion()
+        self._modo: InteraccionLienzo | None = None
+        self._en_gesto = False
+        self._espacio = False
         self._paneo: QPointF | None = None
         self._ajedrez = _patron_ajedrez()
         self._fondo: QColor | None = None
+
+    @property
+    def interaccion(self) -> InteraccionLienzo | None:
+        return self._modo
+
+    def set_interaccion(self, modo: InteraccionLienzo | None) -> None:
+        """Activa un modo (None: solo mover y hacer zoom). Cancela el gesto del modo anterior."""
+        if modo is self._modo:
+            return
+        if self._modo is not None:
+            if self._en_gesto:
+                self._modo.cancelar()
+            self._modo.desactivar()
+        self._en_gesto = False
+        self._modo = modo
+        if modo is not None:
+            modo.activar(self)
+        self._actualizar_cursor()
+        self._cursor.setVisible(self._muestra_pincel())
+
+    @property
+    def pintura_habilitada(self) -> bool:
+        """Atajo del modo pincel, como antes de existir los modos."""
+        return self._modo is self._pincel
+
+    @pintura_habilitada.setter
+    def pintura_habilitada(self, valor: bool) -> None:
+        if valor:
+            self.set_interaccion(self._pincel)
+        elif self._modo is self._pincel:
+            self.set_interaccion(None)
 
     @property
     def escala(self) -> float:
@@ -113,22 +148,25 @@ class CanvasView(QGraphicsView):
         if pasos:
             self.zoom(1.25**pasos)
 
+    def _punto(self, evento) -> QPointF:
+        return self.mapToScene(evento.position().toPoint())
+
+    def _hay_imagen(self) -> bool:
+        return not self.capa.boundingRect().isEmpty()
+
     def mousePressEvent(self, evento) -> None:
-        if evento.button() == Qt.MouseButton.MiddleButton:
+        izquierdo = evento.button() == Qt.MouseButton.LeftButton
+        if evento.button() == Qt.MouseButton.MiddleButton or (izquierdo and self._espacio):
             self._paneo = evento.position()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             return
-        if (
-            evento.button() == Qt.MouseButton.LeftButton
-            and self.pintura_habilitada
-            and not self.capa.boundingRect().isEmpty()
-        ):
-            self._pintando = True
-            self.trazo_inicio.emit(self.mapToScene(evento.position().toPoint()))
+        if self._modo is not None and self._hay_imagen() and self._modo.presionar(self._punto(evento), evento):
+            self._en_gesto = True
             return
         super().mousePressEvent(evento)
 
     def mouseMoveEvent(self, evento) -> None:
-        punto = self.mapToScene(evento.position().toPoint())
+        punto = self._punto(evento)
         self._mover_cursor(punto)
         if self._paneo is not None:
             delta = evento.position() - self._paneo
@@ -137,20 +175,55 @@ class CanvasView(QGraphicsView):
             barra_h.setValue(barra_h.value() - int(delta.x()))
             barra_v.setValue(barra_v.value() - int(delta.y()))
             return
-        if self._pintando:
-            self.trazo_mueve.emit(punto)
+        if self._en_gesto:
+            self._modo.mover(punto, evento)
             return
+        if self._modo is not None and self._hay_imagen():
+            self._modo.sobrevolar(punto, evento)
         super().mouseMoveEvent(evento)
 
     def mouseReleaseEvent(self, evento) -> None:
-        if evento.button() == Qt.MouseButton.MiddleButton:
+        if self._paneo is not None and evento.button() in (Qt.MouseButton.MiddleButton, Qt.MouseButton.LeftButton):
             self._paneo = None
+            self._actualizar_cursor()
             return
-        if evento.button() == Qt.MouseButton.LeftButton and self._pintando:
-            self._pintando = False
-            self.trazo_fin.emit()
+        if self._en_gesto and evento.button() == Qt.MouseButton.LeftButton:
+            self._en_gesto = False
+            self._modo.soltar(self._punto(evento), evento)
             return
         super().mouseReleaseEvent(evento)
+
+    def mouseDoubleClickEvent(self, evento) -> None:
+        if self._modo is not None and self._hay_imagen() and self._modo.doble_clic(self._punto(evento), evento):
+            return
+        super().mouseDoubleClickEvent(evento)
+
+    def keyPressEvent(self, evento) -> None:
+        if evento.key() == Qt.Key.Key_Escape and self._en_gesto:
+            self._en_gesto = False
+            self._modo.cancelar()
+            return
+        if evento.key() == Qt.Key.Key_Space and not evento.isAutoRepeat():
+            self._espacio = True
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            return
+        if self._modo is not None and self._modo.tecla(evento):
+            return
+        super().keyPressEvent(evento)
+
+    def keyReleaseEvent(self, evento) -> None:
+        if evento.key() == Qt.Key.Key_Space and not evento.isAutoRepeat():
+            self._espacio = False
+            self._actualizar_cursor()
+            return
+        super().keyReleaseEvent(evento)
+
+    def _muestra_pincel(self) -> bool:
+        return self._modo is not None and self._modo.muestra_pincel
+
+    def _actualizar_cursor(self) -> None:
+        forma = self._modo.cursor if self._modo is not None else Qt.CursorShape.ArrowCursor
+        self.viewport().setCursor(forma)
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         painter.save()
@@ -164,4 +237,4 @@ class CanvasView(QGraphicsView):
     def _mover_cursor(self, centro: QPointF) -> None:
         r = self._radio
         self._cursor.setRect(centro.x() - r, centro.y() - r, 2 * r, 2 * r)
-        self._cursor.setVisible(self.pintura_habilitada)
+        self._cursor.setVisible(self._muestra_pincel())
