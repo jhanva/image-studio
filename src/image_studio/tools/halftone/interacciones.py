@@ -10,13 +10,18 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+import numpy as np
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QPainterPath
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsPixmapItem
+from shiboken6 import isValid
 
 from image_studio.core.halftone.screen import screen_for
 from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
+from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.interaccion import InteraccionLienzo
-from image_studio.ui.canvas.superposicion import Guia, Manija, Rotulo
+from image_studio.ui.canvas.superposicion import Z_SUPERPOSICION, Guia, Manija, Rotulo
+from image_studio.workers.tasks import ejecutar
 
 if TYPE_CHECKING:
     from image_studio.tools.halftone.panel import HalftoneTool
@@ -220,3 +225,81 @@ class TonoInteraccion(_InteraccionConAjustes):
 
 def _limitar(valor: float, minimo: float, maximo: float) -> float:
     return float(min(max(valor, minimo), maximo))
+
+
+class Lupa:
+    """Lupa al 100% (9.6): sigue al cursor cuando el zoom es menor que 100% y muestra los puntos reales."""
+
+    LADO = 256  # px de pantalla = px de impresión
+    DESPLAZAMIENTO = QPointF(24, 24)
+
+    def __init__(self, herramienta: HalftoneTool):
+        self.h = herramienta
+        self.activa = False
+        self.ultimo: tuple[tuple[int, int, int, int], np.ndarray] | None = None
+        self._punto: QPointF | None = None
+        self.item = QGraphicsPixmapItem()
+        self.item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.item.setZValue(Z_SUPERPOSICION + 2)
+        self.item.setOffset(self.DESPLAZAMIENTO)
+        self.item.hide()
+        self._vivo = CalculoEnVivo(self._lanzar, None, parent=herramienta)
+
+    def activar(self, activa: bool) -> None:
+        self.activa = activa
+        escena = self.h.lienzo.scene()
+        if activa and self.item.scene() is None:
+            escena.addItem(self.item)
+        elif not activa:
+            self._vivo.detener()
+            if self.item.scene() is not None:
+                escena.removeItem(self.item)
+            self.item.hide()
+            self.ultimo = None
+
+    def cursor(self, punto: QPointF) -> None:
+        if not self.activa or self.h.sesion is None:
+            return
+        if self.h.lienzo.escala >= 1.0:
+            self.item.hide()  # con zoom de 100% o más la vista ya muestra los puntos reales
+            return
+        self._punto = QPointF(punto)
+        self.item.setPos(punto)
+        self._vivo.cambio()
+
+    def _lanzar(self) -> None:
+        sesion, punto = self.h.sesion, self._punto
+        if sesion is None or punto is None:
+            self._vivo.terminado()
+            return
+        x, y, m = int(punto.x()), int(punto.y()), self.LADO // 2
+        rect = (x - m, y - m, x + m, y + m)
+        generacion = sesion.generacion
+        ejecutar(
+            lambda: sesion.render(rect, generacion),
+            al_terminar=lambda r: self._listo(sesion, r),
+            al_fallar=lambda _m: self._vivo.terminado(),
+        )
+
+    def _listo(self, sesion, resultado) -> None:
+        if not isValid(self.h.lienzo):
+            return
+        if resultado is not None and sesion is self.h.sesion and self.activa:
+            rect, rgba = resultado
+            self.ultimo = (rect, rgba)
+            self.item.setPixmap(self._pixmap(rgba))
+            self.item.show()
+        self._vivo.terminado()
+
+    def _pixmap(self, rgba: np.ndarray) -> QPixmap:
+        """La salida sobre el color de la camiseta de la vista, con borde."""
+        fondo = np.array(self.h.color_camiseta_vista(), np.float32)
+        a = rgba[..., 3:4].astype(np.float32) / 255.0
+        rgb = np.ascontiguousarray((rgba[..., :3] * a + fondo * (1.0 - a)).astype(np.uint8))
+        alto, ancho = rgb.shape[:2]
+        imagen = QImage(rgb.data, ancho, alto, ancho * 3, QImage.Format.Format_RGB888).copy()
+        pintor = QPainter(imagen)
+        pintor.setPen(QColor(255, 255, 255))
+        pintor.drawRect(0, 0, ancho - 1, alto - 1)
+        pintor.end()
+        return QPixmap.fromImage(imagen)

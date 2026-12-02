@@ -162,3 +162,33 @@ def test_s30_esc_devuelve_el_tono(abierta):
     assert abierta.ajustes_actuales() != antes
     QApplication.sendEvent(abierta.lienzo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, SIN))
     assert abierta.ajustes_actuales() == antes
+
+
+def _mover_cursor(tool, punto_escena):
+    _raton(tool, QEvent.Type.MouseMove, _en_pantalla(tool, punto_escena), NINGUNO, NINGUNO)
+
+
+def test_s32_la_lupa_muestra_el_render_bajo_el_cursor(abierta, qtbot):
+    # La imagen de prueba es chica: se fuerza un zoom menor que 100% para que la lupa actúe.
+    abierta.lienzo.zoom_real()
+    abierta.lienzo.zoom(0.5)
+    abierta.accion_lupa.setChecked(True)
+    _mover_cursor(abierta, QPointF(240, 160))
+    lupa = abierta.lupa
+    qtbot.waitUntil(lambda: lupa.ultimo is not None, timeout=15000)
+    rect, rgba = lupa.ultimo
+    x0, y0, x1, y1 = rect
+    assert x0 <= 240 < x1 and y0 <= 160 < y1
+    _, esperado = abierta.sesion.render(rect)
+    np.testing.assert_array_equal(rgba, esperado)
+    assert lupa.item.isVisible()
+
+
+def test_la_lupa_se_oculta_con_zoom_real(abierta, qtbot):
+    abierta.accion_lupa.setChecked(True)
+    abierta.lienzo.zoom_real()
+    abierta.lienzo.zoom(2.0)
+    _mover_cursor(abierta, QPointF(240, 160))
+    assert not abierta.lupa.item.isVisible()
+    abierta.accion_lupa.setChecked(False)
+    assert abierta.lupa.item.scene() is None

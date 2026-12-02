@@ -27,6 +27,7 @@ class CanvasView(QGraphicsView):
     trazo_inicio = Signal(QPointF)
     trazo_mueve = Signal(QPointF)
     trazo_fin = Signal()
+    sobrevuelo = Signal(QPointF)  # cada movimiento del ratón sobre la imagen, en coordenadas de la escena
     ESCALA_MIN = 0.02
     ESCALA_MAX = 32.0
 
@@ -173,6 +174,8 @@ class CanvasView(QGraphicsView):
     def mouseMoveEvent(self, evento) -> None:
         punto = self._punto(evento)
         self._mover_cursor(punto)
+        if self._hay_imagen():
+            self.sobrevuelo.emit(punto)
         if self._paneo is not None:
             delta = evento.position() - self._paneo
             self._paneo = evento.position()

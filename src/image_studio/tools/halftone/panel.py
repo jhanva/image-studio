@@ -44,7 +44,7 @@ from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePre
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
-from image_studio.tools.halftone.interacciones import TonoInteraccion, TramaInteraccion
+from image_studio.tools.halftone.interacciones import Lupa, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
@@ -158,6 +158,12 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_tono = self._accion("Tono", ["A"], lambda *_: self._elegir_herramienta(), marcable=True)
         self.accion_tono.setToolTip("Tono (A): arrastrar en horizontal cambia el alcance y en vertical el peso; con Alt, brillo y contraste")
         grupo.addAction(self.accion_tono)
+        # Ayudas que funcionan con cualquier modo.
+        self.lupa = Lupa(self)
+        self.accion_lupa = self._accion("Lupa", ["L"], lambda *_: None, marcable=True)
+        self.accion_lupa.setToolTip("Lupa (L): muestra los puntos reales junto al cursor cuando la imagen está reducida")
+        self.accion_lupa.toggled.connect(self.lupa.activar)
+        self.lienzo.sobrevuelo.connect(self._sobrevuelo)
         self.accion_mover.setChecked(True)
 
         barra = self.barra
@@ -169,6 +175,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
             barra.addAction(accion)
         barra.addAction(self.accion_trama)
         barra.addAction(self.accion_tono)
+        barra.addAction(self.accion_lupa)
         for accion in (self.accion_deshacer, self.accion_rehacer, self.accion_limpiar):
             barra.addAction(accion)
         barra.addSeparator()
@@ -425,7 +432,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         sesion, generacion = self.sesion, self.generacion_completa
         datos = self._datos.copy()
         ajustes = sesion.ajustes
-        camiseta = self._camiseta or self._knockout_mostrado(ajustes)
+        camiseta = self.color_camiseta_vista()
         if ajustes.patron is Pattern.ESTOCASTICO:
             sigma = float(grano_estocastico(ajustes))
         else:
@@ -495,11 +502,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if not self.accion_camiseta.isChecked():
             self.lienzo.set_fondo(None)
             return
-        color = self._camiseta or self._knockout_mostrado(self.ajustes_actuales())
-        self.lienzo.set_fondo(QColor(*color))
+        self.lienzo.set_fondo(QColor(*self.color_camiseta_vista()))
 
     def _elegir_camiseta(self) -> None:
-        inicial = QColor(*(self._camiseta or self._knockout_mostrado(self.ajustes_actuales())))
+        inicial = QColor(*self.color_camiseta_vista())
         color = QColorDialog.getColor(inicial, self, "Color de la camiseta")
         if color.isValid():
             self.fijar_color_camiseta((color.red(), color.green(), color.blue()))
@@ -672,8 +678,16 @@ class HalftoneTool(ControlesSemitonos, Tool):
             return self._tono
         return None
 
+    def _sobrevuelo(self, punto: QPointF) -> None:
+        self.lupa.cursor(punto)
+
+    def color_camiseta_vista(self) -> tuple[int, int, int]:
+        """El color de la camiseta de la vista: el elegido o el color a eliminar."""
+        return self._camiseta or self._knockout_mostrado(self.ajustes_actuales())
+
     def preset_activo(self) -> HalftoneSettings | None:
         return self._presets.todos().get(self.combo_preset.currentText())
 
     def detener(self) -> None:
         self._vivo.detener()
+        self.lupa.activar(False)
