@@ -10,7 +10,12 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from image_studio.pipeline.halftone_presets import HalftonePresetStore
-from image_studio.tools.halftone.interacciones import TonoInteraccion, TramaInteraccion, lpi_a_radio
+from image_studio.tools.halftone.interacciones import (
+    ToleranciaInteraccion,
+    TonoInteraccion,
+    TramaInteraccion,
+    lpi_a_radio,
+)
 from image_studio.tools.halftone.panel import HalftoneTool
 
 IZQ = Qt.MouseButton.LeftButton
@@ -209,3 +214,49 @@ def test_sonda_en_el_panel(abierta, qtbot):
     assert abierta.texto_sonda(-5, 5) == ""
     _mover_cursor(abierta, QPointF(400, 160))
     assert "RGB 255, 255, 255" in abierta.etiqueta_sonda.text()
+
+
+def test_s34_arrastrar_desde_el_cuentagotas_fija_la_tolerancia(abierta, qtbot):
+    from image_studio.core.halftone.cleanup import similar
+
+    abierta.activar_cuentagotas("borrar")
+    assert isinstance(abierta.lienzo.interaccion, ToleranciaInteraccion)
+    punto = QPointF(200, 160)  # dentro del degradado rojo
+    c = _en_pantalla(abierta, punto)
+    _raton(abierta, QEvent.Type.MouseButtonPress, c)
+    _raton(abierta, QEvent.Type.MouseMove, c + QPointF(36, 0), NINGUNO, IZQ)
+    modo = abierta.lienzo.interaccion
+    assert modo.rotulo.texto == "Tolerancia 12%"
+    rect, mascara = modo.ultimo_resaltado
+    color = tuple(int(v) for v in abierta.sesion.rgb[160, 200])
+    x0, y0, x1, y1 = rect
+    esperado = similar(abierta.sesion.rgb[y0:y1, x0:x1], color, 12 * 255 / 100)
+    np.testing.assert_array_equal(mascara, esperado)
+    _raton(abierta, QEvent.Type.MouseButtonRelease, c + QPointF(36, 0), IZQ, NINGUNO)
+    ajustes = abierta.ajustes_actuales()
+    assert ajustes.tolerancia == 12.0 and ajustes.colores_borrar == (color,)
+    assert modo.resaltado.scene() is None and abierta._cuentagotas is None
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    # La limpieza borra exactamente lo resaltado (sin otras opciones de limpieza activas).
+    eliminado = abierta.sesion._guardada("limpieza")[1].eliminado
+    np.testing.assert_array_equal(eliminado[y0:y1, x0:x1], mascara)
+
+
+def test_clic_sin_arrastre_conserva_el_comportamiento_del_cuentagotas(abierta):
+    abierta.control_tolerancia.setValue(5)
+    abierta.activar_cuentagotas("borrar")
+    c = _en_pantalla(abierta, QPointF(5, 5))
+    _raton(abierta, QEvent.Type.MouseButtonPress, c)
+    _raton(abierta, QEvent.Type.MouseButtonRelease, c, IZQ, NINGUNO)
+    ajustes = abierta.ajustes_actuales()
+    assert ajustes.colores_borrar == ((0, 0, 0),) and ajustes.tolerancia == 5.0
+
+
+def test_esc_cancela_la_tolerancia_sin_agregar_color(abierta):
+    abierta.activar_cuentagotas("borrar")
+    c = _en_pantalla(abierta, QPointF(200, 160))
+    _raton(abierta, QEvent.Type.MouseButtonPress, c)
+    _raton(abierta, QEvent.Type.MouseMove, c + QPointF(30, 0), NINGUNO, IZQ)
+    QApplication.sendEvent(abierta.lienzo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, SIN))
+    assert abierta.ajustes_actuales().colores_borrar == ()
+    assert abierta._cuentagotas is None

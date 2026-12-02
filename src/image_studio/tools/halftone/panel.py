@@ -45,7 +45,7 @@ from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePre
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
-from image_studio.tools.halftone.interacciones import Lupa, TonoInteraccion, TramaInteraccion
+from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.view import CanvasView
@@ -165,6 +165,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_tono = self._accion("Tono", ["A"], lambda *_: self._elegir_herramienta(), marcable=True)
         self.accion_tono.setToolTip("Tono (A): arrastrar en horizontal cambia el alcance y en vertical el peso; con Alt, brillo y contraste")
         grupo.addAction(self.accion_tono)
+        self._tolerancia = ToleranciaInteraccion(self)
         # Ayudas que funcionan con cualquier modo.
         self.lupa = Lupa(self)
         self.accion_lupa = self._accion("Lupa", ["L"], lambda *_: None, marcable=True)
@@ -352,7 +353,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
             self.sesion.set_ajustes(self.ajustes_actuales())
             self._vivo.cambio()
 
-    def _rect_visible(self) -> Rect | None:
+    def rect_visible(self) -> Rect | None:
+        """Rectángulo visible de la imagen, o None si se ve casi toda (o no hay imagen)."""
+        if self.sesion is None:
+            return None
         alto, ancho = self.sesion.forma
         zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
         x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
@@ -367,8 +371,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def _lanzar_parcial(self) -> None:
         """La zona visible; si se ve casi toda la imagen, la imagen completa."""
-        visible = self._rect_visible() if self.sesion is not None else None
-        self._lanzar(visible)
+        self._lanzar(self.rect_visible())
 
     def _lanzar_completo(self) -> None:
         self._lanzar(None)
@@ -563,6 +566,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
             self.fijar_color_tinta(color)
         self._actualizar_estado()
 
+    def terminar_cuentagotas(self) -> None:
+        self._cuentagotas = None
+        self._actualizar_estado()
+
     def _modo_borrador(self) -> ModoBorrador | None:
         for accion, modo in self._herramientas:
             if accion.isChecked():
@@ -684,6 +691,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def _interaccion_elegida(self, hay: bool, cuentagotas: bool):
         if not hay:
             return None
+        if self._cuentagotas == "borrar":
+            return self._tolerancia
         if cuentagotas or self._modo_borrador() is not None:
             return self.lienzo.pincel
         if self.accion_trama.isChecked():

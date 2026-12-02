@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPixmapItem
 from shiboken6 import isValid
 
+from image_studio.core.halftone.cleanup import similar
 from image_studio.core.halftone.screen import screen_for
 from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
@@ -303,3 +304,84 @@ class Lupa:
         pintor.drawRect(0, 0, ancho - 1, alto - 1)
         pintor.end()
         return QPixmap.fromImage(imagen)
+
+
+class ToleranciaInteraccion(_InteraccionConAjustes):
+    """Cuentagotas de colores a borrar (9.9): un clic toma el color; arrastrar fija además la tolerancia.
+
+    Mientras se arrastra, un resaltado marca en la zona visible los píxeles que se borrarían.
+    """
+
+    cursor = Qt.CursorShape.CrossCursor
+    PX_POR_PUNTO = 3.0
+    MINIMO_ARRASTRE_PX = 3.0
+    COLOR_RESALTADO = (255, 0, 170, 140)
+
+    def __init__(self, herramienta: HalftoneTool):
+        super().__init__(herramienta)
+        self.resaltado = QGraphicsPixmapItem()
+        self.resaltado.setZValue(Z_SUPERPOSICION - 1)
+        self.ultimo_resaltado: tuple[tuple[int, int, int, int], np.ndarray] | None = None
+        self._presion = QPointF()
+        self._color: tuple[int, int, int] | None = None
+        self._tolerancia: float | None = None
+
+    def _superposicion(self) -> list:
+        return [self.rotulo, self.resaltado]
+
+    def presionar(self, punto: QPointF, evento) -> bool:
+        sesion = self.h.sesion
+        if evento.button() != Qt.MouseButton.LeftButton or sesion is None:
+            return False
+        alto, ancho = sesion.forma
+        x, y = min(max(int(punto.x()), 0), ancho - 1), min(max(int(punto.y()), 0), alto - 1)
+        self._empezar()
+        self._color = tuple(int(c) for c in sesion.rgb[y, x])
+        self._presion = QPointF(punto)
+        self._tolerancia = None
+        self.ultimo_resaltado = None
+        return True
+
+    def mover(self, punto: QPointF, evento) -> None:
+        d = (punto - self._presion) * self.vista.escala
+        distancia = math.hypot(d.x(), d.y())
+        if distancia < self.MINIMO_ARRASTRE_PX and self._tolerancia is None:
+            return
+        self._tolerancia = _limitar(round(distancia / self.PX_POR_PUNTO), 0, 50)
+        self._resaltar()
+        self._agregar(self.rotulo)
+        self.rotulo.set_texto(f"Tolerancia {self._tolerancia:.0f}%")
+        self.rotulo.setPos(punto)
+
+    def soltar(self, punto: QPointF, evento) -> None:
+        color, tolerancia = self._color, self._tolerancia
+        self._terminar()
+        self.h.terminar_cuentagotas()
+        if color is None:
+            return
+        actuales = self.h.ajustes_actuales()
+        colores = actuales.colores_borrar + (color,)
+        if tolerancia is None:
+            self.h.fijar_ajustes(colores_borrar=colores)  # clic: como el cuentagotas de siempre
+        else:
+            self.h.fijar_ajustes(colores_borrar=colores, tolerancia=tolerancia)
+
+    def cancelar(self) -> None:
+        self._color = None
+        self._terminar()
+        self.h.terminar_cuentagotas()
+
+    def _resaltar(self) -> None:
+        sesion = self.h.sesion
+        alto, ancho = sesion.forma
+        rect = self.h.rect_visible() or (0, 0, ancho, alto)
+        x0, y0, x1, y1 = rect
+        mascara = similar(sesion.rgb[y0:y1, x0:x1], self._color, self._tolerancia * 255.0 / 100.0)
+        mascara &= sesion.alpha[y0:y1, x0:x1] > 0
+        self.ultimo_resaltado = (rect, mascara)
+        capa = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+        capa[mascara] = self.COLOR_RESALTADO
+        imagen = QImage(capa.data, x1 - x0, y1 - y0, (x1 - x0) * 4, QImage.Format.Format_RGBA8888).copy()
+        self.resaltado.setPixmap(QPixmap.fromImage(imagen))
+        self.resaltado.setPos(QPointF(x0, y0))
+        self._agregar(self.resaltado)
