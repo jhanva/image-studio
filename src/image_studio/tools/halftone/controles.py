@@ -7,6 +7,8 @@ herramienta.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -264,6 +266,10 @@ class ControlesSemitonos:
             escala_desgaste_mm=self.control_escala_desgaste.value(),
             semilla=self.casilla_semilla.value(),
         )
+
+    def fijar_ajustes(self, **cambios) -> None:
+        """Cambia varios ajustes a la vez con un solo recálculo (lo usan las interacciones del lienzo)."""
+        self.cargar_ajustes(replace(self.ajustes_actuales(), **cambios))
 
     def cargar_ajustes(self, ajustes: HalftoneSettings) -> None:
         self._cargando_controles = True

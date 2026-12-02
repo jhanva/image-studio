@@ -81,6 +81,11 @@ class CanvasView(QGraphicsView):
         self._cursor.setVisible(self._muestra_pincel())
 
     @property
+    def pincel(self) -> PincelInteraccion:
+        """El modo pincel del lienzo (emite trazo_inicio, trazo_mueve y trazo_fin)."""
+        return self._pincel
+
+    @property
     def pintura_habilitada(self) -> bool:
         """Atajo del modo pincel, como antes de existir los modos."""
         return self._modo is self._pincel

@@ -44,6 +44,7 @@ from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePre
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
+from image_studio.tools.halftone.interacciones import TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
@@ -148,6 +149,11 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_mover, self.accion_borrar, self.accion_proteger, self.accion_quitar_marca = (
             a for a, _ in self._herramientas
         )
+        # Interacciones sobre la imagen (spec 9.3): mismo grupo que los pinceles, un modo a la vez.
+        self._trama = TramaInteraccion(self)
+        self.accion_trama = self._accion("Trama", ["G"], lambda *_: self._elegir_herramienta(), marcable=True)
+        self.accion_trama.setToolTip("Trama (G): girar la manija cambia el ángulo; alejarla, el LPI")
+        grupo.addAction(self.accion_trama)
         self.accion_mover.setChecked(True)
 
         barra = self.barra
@@ -157,6 +163,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         barra.addSeparator()
         for accion, _ in self._herramientas:
             barra.addAction(accion)
+        barra.addAction(self.accion_trama)
         for accion in (self.accion_deshacer, self.accion_rehacer, self.accion_limpiar):
             barra.addAction(accion)
         barra.addSeparator()
@@ -646,8 +653,20 @@ class HalftoneTool(ControlesSemitonos, Tool):
             control.setEnabled(rejilla)
         self.accion_distancia.setEnabled(hay)
         cuentagotas = self._cuentagotas is not None
-        self.lienzo.pintura_habilitada = hay and (cuentagotas or self._modo_borrador() is not None)
+        self.lienzo.set_interaccion(self._interaccion_elegida(hay, cuentagotas))
         self.lienzo.set_brush_radius(2.0 if cuentagotas else self._radio_px())
+
+    def _interaccion_elegida(self, hay: bool, cuentagotas: bool):
+        if not hay:
+            return None
+        if cuentagotas or self._modo_borrador() is not None:
+            return self.lienzo.pincel
+        if self.accion_trama.isChecked():
+            return self._trama
+        return None
+
+    def preset_activo(self) -> HalftoneSettings | None:
+        return self._presets.todos().get(self.combo_preset.currentText())
 
     def detener(self) -> None:
         self._vivo.detener()

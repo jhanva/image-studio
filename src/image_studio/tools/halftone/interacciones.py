@@ -1,0 +1,174 @@
+"""Interacciones de Semitonos sobre el lienzo (spec-semitonos 9.4 a 9.9).
+
+Cada interacción recibe la herramienta (`HalftoneTool`) y cambia los ajustes a través de
+`fijar_ajustes`, así que las barras del panel siguen a la interacción y el cálculo en vivo recibe
+cada cambio. Los gestos avisan a `_vivo` para que no se calcule la imagen completa mientras duran.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QPainterPath
+
+from image_studio.core.halftone.screen import screen_for
+from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
+from image_studio.ui.canvas.interaccion import InteraccionLienzo
+from image_studio.ui.canvas.superposicion import Guia, Manija, Rotulo
+
+if TYPE_CHECKING:
+    from image_studio.tools.halftone.panel import HalftoneTool
+
+# Control de trama: el LPI sigue la distancia de la manija al centro, en escala logarítmica.
+RADIO_MIN_PX, RADIO_MAX_PX = 40.0, 240.0
+LPI_MIN, LPI_MAX = 10.0, 85.0
+PASO_ANGULO = 7.5
+
+
+def lpi_a_radio(lpi: float) -> float:
+    """Distancia en px de pantalla de la manija al centro para ese LPI."""
+    t = math.log(lpi / LPI_MIN) / math.log(LPI_MAX / LPI_MIN)
+    return RADIO_MIN_PX + (RADIO_MAX_PX - RADIO_MIN_PX) * min(max(t, 0.0), 1.0)
+
+
+def radio_a_lpi(radio_px: float) -> float:
+    t = (min(max(radio_px, RADIO_MIN_PX), RADIO_MAX_PX) - RADIO_MIN_PX) / (RADIO_MAX_PX - RADIO_MIN_PX)
+    return LPI_MIN * (LPI_MAX / LPI_MIN) ** t
+
+
+class _InteraccionConAjustes(InteraccionLienzo):
+    """Base de las interacciones que cambian ajustes: guarda el estado inicial para Esc."""
+
+    def __init__(self, herramienta: HalftoneTool):
+        super().__init__()
+        self.h = herramienta
+        self._inicio: HalftoneSettings | None = None
+        self.rotulo = Rotulo()
+
+    def _empezar(self) -> None:
+        self._inicio = self.h.ajustes_actuales()
+        self.h._vivo.iniciar_gesto()
+
+    def _terminar(self) -> None:
+        self._quitar_superposicion()
+        self._inicio = None
+        self.h._vivo.terminar_gesto()
+
+    def soltar(self, punto: QPointF, evento) -> None:
+        self._terminar()
+
+    def cancelar(self) -> None:
+        inicio = self._inicio
+        self._terminar()
+        if inicio is not None:
+            self.h.cargar_ajustes(inicio)
+
+    def desactivar(self) -> None:
+        self._quitar_superposicion()
+        super().desactivar()
+
+    def _agregar(self, *items) -> None:
+        escena = self.vista.scene()
+        for item in items:
+            if item.scene() is None:
+                escena.addItem(item)
+
+    def _quitar_superposicion(self) -> None:
+        for item in self._superposicion():
+            if item.scene() is not None:
+                item.scene().removeItem(item)
+
+    def _superposicion(self) -> list:
+        return [self.rotulo]
+
+
+class TramaInteraccion(_InteraccionConAjustes):
+    """Control de trama (9.4): girar la manija cambia el ángulo; alejarla, el LPI."""
+
+    cursor = Qt.CursorShape.CrossCursor
+
+    def __init__(self, herramienta: HalftoneTool):
+        super().__init__(herramienta)
+        self.circulo = Guia(discontinua=True)
+        self.radio = Guia()
+        self.celdas = Guia()
+        self.manija = Manija()
+        self._centro = QPointF()
+        self._manija_inicial = QPointF()
+        self._presion = QPointF()
+
+    def _superposicion(self) -> list:
+        return [self.rotulo, self.circulo, self.radio, self.celdas, self.manija]
+
+    def presionar(self, punto: QPointF, evento) -> bool:
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return False
+        ajustes = self.h.ajustes_actuales()
+        if ajustes.patron is Pattern.ESTOCASTICO:
+            self.h.informar("El patrón estocástico no tiene trama: elige otro patrón para usar este control")
+            return False
+        self._empezar()
+        escala = self.vista.escala
+        r = lpi_a_radio(ajustes.lpi) / escala
+        a = math.radians(ajustes.angulo)
+        self._centro = QPointF(punto)
+        self._presion = QPointF(punto)
+        self._manija_inicial = punto + QPointF(r * math.cos(a), r * math.sin(a))
+        self._agregar(*self._superposicion())
+        self._dibujar(self._manija_inicial, ajustes)
+        return True
+
+    def mover(self, punto: QPointF, evento) -> None:
+        manija = self._manija_inicial + (punto - self._presion)
+        d = manija - self._centro
+        angulo = math.degrees(math.atan2(d.y(), d.x())) % 180.0
+        lpi = radio_a_lpi(math.hypot(d.x(), d.y()) * self.vista.escala)
+        if evento.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            angulo = (round(angulo / PASO_ANGULO) * PASO_ANGULO) % 180.0
+            lpi = float(round(lpi))
+        self.h.fijar_ajustes(angulo=round(angulo, 1), lpi=round(lpi, 1))
+        self._dibujar(manija, self.h.ajustes_actuales())
+
+    def doble_clic(self, punto: QPointF, evento) -> bool:
+        preset = self.h.preset_activo()
+        if preset is None:
+            return False
+        self.h.fijar_ajustes(lpi=preset.lpi, angulo=preset.angulo)
+        return True
+
+    def _dibujar(self, manija: QPointF, ajustes: HalftoneSettings) -> None:
+        c = self._centro
+        d = manija - c
+        radio = math.hypot(d.x(), d.y())
+        circulo = QPainterPath()
+        circulo.addEllipse(c, radio, radio)
+        self.circulo.set_ruta(circulo)
+        linea = QPainterPath(c)
+        linea.lineTo(manija)
+        self.radio.set_ruta(linea)
+        self.celdas.set_ruta(_celdas(c, ajustes))
+        self.manija.setPos(manija)
+        texto = f"{ajustes.lpi:.0f} LPI · {ajustes.angulo:.1f}°"
+        if ajustes.ajustar_rejilla:
+            efectiva = screen_for(ajustes)
+            texto += f", efectivo {efectiva.lpi:.1f} · {efectiva.angulo:.1f}°"
+        self.rotulo.set_texto(texto)
+        self.rotulo.setPos(manija)
+
+
+def _celdas(centro: QPointF, ajustes: HalftoneSettings, n: int = 3) -> QPainterPath:
+    """Rejilla de n x n celdas de la trama, centrada y girada, en px de impresión."""
+    lado = DPI_IMPRESION / ajustes.lpi
+    a = math.radians(ajustes.angulo)
+    u = QPointF(math.cos(a), math.sin(a)) * lado
+    v = QPointF(-math.sin(a), math.cos(a)) * lado
+    origen = centro - (u + v) * (n / 2)
+    ruta = QPainterPath()
+    for i in range(n + 1):
+        ruta.moveTo(origen + v * i)
+        ruta.lineTo(origen + v * i + u * n)
+        ruta.moveTo(origen + u * i)
+        ruta.lineTo(origen + u * i + v * n)
+    return ruta

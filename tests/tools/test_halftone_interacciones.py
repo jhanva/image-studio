@@ -1,0 +1,115 @@
+"""Interacciones de Semitonos sobre el lienzo (spec-semitonos 9.4 a 9.9)."""
+
+import math
+
+import numpy as np
+import pytest
+from PIL import Image
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication
+
+from image_studio.pipeline.halftone_presets import HalftonePresetStore
+from image_studio.tools.halftone.interacciones import TramaInteraccion, lpi_a_radio
+from image_studio.tools.halftone.panel import HalftoneTool
+
+IZQ = Qt.MouseButton.LeftButton
+NINGUNO = Qt.MouseButton.NoButton
+SIN = Qt.KeyboardModifier.NoModifier
+SHIFT = Qt.KeyboardModifier.ShiftModifier
+
+
+def _diseno(ruta, ancho=480, alto=320):
+    rgb = np.zeros((alto, ancho, 3), np.uint8)
+    rgb[40:280, 40:440, 0] = np.linspace(0, 255, 400).astype(np.uint8)[None, :]
+    rgb[120:200, 360:440] = 255
+    Image.fromarray(rgb).save(ruta)
+    return ruta
+
+
+@pytest.fixture
+def abierta(qtbot, tmp_path):
+    tool = HalftoneTool(HalftonePresetStore())
+    qtbot.addWidget(tool)
+    tool.resize(1100, 700)
+    tool.show()
+    assert tool.abrir(_diseno(tmp_path / "diseño.png"))
+    qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
+    return tool
+
+
+def _en_pantalla(tool, punto_escena: QPointF) -> QPointF:
+    return QPointF(tool.lienzo.mapFromScene(punto_escena))
+
+
+def _raton(tool, tipo, punto: QPointF, boton=IZQ, botones=IZQ, mods=SIN):
+    QApplication.sendEvent(tool.lienzo.viewport(), QMouseEvent(tipo, punto, punto, boton, botones, mods))
+
+
+def _arrastre_de_trama(tool, centro_escena, angulo_final, lpi_final=None, mods=SIN):
+    """Presiona en el centro y mueve la manija desde su posición inicial hasta el ángulo pedido."""
+    escala = tool.lienzo.escala
+    a0 = tool.ajustes_actuales()
+    r0 = lpi_a_radio(a0.lpi)
+    r1 = lpi_a_radio(lpi_final) if lpi_final is not None else r0
+    c = _en_pantalla(tool, centro_escena)
+    inicio = c + QPointF(r0 * math.cos(math.radians(a0.angulo)), r0 * math.sin(math.radians(a0.angulo)))
+    fin = c + QPointF(r1 * math.cos(math.radians(angulo_final)), r1 * math.sin(math.radians(angulo_final)))
+    _raton(tool, QEvent.Type.MouseButtonPress, c, mods=mods)
+    _raton(tool, QEvent.Type.MouseMove, c + (fin - inicio), NINGUNO, IZQ, mods=mods)
+    return c + (fin - inicio), escala
+
+
+def test_s31_girar_la_manija_cambia_el_angulo(abierta, qtbot):
+    abierta.accion_trama.trigger()
+    assert isinstance(abierta.lienzo.interaccion, TramaInteraccion)
+    assert abierta.ajustes_actuales().angulo == 22.5
+    fin, _ = _arrastre_de_trama(abierta, QPointF(240, 160), 112.5)
+    assert abierta.ajustes_actuales().angulo == pytest.approx(112.5, abs=0.3)
+    assert "LPI" in abierta.lienzo.interaccion.rotulo.texto
+    _raton(abierta, QEvent.Type.MouseButtonRelease, fin, IZQ, NINGUNO)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    assert abierta.sesion.ajustes.angulo == pytest.approx(112.5, abs=0.3)
+
+
+def test_shift_ajusta_a_pasos_de_7_5_grados_y_lpi_entero(abierta):
+    abierta.accion_trama.trigger()
+    _arrastre_de_trama(abierta, QPointF(240, 160), 50.0, lpi_final=47.3, mods=SHIFT)
+    a = abierta.ajustes_actuales()
+    assert a.angulo % 7.5 == pytest.approx(0, abs=1e-6) and a.angulo == pytest.approx(52.5)
+    assert a.lpi == round(a.lpi)
+
+
+def test_alejar_la_manija_sube_el_lpi(abierta):
+    abierta.accion_trama.trigger()
+    _arrastre_de_trama(abierta, QPointF(240, 160), 22.5, lpi_final=60)
+    assert abierta.ajustes_actuales().lpi == pytest.approx(60, abs=1)
+
+
+def test_s30_esc_devuelve_la_trama_al_estado_inicial(abierta, qtbot):
+    antes = abierta.ajustes_actuales()
+    abierta.accion_trama.trigger()
+    _arrastre_de_trama(abierta, QPointF(240, 160), 80.0, lpi_final=50)
+    assert abierta.ajustes_actuales() != antes
+    QApplication.sendEvent(abierta.lienzo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, SIN))
+    assert abierta.ajustes_actuales() == antes
+    assert abierta.lienzo.interaccion.rotulo.scene() is None  # la superposición desaparece
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+
+
+def test_doble_clic_vuelve_a_la_trama_del_preset(abierta):
+    abierta.control_lpi.setValue(60)
+    abierta.control_angulo.setValue(70)
+    abierta.accion_trama.trigger()
+    c = _en_pantalla(abierta, QPointF(240, 160))
+    _raton(abierta, QEvent.Type.MouseButtonDblClick, c)
+    a = abierta.ajustes_actuales()
+    assert (a.lpi, a.angulo) == (35.0, 22.5)
+
+
+def test_volver_a_mover_quita_el_modo_de_trama(abierta):
+    abierta.accion_trama.trigger()
+    abierta.accion_mover.trigger()
+    assert abierta.lienzo.interaccion is None
+    abierta.accion_proteger.trigger()
+    assert abierta.lienzo.pintura_habilitada
