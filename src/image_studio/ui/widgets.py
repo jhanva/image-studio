@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QSlider, QWidget
 
 
 class Deslizador(QWidget):
-    """Barra y casilla numérica sincronizadas; el valor oficial es el de la casilla."""
+    """Barra y casilla numérica sincronizadas; el valor oficial es el de la casilla.
+
+    `gesto_inicio` y `gesto_fin` avisan cuando se empieza y se suelta la barra, para que el cálculo
+    en vivo no lance el cálculo completo mientras se arrastra.
+    """
+
+    gesto_inicio = Signal()
+    gesto_fin = Signal()
 
     def __init__(self, minimo, maximo, paso, decimales=0, sufijo="", parent=None):
         super().__init__(parent)
@@ -23,6 +30,8 @@ class Deslizador(QWidget):
         self.barra.setRange(round(minimo * self._factor), round(maximo * self._factor))
         self.barra.valueChanged.connect(lambda v: self.casilla.setValue(v / self._factor))
         self.casilla.valueChanged.connect(self._a_barra)
+        self.barra.sliderPressed.connect(self.gesto_inicio)
+        self.barra.sliderReleased.connect(self.gesto_fin)
         diseno = QHBoxLayout(self)
         diseno.setContentsMargins(0, 0, 0, 0)
         diseno.addWidget(self.barra, 1)
