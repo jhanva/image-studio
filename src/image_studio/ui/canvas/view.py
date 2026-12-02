@@ -220,10 +220,16 @@ class CanvasView(QGraphicsView):
             return
         super().mouseDoubleClickEvent(evento)
 
+    def cancelar_gesto(self) -> bool:
+        """Cancela el gesto en curso del modo (Esc); False si no había ninguno."""
+        if not self._en_gesto:
+            return False
+        self._en_gesto = False
+        self._modo.cancelar()
+        return True
+
     def keyPressEvent(self, evento) -> None:
-        if evento.key() == Qt.Key.Key_Escape and self._en_gesto:
-            self._en_gesto = False
-            self._modo.cancelar()
+        if evento.key() == Qt.Key.Key_Escape and self.cancelar_gesto():
             return
         if evento.key() == Qt.Key.Key_Space and not evento.isAutoRepeat():
             self._espacio = True
