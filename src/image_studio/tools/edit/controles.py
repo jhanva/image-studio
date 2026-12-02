@@ -527,7 +527,7 @@ class PanelTamano(QWidget):
 
         grupo = QGroupBox("Resolución y remuestreo")
         forma = QFormLayout(grupo)
-        self.caja_resolucion = _espin(1, 9600, 3)
+        self.caja_resolucion = _espin(1, 9600, 2)
         self.combo_resolucion = QComboBox()
         self.combo_resolucion.addItem("Píxeles/pulgada", "ppi")
         self.combo_resolucion.addItem("Píxeles/centímetro", "ppcm")

@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
+from image_studio.core.edit.crop import straighten_angle
 from image_studio.core.edit.settings import Gama, Unidad
 from image_studio.core.image_io import ImageDoc
 from image_studio.tools.edit.panel import EditTool, TonoInteraccion, matiz_de
@@ -158,8 +159,13 @@ def test_e3_enderezar_con_una_linea(tool):
     tool.panel_recorte.boton_enderezar.setChecked(True)
     assert tool.recorte.enderezando
     angulo = np.radians(5)
-    _arrastrar(tool, QPointF(20, 80), QPointF(20 + 200 * np.cos(angulo), 80 + 200 * np.sin(angulo)))
-    assert tool.recorte.angulo == pytest.approx(-5, abs=0.05)
+    p0, p1 = QPointF(20, 80), QPointF(20 + 200 * np.cos(angulo), 80 + 200 * np.sin(angulo))
+    _arrastrar(tool, p0, p1)
+    # Los extremos pasan por píxeles enteros de la pantalla: se compara con los puntos recibidos.
+    r0, r1 = (tool.lienzo.mapToScene(_pantalla(tool, p).toPoint()) for p in (p0, p1))
+    esperado = straighten_angle((r0.x(), r0.y()), (r1.x(), r1.y()))
+    assert esperado == pytest.approx(-5, abs=0.5)
+    assert tool.recorte.angulo == pytest.approx(esperado, abs=1e-6)
     assert not tool.panel_recorte.boton_enderezar.isChecked() and not tool.recorte.enderezando
 
 

@@ -234,7 +234,7 @@ class EditTool(Tool):
         lateral.addWidget(abajo)
         lateral.setStretchFactor(0, 4)
         lateral.setStretchFactor(1, 1)
-        lateral.setFixedWidth(400)
+        lateral.setFixedWidth(440)
 
         derecha = QVBoxLayout()
         derecha.setContentsMargins(0, 0, 0, 0)

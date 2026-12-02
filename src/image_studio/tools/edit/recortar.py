@@ -282,7 +282,8 @@ class RecorteInteraccion(InteraccionLienzo):
         capa.setTransformOriginPoint(c)
         capa.setRotation(self.angulo)
         exterior = QPainterPath()
-        exterior.addRect(self._limites.adjusted(-1e5, -1e5, 1e5, 1e5))
+        margen = max(self._limites.width(), self._limites.height())  # cubre la imagen girada
+        exterior.addRect(self._limites.adjusted(-margen, -margen, margen, margen))
         exterior.addRect(r)
         exterior.setFillRule(Qt.FillRule.OddEvenFill)
         self.sombra.setPath(exterior)
