@@ -520,7 +520,7 @@ Tres patrones nuevos en la tabla de 3.2:
 
 ## 9. Ampliación: interacción en pantalla
 
-Estado: borrador para aprobación. Fecha: 2026-12-01.
+Estado: aprobada. Fecha: 2026-12-01.
 
 ### 9.1 Motivo
 
@@ -657,8 +657,8 @@ hacia afuera fija la tolerancia (1% cada 3 px de pantalla, de 0 a 50%):
   `ui/canvas/superposicion.py` (rótulos y manijas que no se escalan con el zoom).
 - Vectorizar adopta `CalculoEnVivo`. Los modos del lienzo para Vectorizar quedan fuera de esta
   ampliación.
-- Las sesiones usan la base `pipeline/etapas.py` (`SesionPorEtapas`), que se incorpora con la
-  limpieza de código previa.
+- Las sesiones usan la base `pipeline/etapas.py` (`SesionPorEtapas`), incorporada con la
+  limpieza de código (#28).
 
 ### 9.11 Criterios de verificación
 
