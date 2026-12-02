@@ -14,6 +14,7 @@ from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.tools.background_removal.editor import EditorTool
 from image_studio.tools.base import Tool
+from image_studio.tools.edit.panel import EditTool
 from image_studio.tools.halftone.panel import HalftoneTool
 from image_studio.tools.vectorize.panel import VectorizeTool
 from image_studio.ui.main_window import MainWindow
@@ -52,7 +53,7 @@ def aplicar_tema(app: QApplication) -> None:
 
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
     presets = presets or PresetStore()
-    return [EditorTool(cache, presets), HalftoneTool(), VectorizeTool()]
+    return [EditorTool(cache, presets), HalftoneTool(), VectorizeTool(), EditTool()]
 
 
 def crear_ventana(rutas: list[str]) -> MainWindow:

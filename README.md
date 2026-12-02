@@ -3,12 +3,13 @@
 # Image Studio
 
 Suite de escritorio para Windows que prepara imágenes para catálogo, sublimación y DTF: quita
-fondos con IA y convierte diseños a semitonos listos para imprimir, una imagen a la vez.
+fondos con IA, convierte diseños a semitonos, vectoriza logos y recorta, corrige el color y
+cambia el tamaño de impresión, una imagen a la vez.
 
-**Dos herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
+**Cuatro herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
 [![Versión](https://img.shields.io/badge/versi%C3%B3n-0.8.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
-[![Herramientas](https://img.shields.io/badge/herramientas-2-84cc16?style=for-the-badge)](#herramientas)
+[![Herramientas](https://img.shields.io/badge/herramientas-4-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
 
@@ -47,6 +48,7 @@ equipo) y se guarda para los siguientes usos.
   - [Quitar fondo](#quitar-fondo)
   - [Semitonos](#semitonos)
   - [Vectorizar](#vectorizar)
+  - [Editar](#editar)
   - [Línea de comandos](#línea-de-comandos)
 - [Modelos](#modelos)
 - [Rendimiento](#rendimiento)
@@ -86,6 +88,7 @@ fronteras estrictas:
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
 | **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en `develop` |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
+| **Editar** | Preparar la imagen antes de las otras herramientas | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), historial, comparador y Abrir en otra herramienta | En `develop` |
 
 ## Instalación
 
@@ -280,6 +283,23 @@ con alfa binario, listo para DTF o para abrir en Semitonos.
 El trazado es propio (OpenCV y numpy), sin dependencias nuevas: se evaluó VTracer y se descartó
 porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vectorizar.md`).
 
+### Editar
+
+Los pasos previos de siempre: recortar, corregir el color y llevar la imagen a la medida de
+impresión. Cada modo muestra sus controles en el panel lateral y la vista previa en el lienzo;
+**Aplicar** (Enter) lo convierte en un paso del **Historial** y **Cancelar** (Esc) lo descarta.
+Cambiar de modo con un ajuste sin aplicar pregunta qué hacer con él.
+
+| Modo | Atajo | Qué hace |
+|---|---|---|
+| **Recortar** | C | Marco con manijas: dentro se mueve, fuera gira la imagen (-45 a 45 grados); Shift mantiene la proporción y Alt escala desde el centro. Proporciones (Libre, Original, 1:1, 4:5, 3:2, 16:9, personalizada), medida de impresión con resolución (por ejemplo, 10 x 15 cm a 300 DPI), **Enderezar** trazando una línea, y posición y tamaño en píxeles |
+| **Tono y saturación** | Ctrl+U | Tono, saturación y luminosidad para toda la imagen o por gama (rojos, amarillos, verdes, cianes, azules, magentas), con la barra de matices para mover o ampliar el rango y cuentagotas para tomar, agregar y quitar matices. **Ajustar sobre la imagen**: se presiona sobre un color y se arrastra en horizontal para cambiar su saturación (con Ctrl, el tono). **Colorear** pasa toda la imagen a un solo tono |
+| **Tamaño de imagen** | Ctrl+Alt+I | Ancho y alto en píxeles, porcentaje, centímetros o pulgadas, con la cadena de proporciones; resolución en píxeles por pulgada o por centímetro; **Remuestrear** (sin él solo cambia la resolución, no los píxeles); método (automático, Lanczos, bicúbico, bilineal, vecino más cercano) y medidas rápidas a 300 DPI, más las que guarde el usuario |
+
+La barra de estado muestra el tamaño en píxeles, el de impresión y los megapíxeles. **Exportar**
+(Ctrl+Shift+S) guarda PNG, JPG o WebP con la resolución del documento y **Abrir en** pasa la
+imagen actual a Quitar fondo, Semitonos o Vectorizar sin guardar un archivo intermedio.
+
 ### Línea de comandos
 
 `image-studio-cli.exe` en la instalación, o `python -m image_studio` desde el código. Solo trae
@@ -329,6 +349,7 @@ En equipos con menos núcleos los tiempos de CPU suben.
 |---|---|
 | Presets de Quitar fondo | `%APPDATA%\ImageStudio\presets.json` |
 | Presets de Semitonos | `%APPDATA%\ImageStudio\halftone_presets.json` |
+| Medidas guardadas de Editar | `%APPDATA%\ImageStudio\medidas.json` |
 | Modelos descargados | `%LOCALAPPDATA%\ImageStudio\models` |
 | App instalada | `%LOCALAPPDATA%\Programs\Image Studio` |
 
@@ -339,12 +360,14 @@ src/image_studio/
   core/                   Python puro: E/S de imagen, máscara, pinceles, historial, exportación
     halftone/             trama por umbral, knockout, limpieza y etapas del semitono
     vector/               cuantización, trazado por capas, curvas Bézier, SVG y render
+    edit/                 recorte con giro, tono y saturación, tamaño de imagen
   engines/                ONNX Runtime, segmentadores, matting, modelos, detección del equipo
-  pipeline/               quitar fondo, sesiones de semitonos y vectorizar, presets, caché de removedores
+  pipeline/               quitar fondo, sesiones de semitonos, vectorizar y editar, presets, caché de removedores
   tools/                  herramientas de la suite (interfaz Tool)
     background_removal/   Quitar fondo
     halftone/             Semitonos
     vectorize/            Vectorizar
+    edit/                 Editar
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
@@ -354,6 +377,7 @@ packaging/                PyInstaller (image_studio.spec), Inno Setup (instalado
 docs/
   spec.md                 diseño del MVP de quitar fondos
   spec-semitonos.md       diseño de la herramienta Semitonos
+  spec-editar.md          diseño de la herramienta Editar
   plans/                  planes de implementación por hito
   repo-workflow.md        gitflow, commits, PR y versiones
 AGENTS.md                 reglas de trabajo para agentes
