@@ -13,6 +13,7 @@ import math
 import cv2
 import numpy as np
 
+from image_studio.core.edit.paralelo import por_franjas
 from image_studio.core.edit.resize import resize
 from image_studio.core.edit.settings import CropSettings
 
@@ -46,17 +47,38 @@ def crop(rgb: np.ndarray, alpha: np.ndarray | None, ajustes: CropSettings) -> tu
             alfa_r = None if alpha is None else alpha[y0 : y0 + alto, x0 : x0 + ancho].copy()
             return _a_medida(rgb_r, alfa_r, ajustes)
 
-    alfa = np.ones((alto_img, ancho_img), np.float32) if alpha is None else alpha.astype(np.float32)
-    # Premultiplicado: el color de lo transparente no se mezcla con lo visible.
-    premult = rgb.astype(np.float32) * alfa[..., None]
+    # Premultiplicado: el color de lo transparente no se mezcla con lo visible. Color y alfa van en
+    # un solo arreglo de 4 canales para girarlos juntos.
+    premult = np.empty((alto_img, ancho_img, 4), np.float32)
+
+    def premultiplicar(y0: int, y1: int) -> None:
+        if alpha is None:
+            premult[y0:y1, :, :3] = rgb[y0:y1]
+            premult[y0:y1, :, 3] = 1.0
+        else:
+            a = alpha[y0:y1].astype(np.float32)
+            np.multiply(rgb[y0:y1], a[..., None], out=premult[y0:y1, :, :3], dtype=np.float32)
+            premult[y0:y1, :, 3] = a
+
+    por_franjas(alto_img, ancho_img, premultiplicar)
     m = _matriz(ajustes, ancho, alto)
     banderas = cv2.INTER_LANCZOS4 | cv2.WARP_INVERSE_MAP
-    color = cv2.warpAffine(premult, m, (ancho, alto), flags=banderas, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    alfa_r = cv2.warpAffine(alfa, m, (ancho, alto), flags=banderas, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    np.clip(alfa_r, 0.0, 1.0, out=alfa_r)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        rgb_r = np.where(alfa_r[..., None] > 1e-4, color / alfa_r[..., None], 0.0)
-    rgb_r = np.clip(rgb_r + 0.5, 0, 255).astype(np.uint8)
+    girado = cv2.warpAffine(premult, m, (ancho, alto), flags=banderas, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    del premult
+    rgb_r = np.empty((alto, ancho, 3), np.uint8)
+    alfa_r = np.empty((alto, ancho), np.float32)
+
+    def despremultiplicar(y0: int, y1: int) -> None:
+        a = np.clip(girado[y0:y1, :, 3], 0.0, 1.0)
+        alfa_r[y0:y1] = a
+        with np.errstate(divide="ignore"):
+            inversa = np.where(a > 1e-4, np.float32(1.0) / a, np.float32(0.0))
+        color = girado[y0:y1, :, :3] * inversa[..., None]
+        color += np.float32(0.5)
+        np.clip(color, 0, 255, out=color)
+        rgb_r[y0:y1] = color.astype(np.uint8)
+
+    por_franjas(alto, ancho, despremultiplicar)
     if alpha is None and float(alfa_r.min()) >= 1.0 - 1e-4:
         alfa_r = None
     return _a_medida(rgb_r, alfa_r, ajustes)

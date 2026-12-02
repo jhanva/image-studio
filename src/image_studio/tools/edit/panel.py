@@ -60,7 +60,7 @@ from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 300
-PROXY_PIXELES = 3_000_000  # vista previa parcial con toda la imagen a la vista: a lo sumo 3 MP
+PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
 MODOS = ("recortar", "tono", "tamano")
 NOMBRES_MODO = {"recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen"}
 DESTINOS = (("editor", "Quitar fondo"), ("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
