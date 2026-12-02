@@ -84,7 +84,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0 |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en `develop` |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
 
 ## Instalación
