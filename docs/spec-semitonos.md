@@ -518,7 +518,172 @@ Tres patrones nuevos en la tabla de 3.2:
 - Texturas a partir de imágenes.
 - Ampliar con IA (spec aparte, en espera).
 
-## 9. Siguiente paso
+## 9. Ampliación: interacción en pantalla
+
+Estado: aprobada. Fecha: 2026-12-01.
+
+### 9.1 Motivo
+
+Hoy todo se ajusta con barras en el panel lateral, y ni siquiera eso se ve en vivo: el panel
+espera 150 ms sin cambios antes de calcular (`programar` reinicia el temporizador con cada
+cambio), así que mientras se arrastra una barra la vista no cambia hasta que se suelta.
+
+Medición sobre una imagen de 3600x4800 (equipo del autor, 2026-12-01, mediana de tres cambios),
+tiempo desde el cambio hasta la zona visible actualizada:
+
+| Control | Zona de 800x600 (con zoom) | Zona de 1920x1080 (ajustada a la ventana) |
+|---|---|---|
+| Ángulo | 28 ms | 143 ms |
+| LPI | 69 ms | 120 ms |
+| Alcance | 39 ms | 188 ms |
+| Peso | 54 ms | 172 ms |
+| Restaurar color, punto mínimo | 30 a 34 ms | 120 a 123 ms |
+| Tolerancia de limpieza | 529 ms | 556 ms |
+
+Con zoom, que es como se trabaja el detalle, los controles de trama, cobertura y salida admiten
+arrastre continuo a 15 a 30 cuadros por segundo; con la imagen entera visible, a unos 6 a 8. La
+tolerancia recalcula la inundación sobre toda la imagen y no admite arrastre continuo.
+
+Esta ampliación agrega cálculo en vivo (9.2), modos de interacción del lienzo (9.3) y seis
+interacciones directas sobre la imagen (9.4 a 9.9), y reorganiza el panel para sostenerlas (9.10).
+
+### 9.2 Cálculo en vivo
+
+Componente compartido `ui/calculo_en_vivo.py` (`CalculoEnVivo`), que reemplaza el temporizador
+de espera de los paneles de Semitonos y Vectorizar:
+
+1. **Un cambio con el cálculo libre** lanza de inmediato el cálculo del rectángulo visible.
+2. **Un cambio con un cálculo en curso** lo marca pendiente; al terminar se calcula solo el
+   último (el más reciente gana; los intermedios se descartan).
+3. **La imagen completa** se calcula solo tras 400 ms sin cambios y nunca durante un gesto en
+   curso (arrastre de una barra o de una interacción del lienzo). Un cambio la abandona entre
+   etapas, como ya ocurre con la generación (3.7).
+4. Mientras dura un gesto, la barra de estado no muestra tiempos, para no distraer.
+
+Vectorizar no tiene cálculo parcial: usa la regla 2 (el más reciente gana) con la imagen
+completa.
+
+### 9.3 Modos de interacción del lienzo
+
+`ui/canvas/interaccion.py` define `InteraccionLienzo`, con los métodos `presionar`, `mover`,
+`soltar`, `sobrevolar`, `tecla` y `cancelar`, y con elementos de superposición propios
+(manijas, rótulos, resaltados) como ítems de la escena.
+
+- `CanvasView` conserva para todos los modos el zoom con la rueda, el desplazamiento con el botón
+  central o con espacio más arrastre, y el ajuste a la ventana.
+- El pincel actual pasa a ser un modo (`PincelInteraccion`), que emite las mismas señales
+  `trazo_inicio`, `trazo_mueve` y `trazo_fin`: el editor de Quitar fondo no cambia.
+- Un solo modo activo a la vez. Esc cancela el gesto en curso y devuelve los ajustes que había al
+  empezarlo.
+
+Modos y atajos de Semitonos (los actuales se conservan):
+
+| Modo | Tecla | Qué hace |
+|---|---|---|
+| Mover | V | Desplazar y hacer zoom |
+| Borrar, Proteger, Quitar marca | E, P, Q | Pinceles (sin cambios) |
+| **Trama** | G | Control de ángulo y LPI sobre la imagen (9.4) |
+| **Tono** | A | Ajuste directo de alcance y peso (9.5) |
+
+La lupa (L), el comparador (K) y la sonda funcionan con cualquier modo.
+
+### 9.4 Control de trama (G)
+
+Al presionar sobre la imagen aparece en ese punto un círculo con una manija:
+
+- **Girar la manija** cambia el ángulo; **alejarla o acercarla al centro** cambia el LPI en escala
+  logarítmica, de 10 LPI a 40 px de pantalla del centro a 85 LPI a 240 px.
+- **Shift** ajusta el ángulo a pasos de 7.5 grados y el LPI a enteros.
+- Un rótulo junto a la manija muestra el valor pedido y, con ajuste a la rejilla, el efectivo
+  (por ejemplo, "35 LPI · 22.5°, efectivo 35.1 · 20.6°").
+- Dentro del círculo se dibujan tres celdas de la trama a la escala de la vista, como guía.
+- Doble clic vuelve a los valores del preset activo.
+- Las barras del panel siguen a los valores en todo momento.
+
+### 9.5 Ajuste directo de tono (A)
+
+Presionar y arrastrar sobre la imagen:
+
+- **Horizontal**: alcance, 1% cada 4 px de pantalla.
+- **Vertical** (hacia arriba, más tinta): peso, 1 punto cada 3 px.
+- **Alt más arrastre**: brillo (horizontal) y contraste (vertical), con la misma escala.
+- **Shift**: ajuste fino, a la cuarta parte de la velocidad.
+- Un rótulo junto al cursor muestra los dos valores ("Alcance 82% · Peso +15").
+
+### 9.6 Lupa al 100% (L)
+
+Activa o desactiva una lupa que sigue al cursor cuando el zoom es menor que 100%:
+
+- Un cuadro de 256x256 px de pantalla, desplazado del cursor para no taparlo, muestra la salida a
+  resolución de impresión (1 px de impresión por px de pantalla) alrededor del punto.
+- Se calcula con `HalftoneSession.render` sobre ese rectángulo (menos de 50 ms con la cobertura en
+  caché), con la regla de "el más reciente gana".
+- Con zoom de 100% o más se oculta, porque la vista ya muestra los puntos reales.
+
+Resuelve la confusión del moiré de la vista reducida (riesgo R2).
+
+### 9.7 Comparador antes y después (K)
+
+Activa o desactiva una línea vertical sobre la imagen que se arrastra con el mouse: a la izquierda
+se ve el original y a la derecha el resultado. `ImageLayer` dibuja cada imagen recortada a su
+lado de la línea. El interruptor B (ver original) se conserva.
+
+### 9.8 Sonda
+
+Al pasar el mouse sobre la imagen, la barra de estado muestra, a 10 actualizaciones por segundo
+como máximo: posición, RGB del original, cobertura y si el píxel lleva tinta (por ejemplo,
+"x 1204, y 880 · RGB 182, 40, 52 · cobertura 37% · con tinta").
+
+`HalftoneSession.sondear(x, y)` lo calcula para un píxel: con la cobertura en caché la lee; si no,
+la calcula solo para ese píxel con las mismas tablas. El umbral sale de `threshold_field` sobre un
+rectángulo de 1x1.
+
+### 9.9 Tolerancia desde el cuentagotas
+
+En el modo de cuentagotas de **Agregar color a borrar**, presionar sobre un color y arrastrar
+hacia afuera fija la tolerancia (1% cada 3 px de pantalla, de 0 a 50%):
+
+- Mientras se arrastra, un resaltado semitransparente marca, en la zona visible, los píxeles que
+  se borrarían (comparación por canal con `cleanup.similar` sobre el rectángulo visible).
+- Al soltar se agrega el color con esa tolerancia y se recalcula la limpieza completa.
+- Un clic sin arrastre conserva el comportamiento actual.
+
+### 9.10 Organización del código
+
+- `tools/halftone/panel.py` (hoy 971 líneas) se divide en `panel.py` (la herramienta y su
+  coordinación), `controles.py` (grupos del panel y la ida y vuelta entre controles y ajustes) e
+  `interacciones.py` (los modos Trama y Tono, la lupa, el comparador, la sonda y la tolerancia).
+- Componentes compartidos nuevos: `ui/calculo_en_vivo.py`, `ui/canvas/interaccion.py` y
+  `ui/canvas/superposicion.py` (rótulos y manijas que no se escalan con el zoom).
+- Vectorizar adopta `CalculoEnVivo`. Los modos del lienzo para Vectorizar quedan fuera de esta
+  ampliación.
+- Las sesiones usan la base `pipeline/etapas.py` (`SesionPorEtapas`), incorporada con la
+  limpieza de código (#28).
+
+### 9.11 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S27 | Vivo durante el arrastre | Con una zona visible de 800x600 sobre la imagen de 3600x4800, al arrastrar el ángulo con el control de trama la vista se actualiza al menos cada 100 ms en el equipo objetivo |
+| S28 | Sin cálculo completo en el gesto | Durante un gesto no empieza ningún cálculo de la imagen completa; empieza 400 ms después del último cambio (prueba con contadores) |
+| S29 | El más reciente gana | Diez cambios seguidos durante un cálculo producen exactamente un cálculo más, con los últimos ajustes |
+| S30 | Esc | Esc durante un gesto de trama o de tono deja los ajustes exactamente como estaban al empezar |
+| S31 | Trama | Girar la manija 90 grados desde 22.5 deja el ángulo en 112.5; con Shift, el valor es múltiplo de 7.5 |
+| S32 | Lupa | La lupa muestra exactamente `render` del rectángulo bajo el cursor |
+| S33 | Sonda | `sondear` coincide con la salida completa en 1000 píxeles al azar (tinta y cobertura) |
+| S34 | Tolerancia | El resaltado durante el arrastre marca exactamente los píxeles que borra la limpieza al soltar, dentro de la zona visible |
+| S35 | Editor intacto | Las pruebas del editor de Quitar fondo pasan sin cambios |
+
+### 9.12 Excluido de esta ampliación
+
+- Deshacer y rehacer de los cambios de ajustes (Esc cubre el gesto en curso; los borradores
+  conservan su historial).
+- Gestos táctiles y de lápiz.
+- Modos del lienzo para Vectorizar y Quitar fondo, salvo el cálculo en vivo en Vectorizar.
+- Ajuste directo de la tolerancia del fondo sólido (sigue en el panel).
+
+## 10. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
-`plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0) y 8 se planifican aparte.
+`plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0), 8 (implementada en 0.8.0) y
+9 se planifican aparte.
