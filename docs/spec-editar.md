@@ -1,6 +1,6 @@
 # Image Studio - Spec: Editar (recortar, tono y saturación, tamaño de imagen)
 
-Estado: borrador para aprobación
+Estado: aprobada (incluido 3.6)
 Fecha: 2026-12-02
 Autor: Johan (jhanva)
 
@@ -128,8 +128,7 @@ la rotación deja fuera de la imagen original queda transparente.
 - **Abrir en Quitar fondo, Semitonos o Vectorizar**: botón que pasa la imagen actual a esa
   herramienta sin guardar un archivo intermedio. Requiere agregar a `Tool` un método
   `abrir_documento(doc)`, implementado por las tres herramientas con su `abrir` actual. Es el
-  único cambio en otras herramientas y se puede dejar para después si se prefiere que sigan sin
-  tocarse (ver 4).
+  único cambio en otras herramientas, aprobado con la spec.
 
 ### 3.7 Componentes
 
@@ -170,7 +169,7 @@ Reutiliza `ui/calculo_en_vivo.py`, `ui/canvas/interaccion.py`, `ui/canvas/superp
 - Recorte con proporciones, medidas de impresión, rotación, enderezar y campos numéricos.
 - Tono y saturación por gamas, colorear y ajuste directo sobre la imagen.
 - Tamaño de imagen con unidades, resolución, remuestreo opcional, métodos y medidas rápidas.
-- Abrir en otra herramienta (3.6), sujeto a aprobación porque toca las otras herramientas.
+- Abrir en otra herramienta (3.6): agrega `abrir_documento` a `Tool` y a las tres herramientas.
 
 ### Excluido
 
@@ -208,5 +207,4 @@ Reutiliza `ui/calculo_en_vivo.py`, `ui/canvas/interaccion.py`, `ui/canvas/superp
 
 ## 7. Siguiente paso
 
-Con la spec aprobada (incluida la decisión sobre 3.6), convertirla en un plan de implementación en
-`docs/plans/`.
+Implementar según `docs/plans/editar.md`.
