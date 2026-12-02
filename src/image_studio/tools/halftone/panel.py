@@ -9,7 +9,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QTimer
+from shiboken6 import isValid
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -60,13 +61,14 @@ from image_studio.pipeline.halftone_session import (
     ModoBorrador,
 )
 from image_studio.tools.base import Tool
+from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
 from image_studio.ui.widgets import Deslizador, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
-ESPERA_MS = 150
+ESPERA_COMPLETO_MS = 400
 
 NOMBRES_KNOCKOUT = {
     KnockoutMode.NEGRO: "Negro",
@@ -111,15 +113,11 @@ class HalftoneTool(Tool):
         self._vista_distancia: QImage | None = None
         self.vista_distancia_lista = False
         self._calculando_distancia = False
-        self.calculando = False
-        self._pendiente = False
         self.generacion_completa = -1
         self.ultimo_tiempo_ms = 0.0
         self._cargando_controles = False
-        self._temporizador = QTimer(self)
-        self._temporizador.setSingleShot(True)
-        self._temporizador.setInterval(ESPERA_MS)
-        self._temporizador.timeout.connect(self.calcular)
+        # Cálculo en vivo (spec 9.2): la zona visible de inmediato, la imagen completa al calmarse.
+        self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
 
         self.barra = QToolBar("Semitonos")
         self.lienzo = CanvasView(self)
@@ -170,6 +168,8 @@ class HalftoneTool(Tool):
     def _deslizador(self, *args, **kwargs) -> Deslizador:
         control = Deslizador(*args, **kwargs)
         control.valueChanged.connect(lambda *_: self._cambio())
+        control.gesto_inicio.connect(self._vivo.iniciar_gesto)
+        control.gesto_fin.connect(self._vivo.terminar_gesto)
         return control
 
     def _crear_controles(self) -> QWidget:
@@ -535,6 +535,8 @@ class HalftoneTool(Tool):
             return False
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
+            self._vivo.terminar_gesto()
+        self._vivo.detener()
         self.sesion = HalftoneSession(doc, self.ajustes_actuales())
         self.casilla_ancho.blockSignals(True)
         self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
@@ -594,10 +596,10 @@ class HalftoneTool(Tool):
     # Cálculo en segundo plano
 
     def programar(self) -> None:
-        """Pasa los ajustes a la sesión (la vista deja de estar al día) y espera a que se calmen."""
+        """Pasa los ajustes a la sesión (la vista deja de estar al día) y avisa al cálculo en vivo."""
         if self.sesion is not None:
             self.sesion.set_ajustes(self.ajustes_actuales())
-            self._temporizador.start()
+            self._vivo.cambio()
 
     def _rect_visible(self) -> Rect | None:
         alto, ancho = self.sesion.forma
@@ -608,33 +610,34 @@ class HalftoneTool(Tool):
             return None
         return x0, y0, x1, y1
 
-    def calcular(self) -> None:
-        if self.sesion is None:
-            return
-        if self.calculando:
-            self._pendiente = True
-            return
-        generacion = self.sesion.set_ajustes(self.ajustes_actuales())
-        visible = self._rect_visible()
-        self.calculando = True
-        self._pendiente = False
-        sesion = self.sesion
+    @property
+    def calculando(self) -> bool:
+        return self._vivo.ocupado
 
-        def trabajo(reportar):
+    def _lanzar_parcial(self) -> None:
+        """La zona visible; si se ve casi toda la imagen, la imagen completa."""
+        visible = self._rect_visible() if self.sesion is not None else None
+        self._lanzar(visible)
+
+    def _lanzar_completo(self) -> None:
+        self._lanzar(None)
+
+    def _lanzar(self, rect: Rect | None) -> None:
+        sesion = self.sesion
+        if sesion is None:
+            self._vivo.terminado()
+            return
+        generacion = sesion.generacion
+
+        def trabajo():
             inicio = time.perf_counter()
-            if visible is not None:
-                parcial = sesion.render(visible, generacion)
-                if parcial is None:
-                    return generacion, None, 0.0
-                reportar((generacion, parcial))
-            completo = sesion.render(None, generacion)
-            return generacion, completo, (time.perf_counter() - inicio) * 1000
+            resultado = sesion.render(rect, generacion)
+            return generacion, rect is None, resultado, (time.perf_counter() - inicio) * 1000
 
         ejecutar(
             trabajo,
             al_terminar=lambda r: self._calculo_listo(sesion, *r),
             al_fallar=self._calculo_fallido,
-            al_avanzar=lambda r: self._mostrar(sesion, *r),
         )
 
     def _mostrar(self, sesion, generacion: int, resultado) -> bool:
@@ -647,9 +650,10 @@ class HalftoneTool(Tool):
         self.lienzo.actualizar((x0, y0, x1, y1))
         return True
 
-    def _calculo_listo(self, sesion, generacion: int, resultado, tiempo_ms: float) -> None:
-        self.calculando = False
-        if self._mostrar(sesion, generacion, resultado):
+    def _calculo_listo(self, sesion, generacion: int, completo: bool, resultado, tiempo_ms: float) -> None:
+        if not isValid(self.lienzo):
+            return  # el panel se cerró mientras se calculaba
+        if self._mostrar(sesion, generacion, resultado) and completo:
             self.generacion_completa = generacion
             self.ultimo_tiempo_ms = tiempo_ms
             mensaje = f"Vista previa actualizada en {tiempo_ms:.0f} ms"
@@ -661,13 +665,13 @@ class HalftoneTool(Tool):
             self.vista_distancia_lista = False
             if self.accion_distancia.isChecked():
                 self._calcular_distancia()
-        if self._pendiente or (self.sesion is not None and self.generacion_completa != self.sesion.generacion
-                               and not self._temporizador.isActive()):
-            self.calcular()
+        self._vivo.terminado()
 
     def _calculo_fallido(self, mensaje: str) -> None:
-        self.calculando = False
+        if not isValid(self.lienzo):
+            return
         self.informar(f"Error al calcular: {mensaje}")
+        self._vivo.terminado()
 
     @property
     def vista_al_dia(self) -> bool:
@@ -711,6 +715,8 @@ class HalftoneTool(Tool):
         )
 
     def _distancia_lista(self, sesion, generacion: int, rgba: np.ndarray) -> None:
+        if not isValid(self.lienzo):
+            return
         self._calculando_distancia = False
         if sesion is not self.sesion or generacion != self.generacion_completa:
             if self.accion_distancia.isChecked() and self.vista_al_dia:
@@ -834,6 +840,7 @@ class HalftoneTool(Tool):
             return
         self.sesion.borrador = Borrador(modo, self._radio_px())
         self.sesion.begin_stroke(punto.x(), punto.y())
+        self._vivo.iniciar_gesto()
         self.programar()
 
     def _trazo_mueve(self, punto: QPointF) -> None:
@@ -845,6 +852,7 @@ class HalftoneTool(Tool):
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
             self.programar()
+            self._vivo.terminar_gesto()
             self._actualizar_estado()
 
     def deshacer(self) -> None:
@@ -924,5 +932,4 @@ class HalftoneTool(Tool):
         self.lienzo.set_brush_radius(2.0 if cuentagotas else self._radio_px())
 
     def detener(self) -> None:
-        self._temporizador.stop()
-        self._pendiente = False
+        self._vivo.detener()

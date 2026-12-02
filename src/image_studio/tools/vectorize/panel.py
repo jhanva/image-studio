@@ -8,7 +8,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from shiboken6 import isValid
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -35,13 +36,13 @@ from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.vector_session import VectorSession
 from image_studio.tools.base import Tool
+from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
 from image_studio.ui.widgets import Deslizador, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
-ESPERA_MS = 300
 ANCHO_POR_DEFECTO = 10.0
 MAX_PIXELES_VISTA = 4_000_000
 ESCALA_VISTA_MAX = 4.0
@@ -61,15 +62,11 @@ class VectorizeTool(Tool):
         self._antes: RgbaBuffer | None = None
         self._paleta: np.ndarray = np.zeros((0, 3), np.uint8)
         self._fondo_vista: tuple[int, int, int] | None = None
-        self.calculando = False
-        self._pendiente = False
         self.generacion_vista = -1
         self.escala_vista = 1.0
         self._cargando = False
-        self._temporizador = QTimer(self)
-        self._temporizador.setSingleShot(True)
-        self._temporizador.setInterval(ESPERA_MS)
-        self._temporizador.timeout.connect(self.calcular)
+        # Sin cálculo parcial: cada cambio calcula todo y, si llegan varios, solo el último (spec 9.2).
+        self._vivo = CalculoEnVivo(self._lanzar, None, parent=self)
 
         self.barra = QToolBar("Vectorizar")
         self.lienzo = CanvasView(self)
@@ -235,7 +232,7 @@ class VectorizeTool(Tool):
         if self._cargando or self.sesion is None:
             return
         self.sesion.set_ajustes(self.ajustes_actuales())
-        self._temporizador.start()
+        self._vivo.cambio()
 
     # Paleta
 
@@ -246,19 +243,19 @@ class VectorizeTool(Tool):
         if self.sesion is None:
             return
         self.sesion.reemplazar(self.sesion.base_de(indice), color)
-        self._temporizador.start()
+        self._vivo.cambio()
 
     def fusionar_colores(self, origen: int, destino: int) -> None:
         if self.sesion is None or origen == destino:
             return
         self.sesion.fusionar(self.sesion.base_de(origen), self.sesion.base_de(destino))
-        self._temporizador.start()
+        self._vivo.cambio()
 
     def restablecer_paleta(self) -> None:
         if self.sesion is None:
             return
         self.sesion.restablecer_paleta()
-        self._temporizador.start()
+        self._vivo.cambio()
 
     def _reemplazar_dialogo(self) -> None:
         fila = self.lista_paleta.currentRow()
@@ -301,6 +298,7 @@ class VectorizeTool(Tool):
         except ImageLoadError as exc:
             self.informar(str(exc))
             return False
+        self._vivo.detener()
         self.sesion = VectorSession(doc, self.ajustes_actuales())
         alto, ancho = self.sesion.forma
         # La vista se renderiza más grande que la imagen para que se vea la suavidad del vector.
@@ -319,7 +317,7 @@ class VectorizeTool(Tool):
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         self._actualizar_pixeles()
         self._actualizar_estado()
-        self.calcular()
+        self._vivo.cambio()
         return True
 
     def _abrir_dialogo(self) -> None:
@@ -338,16 +336,16 @@ class VectorizeTool(Tool):
 
     # Cálculo en segundo plano
 
-    def calcular(self) -> None:
-        if self.sesion is None:
-            return
-        if self.calculando:
-            self._pendiente = True
-            return
+    @property
+    def calculando(self) -> bool:
+        return self._vivo.ocupado
+
+    def _lanzar(self) -> None:
         sesion = self.sesion
+        if sesion is None or self._datos is None:
+            self._vivo.terminado()
+            return
         generacion = sesion.generacion
-        self.calculando = True
-        self._pendiente = False
         alto_v, ancho_v = self._datos.shape[:2]
         escala = self.escala_vista
 
@@ -362,7 +360,8 @@ class VectorizeTool(Tool):
         ejecutar(trabajo, al_terminar=lambda r: self._calculo_listo(sesion, *r), al_fallar=self._calculo_fallido)
 
     def _calculo_listo(self, sesion, generacion: int, resultado, vista, tiempo_ms: float) -> None:
-        self.calculando = False
+        if not isValid(self.lienzo):
+            return  # el panel se cerró mientras se calculaba
         vigente = sesion is self.sesion and resultado is not None and generacion == sesion.generacion
         if vigente and self._datos is not None and vista.shape == self._datos.shape:
             self._datos[...] = vista
@@ -375,14 +374,13 @@ class VectorizeTool(Tool):
                 f"Vista actualizada en {tiempo_ms:.0f} ms: {len(resultado.capas)} capas, {curvas} curvas"
             )
             self._actualizar_estado()
-        if self.sesion is not None and (
-            self._pendiente or (self.generacion_vista != self.sesion.generacion and not self._temporizador.isActive())
-        ):
-            self.calcular()
+        self._vivo.terminado()
 
     def _calculo_fallido(self, mensaje: str) -> None:
-        self.calculando = False
+        if not isValid(self.lienzo):
+            return
         self.informar(f"Error al vectorizar: {mensaje}")
+        self._vivo.terminado()
 
     @property
     def vista_al_dia(self) -> bool:
@@ -447,5 +445,4 @@ class VectorizeTool(Tool):
             boton.setEnabled(lista)
 
     def detener(self) -> None:
-        self._temporizador.stop()
-        self._pendiente = False
+        self._vivo.detener()
