@@ -7,8 +7,6 @@ guarda si su generación sigue siendo la actual, así que un cálculo viejo nunc
 from __future__ import annotations
 
 import math
-import threading
-from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -34,6 +32,7 @@ from image_studio.core.halftone.screen import grano_estocastico, threshold_field
 from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
 from image_studio.core.history import MaskHistory
 from image_studio.core.image_io import ImageDoc
+from image_studio.pipeline.etapas import SesionPorEtapas
 
 MAX_PIXELES = 60_000_000
 ANCHO_MIN_PULGADAS = 1.0
@@ -69,18 +68,23 @@ def _clave(ajustes: HalftoneSettings, campos: tuple[str, ...]) -> tuple:
     return tuple(getattr(ajustes, c) for c in campos)
 
 
-class HalftoneSession:
+@dataclass(frozen=True)
+class Sonda:
+    rgb: tuple[int, int, int]
+    cobertura: float
+    tinta: bool
+    visible: bool
+
+
+class HalftoneSession(SesionPorEtapas):
     def __init__(self, doc: ImageDoc, ajustes: HalftoneSettings | None = None):
+        super().__init__()
         self.doc = doc
         self.ajustes = ajustes or HalftoneSettings()
         self.borrador = Borrador()
-        self.contadores: Counter[str] = Counter()
-        self.generacion = 0
         self.ultimo_fondo = None
-        self._lock = threading.Lock()
         self._version_imagen = 0
         self._version_marcas = 0
-        self._caches: dict[str, tuple[tuple, object]] = {}
         self._ultimo: tuple[float, float] | None = None
         self._huella: np.ndarray | None = None
         self._alpha_origen = (
@@ -143,25 +147,6 @@ class HalftoneSession:
         self.ajustes = ajustes
         return self.nueva_generacion()
 
-    def nueva_generacion(self) -> int:
-        with self._lock:
-            self.generacion += 1
-            return self.generacion
-
-    def _vigente(self, generacion: int | None) -> bool:
-        return generacion is None or generacion == self.generacion
-
-    def _cache(self, nombre: str, clave: tuple, calcular, generacion: int | None):
-        guardado = self._caches.get(nombre)
-        if guardado is not None and guardado[0] == clave:
-            return guardado[1]
-        valor = calcular()
-        self.contadores[nombre] += 1
-        with self._lock:
-            if self._vigente(generacion):
-                self._caches[nombre] = (clave, valor)
-        return valor
-
     # --- cálculo ---
 
     def render(self, rect: Rect | None = None, generacion: int | None = None):
@@ -204,7 +189,7 @@ class HalftoneSession:
         if ajustes.desgaste > 0:
             clave_ruido = ((alto, ancho), ajustes.escala_desgaste_mm, ajustes.semilla)
             ruido = self._cache("ruido", clave_ruido, lambda: wear_noise((alto, ancho), ajustes), generacion)
-        guardada = self._caches.get("cobertura")
+        guardada = self._guardada("cobertura")
         if completo or (guardada is not None and guardada[0] == clave_cov):
             cov = self._cache(
                 "cobertura", clave_cov, lambda: coverage_map(rgb, visible, marcas, ajustes, k, ruido), generacion
@@ -241,6 +226,32 @@ class HalftoneSession:
         if not self._vigente(generacion):
             return None
         return rect, salida
+
+    def sondear(self, x: int, y: int) -> Sonda | None:
+        """Lo que pasa en un píxel (spec 9.8): coincide con la salida completa.
+
+        La tinta sale del render de 1x1 (la vista parcial ya coincide con la completa, incluido el
+        punto mínimo) y la cobertura, de una ventana de `bordes_limpios_px` alrededor.
+        """
+        alto, ancho = self.forma
+        if not (0 <= x < ancho and 0 <= y < alto):
+            return None
+        _, rgba = self.render((x, y, x + 1, y + 1))
+        ajustes = self.ajustes
+        visible = self._guardada("visible")[1]
+        ruido_guardado = self._guardada("ruido") if ajustes.desgaste > 0 else None
+        m = ajustes.bordes_limpios_px + 1
+        ex0, ey0, ex1, ey1 = max(0, x - m), max(0, y - m), min(ancho, x + m + 1), min(alto, y + m + 1)
+        ventana = (slice(ey0, ey1), slice(ex0, ex1))
+        k = knockout_color(ajustes, self.rgb, self.alpha)
+        ruido = None if ruido_guardado is None else ruido_guardado[1][ventana]
+        cov = coverage_map(self.rgb[ventana], visible[ventana], self.marcas[ventana], ajustes, k, ruido)
+        return Sonda(
+            rgb=tuple(int(c) for c in self.rgb[y, x]),
+            cobertura=float(cov[y - ey0, x - ex0]),
+            tinta=bool(rgba[0, 0, 3] > 0),
+            visible=bool(visible[y, x] > 0),
+        )
 
     def export(self, ruta: str | Path) -> Path:
         _, salida = self.render()

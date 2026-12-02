@@ -195,6 +195,9 @@ class EditorTool(Tool):
             return False
         return self.cargar_doc(doc)
 
+    def abrir_documento(self, doc: ImageDoc) -> bool:
+        return self.cargar_doc(doc)
+
     def cargar_doc(self, doc: ImageDoc) -> bool:
         if self.ocupado:
             self.informar("Espera a que termine la tarea en curso")

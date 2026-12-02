@@ -8,7 +8,6 @@ from image_studio.core.halftone.knockout import (
     auto_knockout,
     clean_edges,
     coverage,
-    distance,
     drop_small,
     knockout_color,
     restore_ink,
@@ -24,9 +23,10 @@ def _px(*colores):
 
 
 def test_distancia_en_colores_conocidos():
-    d = distance(_px((0, 0, 0), (255, 0, 0), (51, 51, 51), (0, 0, 102)), NEGRO)
+    # Con alcance 1 y gamma 1, la cobertura es la distancia al color de la camiseta (spec 3.1).
+    d = coverage(_px((0, 0, 0), (255, 0, 0), (51, 51, 51), (0, 0, 102)), NEGRO, 1.0, 1.0)
     np.testing.assert_allclose(d[0], [0.0, 1.0, 0.2, 0.4], atol=1e-6)
-    gris = distance(_px((128, 128, 128), (0, 128, 128), (255, 128, 128)), (128, 128, 128))
+    gris = coverage(_px((128, 128, 128), (0, 128, 128), (255, 128, 128)), (128, 128, 128), 1.0, 1.0)
     np.testing.assert_allclose(gris[0], [0.0, 1.0, 1.0], atol=1e-6)
 
 

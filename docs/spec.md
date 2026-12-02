@@ -95,7 +95,7 @@ image-studio/
       brush.py            # huella y estampado de pinceles
       history.py          # deshacer/rehacer por tiles
       export.py           # composición con fondo y escritura del archivo
-      metrics.py          # IoU, SAD y MSE para el golden set
+      metrics.py          # IoU y SAD para el golden set
     engines/              # IA, sin Qt
       base.py             # interfaces Segmenter y Matter
       onnx_segmenter.py   # base común: preproceso, inferencia y escalado
@@ -247,6 +247,7 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 
 - Semitonos para DTF y sublimación: [spec-semitonos.md](spec-semitonos.md).
 - Vectorizar logos y arte plano: [spec-vectorizar.md](spec-vectorizar.md).
+- Editar (recortar, tono y saturación, tamaño de imagen): [spec-editar.md](spec-editar.md).
 - 0.6.0: se retira el procesamiento por lotes (panel Lotes y comando `batch`). Toda la suite
   trabaja una imagen a la vez.
 - Exportar para DTF desde Quitar fondo: sección 9.

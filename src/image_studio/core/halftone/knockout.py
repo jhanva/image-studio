@@ -51,11 +51,6 @@ def coverage_luts(k: Color, alcance: float, gamma: float) -> list[np.ndarray]:
     return [np.minimum(1.0, channel_distance(kc) / alcance) ** gamma for kc in k]
 
 
-def distance(rgb: np.ndarray, k: Color) -> np.ndarray:
-    tablas = [channel_distance(kc) for kc in k]
-    return np.maximum(np.maximum(tablas[0][rgb[..., 0]], tablas[1][rgb[..., 1]]), tablas[2][rgb[..., 2]])
-
-
 def coverage(
     rgb: np.ndarray,
     k: Color,
