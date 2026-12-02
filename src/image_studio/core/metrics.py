@@ -21,8 +21,3 @@ def sad(pred: np.ndarray, ref: np.ndarray) -> float:
     """Suma de diferencias absolutas de alfa, en miles (convención de los benchmarks de matting)."""
     _validar(pred, ref)
     return float(np.abs(pred.astype(np.float64) - ref).sum() / 1000.0)
-
-
-def mse(pred: np.ndarray, ref: np.ndarray) -> float:
-    _validar(pred, ref)
-    return float(np.mean((pred.astype(np.float64) - ref) ** 2))

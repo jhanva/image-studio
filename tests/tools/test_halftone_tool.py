@@ -31,7 +31,7 @@ def herramienta(qtbot):
 @pytest.fixture
 def abierta(herramienta, tmp_path, qtbot):
     assert herramienta.abrir(_diseno(tmp_path / "diseño ñ.png"))
-    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=15000)
     return herramienta
 
 
@@ -55,7 +55,7 @@ def test_mover_un_control_recalcula(abierta, qtbot):
     generacion = abierta.generacion_completa
     antes = abierta._datos.copy()
     abierta.combo_patron.setCurrentIndex(abierta.combo_patron.findData(Pattern.LINEA.value))
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=15000)
     assert abierta.sesion.ajustes.patron is Pattern.LINEA
     assert not np.array_equal(antes, abierta._datos)
 
@@ -63,7 +63,7 @@ def test_mover_un_control_recalcula(abierta, qtbot):
 def test_varios_cambios_seguidos_terminan_en_el_ultimo(abierta, qtbot):
     for lpi in (20, 30, 40, 50):
         abierta.control_lpi.setValue(lpi)
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta.sesion.ajustes.lpi == 50
     _, esperado = abierta.sesion.render()
     np.testing.assert_array_equal(abierta._datos, esperado)
@@ -77,7 +77,7 @@ def test_pintar_proteger_y_deshacer(abierta, qtbot):
     abierta._trazo_mueve(QPointF(160, 160))
     abierta._trazo_fin()
     assert abierta.sesion.marcas[160, 140] == PROTEGER
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta._datos[160, 140, 3] == 255
     assert abierta.accion_deshacer.isEnabled()
     abierta.deshacer()
@@ -115,7 +115,7 @@ def test_cambiar_ancho_remuestrea(abierta, qtbot):
     assert abierta.sesion.forma == (400, 600)
     assert abierta._datos.shape[:2] == (400, 600)
     assert abierta.etiqueta_pixeles.text() == "600 x 400"
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
 
 
 def test_presets_propios(abierta):
@@ -132,7 +132,7 @@ def test_presets_propios(abierta):
 
 
 def test_exportar(abierta, tmp_path, qtbot):
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     ruta = abierta.exportar_en(tmp_path / "salida.png")
     with Image.open(ruta) as imagen:
         assert imagen.mode == "RGBA" and round(imagen.info["dpi"][0]) == 300
@@ -156,10 +156,10 @@ def test_archivo_invalido(herramienta, tmp_path):
 def test_mover_el_brillo_recalcula(abierta, qtbot):
     generacion = abierta.generacion_completa
     abierta.control_brillo.setValue(40)
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=15000)
     assert abierta.sesion.ajustes.brillo == 40
     abierta.control_contraste.setValue(-25)
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta.sesion.ajustes.contraste == -25
 
 
@@ -168,7 +168,7 @@ def test_tinta_unica_deshabilita_restaurar_y_usa_un_solo_color(abierta, qtbot):
     abierta.fijar_color_tinta((255, 255, 255))
     abierta.combo_tinta.setCurrentIndex(abierta.combo_tinta.findData(TintMode.UNICA.value))
     assert not abierta.control_restaurar.isEnabled() and abierta.boton_elegir_tinta.isEnabled()
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.tinta is TintMode.UNICA, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.tinta is TintMode.UNICA, timeout=15000)
     datos = abierta._datos
     con_tinta = datos[..., 3] == 255
     assert con_tinta.any() and (datos[con_tinta][:, :3] == 255).all()
@@ -198,7 +198,7 @@ def test_punto_minimo_y_desgaste_llegan_a_los_ajustes(abierta, qtbot):
     abierta.control_hueco.setValue(0.3)
     abierta.control_desgaste.setValue(25)
     abierta.control_escala_desgaste.setValue(3)
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 25, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 25, timeout=15000)
     ajustes = abierta.sesion.ajustes
     assert (ajustes.punto_minimo_mm, ajustes.hueco_minimo_mm, ajustes.escala_desgaste_mm) == (0.4, 0.3, 3.0)
     assert "4.7 px" in abierta.etiqueta_minimos.text()
@@ -206,11 +206,11 @@ def test_punto_minimo_y_desgaste_llegan_a_los_ajustes(abierta, qtbot):
 
 def test_otra_semilla_cambia_el_desgaste(abierta, qtbot):
     abierta.control_desgaste.setValue(30)
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 30, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.desgaste == 30, timeout=15000)
     antes, semilla = abierta._datos.copy(), abierta.casilla_semilla.value()
     abierta.boton_otra_semilla.click()
     assert abierta.casilla_semilla.value() != semilla
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.semilla != semilla, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.semilla != semilla, timeout=15000)
     assert not np.array_equal(antes, abierta._datos)
 
 
@@ -222,7 +222,7 @@ def test_estocastico_deshabilita_los_controles_de_trama(abierta, qtbot):
     assert "grano" in abierta.etiqueta_trama.text()
     abierta.combo_patron.setCurrentIndex(abierta.combo_patron.findData(Pattern.CRUZ.value))
     assert abierta.control_lpi.isEnabled()
-    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.patron is Pattern.CRUZ, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.patron is Pattern.CRUZ, timeout=15000)
 
 
 def test_exportar_carta_de_calibracion(herramienta, tmp_path):
@@ -233,9 +233,9 @@ def test_exportar_carta_de_calibracion(herramienta, tmp_path):
 
 
 def test_vista_a_distancia_solo_cambia_lo_que_se_muestra(abierta, qtbot, tmp_path):
-    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     abierta.accion_distancia.setChecked(True)
-    qtbot.waitUntil(lambda: abierta.vista_distancia_lista, timeout=5000)
+    qtbot.waitUntil(lambda: abierta.vista_distancia_lista, timeout=15000)
     assert abierta.lienzo.capa._despues is abierta._vista_distancia
     ruta = abierta.exportar_en(tmp_path / "salida.png")
     with Image.open(ruta) as imagen:

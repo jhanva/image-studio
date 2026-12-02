@@ -95,7 +95,7 @@ image-studio/
       brush.py            # huella y estampado de pinceles
       history.py          # deshacer/rehacer por tiles
       export.py           # composición con fondo y escritura del archivo
-      metrics.py          # IoU, SAD y MSE para el golden set
+      metrics.py          # IoU y SAD para el golden set
     engines/              # IA, sin Qt
       base.py             # interfaces Segmenter y Matter
       onnx_segmenter.py   # base común: preproceso, inferencia y escalado
