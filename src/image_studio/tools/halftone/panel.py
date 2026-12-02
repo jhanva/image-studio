@@ -9,30 +9,21 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QTimer
+from shiboken6 import isValid
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox,
     QColorDialog,
-    QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QListWidget,
     QListWidgetItem,
     QMessageBox,
-    QPushButton,
     QScrollArea,
-    QSlider,
-    QSpinBox,
     QStyle,
     QToolBar,
     QVBoxLayout,
-    QWidget,
 )
 
 from image_studio.core.brush import Rect
@@ -43,7 +34,6 @@ from image_studio.core.halftone.preview import distance_view
 from image_studio.core.halftone.screen import grano_estocastico, screen_for
 from image_studio.core.halftone.settings import (
     DPI_IMPRESION,
-    AlphaMode,
     HalftoneSettings,
     KnockoutMode,
     Pattern,
@@ -52,45 +42,21 @@ from image_studio.core.halftone.settings import (
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
-from image_studio.pipeline.halftone_session import (
-    ANCHO_MAX_PULGADAS,
-    ANCHO_MIN_PULGADAS,
-    Borrador,
-    HalftoneSession,
-    ModoBorrador,
-)
+from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
+from image_studio.tools.halftone.controles import ControlesSemitonos
+from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
+from image_studio.ui.calculo_en_vivo import CalculoEnVivo
+from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
-from image_studio.ui.widgets import Deslizador, muestra_color
+from image_studio.ui.widgets import muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
-ESPERA_MS = 150
+ESPERA_COMPLETO_MS = 400
 
-NOMBRES_KNOCKOUT = {
-    KnockoutMode.NEGRO: "Negro",
-    KnockoutMode.BLANCO: "Blanco",
-    KnockoutMode.AUTO: "Automático",
-    KnockoutMode.ELEGIDO: "Elegido del arte",
-}
-NOMBRES_PATRON = {
-    Pattern.REDONDO: "Punto redondo",
-    Pattern.DIAMANTE: "Diamante",
-    Pattern.ELIPSE: "Elipse",
-    Pattern.CUADRADO: "Cuadrado",
-    Pattern.LINEA: "Línea",
-    Pattern.LINEAS_ONDULADAS: "Líneas onduladas",
-    Pattern.PUNTOS_ONDULADOS: "Puntos ondulados",
-    Pattern.CRUZ: "Cruz",
-    Pattern.ANILLO: "Anillo",
-    Pattern.ESTOCASTICO: "Estocástico (sin rejilla)",
-}
-NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
-NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
-
-
-class HalftoneTool(Tool):
+class HalftoneTool(ControlesSemitonos, Tool):
     id = "semitonos"
     nombre = "Semitonos"
     icono_estandar = QStyle.StandardPixmap.SP_DialogApplyButton
@@ -111,15 +77,12 @@ class HalftoneTool(Tool):
         self._vista_distancia: QImage | None = None
         self.vista_distancia_lista = False
         self._calculando_distancia = False
-        self.calculando = False
-        self._pendiente = False
         self.generacion_completa = -1
+        self._generacion_mostrada = -1
         self.ultimo_tiempo_ms = 0.0
         self._cargando_controles = False
-        self._temporizador = QTimer(self)
-        self._temporizador.setSingleShot(True)
-        self._temporizador.setInterval(ESPERA_MS)
-        self._temporizador.timeout.connect(self.calcular)
+        # Cálculo en vivo (spec 9.2): la zona visible de inmediato, la imagen completa al calmarse.
+        self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
 
         self.barra = QToolBar("Semitonos")
         self.lienzo = CanvasView(self)
@@ -136,6 +99,11 @@ class HalftoneTool(Tool):
         derecha.setContentsMargins(0, 0, 0, 0)
         derecha.addWidget(self.barra)
         derecha.addWidget(self.lienzo)
+        # Sonda (spec 9.8): etiqueta propia para no tapar los avisos de la barra de estado.
+        self.etiqueta_sonda = QLabel()
+        self.etiqueta_sonda.setContentsMargins(6, 2, 6, 2)
+        derecha.addWidget(self.etiqueta_sonda)
+        self._ultima_sonda = 0.0
         diseno = QHBoxLayout(self)
         diseno.setContentsMargins(0, 0, 0, 0)
         diseno.addWidget(desplazable)
@@ -154,179 +122,6 @@ class HalftoneTool(Tool):
         accion.triggered.connect(funcion)
         self.addAction(accion)
         return accion
-
-    def _combo(self, nombres: dict) -> QComboBox:
-        combo = QComboBox()
-        for valor, texto in nombres.items():
-            combo.addItem(texto, valor.value)
-        combo.currentIndexChanged.connect(lambda *_: self._cambio())
-        return combo
-
-    def _casilla(self, texto: str) -> QCheckBox:
-        casilla = QCheckBox(texto)
-        casilla.toggled.connect(lambda *_: self._cambio())
-        return casilla
-
-    def _deslizador(self, *args, **kwargs) -> Deslizador:
-        control = Deslizador(*args, **kwargs)
-        control.valueChanged.connect(lambda *_: self._cambio())
-        return control
-
-    def _crear_controles(self) -> QWidget:
-        panel = QWidget()
-        columna = QVBoxLayout(panel)
-
-        grupo = QGroupBox("Preset")
-        fila = QHBoxLayout(grupo)
-        self.combo_preset = QComboBox()
-        self.combo_preset.activated.connect(lambda *_: self.aplicar_preset(self.combo_preset.currentText()))
-        self.boton_guardar_preset = QPushButton("Guardar...")
-        self.boton_guardar_preset.clicked.connect(self._guardar_preset_dialogo)
-        self.boton_borrar_preset = QPushButton("Borrar")
-        self.boton_borrar_preset.clicked.connect(lambda: self.borrar_preset(self.combo_preset.currentText()))
-        fila.addWidget(self.combo_preset, 1)
-        fila.addWidget(self.boton_guardar_preset)
-        fila.addWidget(self.boton_borrar_preset)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Color a eliminar (color de la camiseta)")
-        forma = QFormLayout(grupo)
-        self.combo_knockout = self._combo(NOMBRES_KNOCKOUT)
-        self.boton_tomar_knockout = QPushButton("Tomar del arte")
-        self.boton_tomar_knockout.clicked.connect(lambda: self.activar_cuentagotas("knockout"))
-        self.muestra_knockout = QLabel()
-        fila = QHBoxLayout()
-        fila.addWidget(self.combo_knockout, 1)
-        fila.addWidget(self.muestra_knockout)
-        fila.addWidget(self.boton_tomar_knockout)
-        forma.addRow(fila)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Limpieza")
-        forma = QFormLayout(grupo)
-        self.casilla_fondo = self._casilla("Quitar el fondo sólido alrededor del arte")
-        self.casilla_interior = self._casilla("Quitar también ese color dentro del arte")
-        self.lista_colores = QListWidget()
-        self.lista_colores.setMaximumHeight(70)
-        self.boton_agregar_color = QPushButton("Agregar color a borrar")
-        self.boton_agregar_color.clicked.connect(lambda: self.activar_cuentagotas("borrar"))
-        self.boton_quitar_color = QPushButton("Quitar")
-        self.boton_quitar_color.clicked.connect(self._quitar_color)
-        fila = QHBoxLayout()
-        fila.addWidget(self.boton_agregar_color)
-        fila.addWidget(self.boton_quitar_color)
-        self.control_tolerancia = self._deslizador(0, 50, 1, sufijo=" %")
-        self.control_encoger = self._deslizador(0, 10, 1, sufijo=" px")
-        forma.addRow(self.casilla_fondo)
-        forma.addRow(self.casilla_interior)
-        forma.addRow(self.lista_colores)
-        forma.addRow(fila)
-        forma.addRow("Tolerancia", self.control_tolerancia)
-        forma.addRow("Encoger borde", self.control_encoger)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Trama")
-        forma = QFormLayout(grupo)
-        self.control_lpi = self._deslizador(10, 85, 1, sufijo=" LPI")
-        self.control_angulo = self._deslizador(0, 180, 0.5, decimales=1, sufijo=" °")
-        self.casilla_rejilla = self._casilla("Ajustar a la rejilla (sin moiré)")
-        self.etiqueta_trama = QLabel()
-        self.combo_patron = self._combo(NOMBRES_PATRON)
-        forma.addRow("Frecuencia", self.control_lpi)
-        forma.addRow("Ángulo", self.control_angulo)
-        forma.addRow(self.casilla_rejilla)
-        forma.addRow("Efectiva", self.etiqueta_trama)
-        forma.addRow("Patrón", self.combo_patron)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Tono")
-        forma = QFormLayout(grupo)
-        self.control_brillo = self._deslizador(-100, 100, 1)
-        self.control_contraste = self._deslizador(-100, 100, 1)
-        forma.addRow("Brillo", self.control_brillo)
-        forma.addRow("Contraste", self.control_contraste)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Degradado")
-        forma = QFormLayout(grupo)
-        self.control_alcance = self._deslizador(1, 100, 1, sufijo=" %")
-        self.control_peso = self._deslizador(-100, 100, 1)
-        self.control_descartar = self._deslizador(0, 20, 0.5, decimales=1, sufijo=" %")
-        self.combo_alfa = self._combo(NOMBRES_ALFA)
-        self.control_bordes = self._deslizador(0, 10, 1, sufijo=" px")
-        self.control_restaurar = self._deslizador(0, 100, 1, sufijo=" %")
-        forma.addRow("Alcance", self.control_alcance)
-        forma.addRow("Peso del punto", self.control_peso)
-        forma.addRow("Descartar puntos", self.control_descartar)
-        forma.addRow("Semitransparentes", self.combo_alfa)
-        forma.addRow("Bordes limpios", self.control_bordes)
-        forma.addRow("Restaurar color", self.control_restaurar)
-        self.control_punto = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
-        self.control_hueco = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
-        self.etiqueta_minimos = QLabel()
-        forma.addRow("Punto mínimo", self.control_punto)
-        forma.addRow("Hueco mínimo", self.control_hueco)
-        forma.addRow("Equivale a", self.etiqueta_minimos)
-        self.combo_tinta = self._combo(NOMBRES_TINTA)
-        self.muestra_tinta = QLabel()
-        self.boton_elegir_tinta = QPushButton("Elegir...")
-        self.boton_elegir_tinta.clicked.connect(self._elegir_tinta)
-        self.boton_tomar_tinta = QPushButton("Tomar del arte")
-        self.boton_tomar_tinta.clicked.connect(lambda: self.activar_cuentagotas("tinta"))
-        fila = QHBoxLayout()
-        fila.addWidget(self.muestra_tinta)
-        fila.addWidget(self.boton_elegir_tinta, 1)
-        fila.addWidget(self.boton_tomar_tinta, 1)
-        forma.addRow("Tinta", self.combo_tinta)
-        forma.addRow("Color de tinta", fila)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Desgaste")
-        forma = QFormLayout(grupo)
-        self.control_desgaste = self._deslizador(0, 100, 1, sufijo=" %")
-        self.control_escala_desgaste = self._deslizador(1, 20, 0.5, decimales=1, sufijo=" mm")
-        self.casilla_semilla = QSpinBox()
-        self.casilla_semilla.setRange(0, 2**31 - 1)
-        self.casilla_semilla.setKeyboardTracking(False)
-        self.casilla_semilla.valueChanged.connect(lambda *_: self._cambio())
-        self.boton_otra_semilla = QPushButton("Otra semilla")
-        self.boton_otra_semilla.clicked.connect(self._otra_semilla)
-        fila = QHBoxLayout()
-        fila.addWidget(self.casilla_semilla, 1)
-        fila.addWidget(self.boton_otra_semilla)
-        forma.addRow("Cantidad", self.control_desgaste)
-        forma.addRow("Escala", self.control_escala_desgaste)
-        forma.addRow("Semilla", fila)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Impresión")
-        forma = QFormLayout(grupo)
-        self.casilla_ancho = QDoubleSpinBox()
-        self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS, ANCHO_MAX_PULGADAS)
-        self.casilla_ancho.setDecimals(2)
-        self.casilla_ancho.setSuffix(" in")
-        self.casilla_ancho.setKeyboardTracking(False)
-        self.casilla_ancho.valueChanged.connect(self.cambiar_ancho)
-        self.etiqueta_pixeles = QLabel()
-        forma.addRow("Ancho a 300 DPI", self.casilla_ancho)
-        forma.addRow("Píxeles", self.etiqueta_pixeles)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Borradores")
-        forma = QFormLayout(grupo)
-        self.casilla_pincel = QDoubleSpinBox()
-        self.casilla_pincel.setRange(0.05, 3.0)
-        self.casilla_pincel.setSingleStep(0.05)
-        self.casilla_pincel.setValue(0.30)
-        self.casilla_pincel.setSuffix(" in")
-        self.casilla_pincel.valueChanged.connect(lambda *_: self._actualizar_estado())
-        forma.addRow("Tamaño del pincel", self.casilla_pincel)
-        ayuda = QLabel("Proteger: zonas que no deben tramarse (texto pequeño, caras).")
-        ayuda.setWordWrap(True)
-        forma.addRow(ayuda)
-        columna.addWidget(grupo)
-        columna.addStretch(1)
-        return panel
 
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
@@ -362,6 +157,26 @@ class HalftoneTool(Tool):
         self.accion_mover, self.accion_borrar, self.accion_proteger, self.accion_quitar_marca = (
             a for a, _ in self._herramientas
         )
+        # Interacciones sobre la imagen (spec 9.3): mismo grupo que los pinceles, un modo a la vez.
+        self._trama = TramaInteraccion(self)
+        self.accion_trama = self._accion("Trama", ["G"], lambda *_: self._elegir_herramienta(), marcable=True)
+        self.accion_trama.setToolTip("Trama (G): girar la manija cambia el ángulo; alejarla, el LPI")
+        grupo.addAction(self.accion_trama)
+        self._tono = TonoInteraccion(self)
+        self.accion_tono = self._accion("Tono", ["A"], lambda *_: self._elegir_herramienta(), marcable=True)
+        self.accion_tono.setToolTip("Tono (A): arrastrar en horizontal cambia el alcance y en vertical el peso; con Alt, brillo y contraste")
+        grupo.addAction(self.accion_tono)
+        self._tolerancia = ToleranciaInteraccion(self)
+        # Ayudas que funcionan con cualquier modo.
+        self.lupa = Lupa(self)
+        self.accion_lupa = self._accion("Lupa", ["L"], lambda *_: None, marcable=True)
+        self.accion_lupa.setToolTip("Lupa (L): muestra los puntos reales junto al cursor cuando la imagen está reducida")
+        self.accion_lupa.toggled.connect(self.lupa.activar)
+        self.lienzo.sobrevuelo.connect(self._sobrevuelo)
+        self.comparador = Comparador(self.lienzo)
+        self.accion_comparar = self._accion("Comparar", ["K"], lambda *_: None, marcable=True)
+        self.accion_comparar.setToolTip("Comparar (K): original a la izquierda de la línea, resultado a la derecha")
+        self.accion_comparar.toggled.connect(self.comparador.activar)
         self.accion_mover.setChecked(True)
 
         barra = self.barra
@@ -371,6 +186,10 @@ class HalftoneTool(Tool):
         barra.addSeparator()
         for accion, _ in self._herramientas:
             barra.addAction(accion)
+        barra.addAction(self.accion_trama)
+        barra.addAction(self.accion_tono)
+        barra.addAction(self.accion_lupa)
+        barra.addAction(self.accion_comparar)
         for accion in (self.accion_deshacer, self.accion_rehacer, self.accion_limpiar):
             barra.addAction(accion)
         barra.addSeparator()
@@ -381,75 +200,7 @@ class HalftoneTool(Tool):
         for accion in (self.accion_carta,):
             barra.addAction(accion)
 
-    # Ajustes y controles
-
-    def ajustes_actuales(self) -> HalftoneSettings:
-        colores = tuple(
-            self.lista_colores.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.lista_colores.count())
-        )
-        return HalftoneSettings(
-            knockout=self.combo_knockout.currentData(),
-            color_elegido=self._color_elegido,
-            quitar_fondo=self.casilla_fondo.isChecked(),
-            fondo_interior=self.casilla_interior.isChecked(),
-            colores_borrar=colores,
-            tolerancia=self.control_tolerancia.value(),
-            encoger_px=int(self.control_encoger.value()),
-            lpi=self.control_lpi.value(),
-            angulo=self.control_angulo.value(),
-            ajustar_rejilla=self.casilla_rejilla.isChecked(),
-            patron=self.combo_patron.currentData(),
-            alcance=self.control_alcance.value(),
-            peso=self.control_peso.value(),
-            descartar=self.control_descartar.value(),
-            semitransparencia=self.combo_alfa.currentData(),
-            bordes_limpios_px=int(self.control_bordes.value()),
-            restaurar=self.control_restaurar.value(),
-            brillo=self.control_brillo.value(),
-            contraste=self.control_contraste.value(),
-            tinta=self.combo_tinta.currentData(),
-            color_tinta=self._color_tinta,
-            punto_minimo_mm=self.control_punto.value(),
-            hueco_minimo_mm=self.control_hueco.value(),
-            desgaste=self.control_desgaste.value(),
-            escala_desgaste_mm=self.control_escala_desgaste.value(),
-            semilla=self.casilla_semilla.value(),
-        )
-
-    def cargar_ajustes(self, ajustes: HalftoneSettings) -> None:
-        self._cargando_controles = True
-        try:
-            self.combo_knockout.setCurrentIndex(self.combo_knockout.findData(ajustes.knockout.value))
-            self._color_elegido = ajustes.color_elegido
-            self.casilla_fondo.setChecked(ajustes.quitar_fondo)
-            self.casilla_interior.setChecked(ajustes.fondo_interior)
-            self.lista_colores.clear()
-            for color in ajustes.colores_borrar:
-                self._agregar_item_color(color)
-            self.control_tolerancia.setValue(ajustes.tolerancia)
-            self.control_encoger.setValue(ajustes.encoger_px)
-            self.control_lpi.setValue(ajustes.lpi)
-            self.control_angulo.setValue(ajustes.angulo)
-            self.casilla_rejilla.setChecked(ajustes.ajustar_rejilla)
-            self.combo_patron.setCurrentIndex(self.combo_patron.findData(ajustes.patron.value))
-            self.control_alcance.setValue(ajustes.alcance)
-            self.control_peso.setValue(ajustes.peso)
-            self.control_descartar.setValue(ajustes.descartar)
-            self.combo_alfa.setCurrentIndex(self.combo_alfa.findData(ajustes.semitransparencia.value))
-            self.control_bordes.setValue(ajustes.bordes_limpios_px)
-            self.control_restaurar.setValue(ajustes.restaurar)
-            self.control_brillo.setValue(ajustes.brillo)
-            self.control_contraste.setValue(ajustes.contraste)
-            self.combo_tinta.setCurrentIndex(self.combo_tinta.findData(ajustes.tinta.value))
-            self._color_tinta = ajustes.color_tinta
-            self.control_punto.setValue(ajustes.punto_minimo_mm)
-            self.control_hueco.setValue(ajustes.hueco_minimo_mm)
-            self.control_desgaste.setValue(ajustes.desgaste)
-            self.control_escala_desgaste.setValue(ajustes.escala_desgaste_mm)
-            self.casilla_semilla.setValue(ajustes.semilla)
-        finally:
-            self._cargando_controles = False
-        self._cambio()
+    # Ajustes
 
     def _cambio(self) -> None:
         if self._cargando_controles:
@@ -535,6 +286,8 @@ class HalftoneTool(Tool):
             return False
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
+            self._vivo.terminar_gesto()
+        self._vivo.detener()
         self.sesion = HalftoneSession(doc, self.ajustes_actuales())
         self.casilla_ancho.blockSignals(True)
         self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
@@ -552,9 +305,12 @@ class HalftoneTool(Tool):
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
         self._antes = RgbaBuffer(self.sesion.rgb, self.sesion.alpha)
         self.lienzo.set_images(self._vista, self._antes.imagen)
+        if self.accion_comparar.isChecked():
+            self.comparador.activar(True)  # vuelve al medio de la imagen nueva
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
         self.generacion_completa = -1
+        self._generacion_mostrada = -1
         self._datos_distancia = None
         self._vista_distancia = None
         self.vista_distancia_lista = False
@@ -594,12 +350,15 @@ class HalftoneTool(Tool):
     # Cálculo en segundo plano
 
     def programar(self) -> None:
-        """Pasa los ajustes a la sesión (la vista deja de estar al día) y espera a que se calmen."""
+        """Pasa los ajustes a la sesión (la vista deja de estar al día) y avisa al cálculo en vivo."""
         if self.sesion is not None:
             self.sesion.set_ajustes(self.ajustes_actuales())
-            self._temporizador.start()
+            self._vivo.cambio()
 
-    def _rect_visible(self) -> Rect | None:
+    def rect_visible(self) -> Rect | None:
+        """Rectángulo visible de la imagen, o None si se ve casi toda (o no hay imagen)."""
+        if self.sesion is None:
+            return None
         alto, ancho = self.sesion.forma
         zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
         x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
@@ -608,48 +367,57 @@ class HalftoneTool(Tool):
             return None
         return x0, y0, x1, y1
 
-    def calcular(self) -> None:
-        if self.sesion is None:
-            return
-        if self.calculando:
-            self._pendiente = True
-            return
-        generacion = self.sesion.set_ajustes(self.ajustes_actuales())
-        visible = self._rect_visible()
-        self.calculando = True
-        self._pendiente = False
-        sesion = self.sesion
+    @property
+    def calculando(self) -> bool:
+        return self._vivo.ocupado
 
-        def trabajo(reportar):
+    def _lanzar_parcial(self) -> None:
+        """La zona visible; si se ve casi toda la imagen, la imagen completa.
+
+        No se abandona a medias aunque lleguen cambios: durante un arrastre continuo los cambios
+        llegan más rápido que los cálculos, y abandonarlos dejaría la vista quieta. Su resultado se
+        muestra si es más nuevo que lo que hay en pantalla (9.2).
+        """
+        self._lanzar(self.rect_visible(), abandonable=False)
+
+    def _lanzar_completo(self) -> None:
+        self._lanzar(None, abandonable=True)
+
+    def _lanzar(self, rect: Rect | None, abandonable: bool) -> None:
+        sesion = self.sesion
+        if sesion is None:
+            self._vivo.terminado()
+            return
+        generacion = sesion.generacion
+
+        def trabajo():
             inicio = time.perf_counter()
-            if visible is not None:
-                parcial = sesion.render(visible, generacion)
-                if parcial is None:
-                    return generacion, None, 0.0
-                reportar((generacion, parcial))
-            completo = sesion.render(None, generacion)
-            return generacion, completo, (time.perf_counter() - inicio) * 1000
+            resultado = sesion.render(rect, generacion if abandonable else None)
+            return generacion, rect is None, resultado, (time.perf_counter() - inicio) * 1000
 
         ejecutar(
             trabajo,
             al_terminar=lambda r: self._calculo_listo(sesion, *r),
             al_fallar=self._calculo_fallido,
-            al_avanzar=lambda r: self._mostrar(sesion, *r),
         )
 
     def _mostrar(self, sesion, generacion: int, resultado) -> bool:
-        if resultado is None or sesion is not self.sesion or generacion != sesion.generacion:
+        """Copia el resultado a la vista si es de esta sesión y no es más viejo que lo mostrado."""
+        if resultado is None or sesion is not self.sesion or generacion < self._generacion_mostrada:
             return False
         (x0, y0, x1, y1), rgba = resultado
         if self._datos is None or self._datos.shape[:2] != sesion.forma:
             return False
         self._datos[y0:y1, x0:x1] = rgba
         self.lienzo.actualizar((x0, y0, x1, y1))
+        self._generacion_mostrada = generacion
         return True
 
-    def _calculo_listo(self, sesion, generacion: int, resultado, tiempo_ms: float) -> None:
-        self.calculando = False
-        if self._mostrar(sesion, generacion, resultado):
+    def _calculo_listo(self, sesion, generacion: int, completo: bool, resultado, tiempo_ms: float) -> None:
+        if not isValid(self.lienzo):
+            return  # el panel se cerró mientras se calculaba
+        mostrado = self._mostrar(sesion, generacion, resultado)
+        if mostrado and completo and generacion == sesion.generacion:
             self.generacion_completa = generacion
             self.ultimo_tiempo_ms = tiempo_ms
             mensaje = f"Vista previa actualizada en {tiempo_ms:.0f} ms"
@@ -661,13 +429,13 @@ class HalftoneTool(Tool):
             self.vista_distancia_lista = False
             if self.accion_distancia.isChecked():
                 self._calcular_distancia()
-        if self._pendiente or (self.sesion is not None and self.generacion_completa != self.sesion.generacion
-                               and not self._temporizador.isActive()):
-            self.calcular()
+        self._vivo.terminado()
 
     def _calculo_fallido(self, mensaje: str) -> None:
-        self.calculando = False
+        if not isValid(self.lienzo):
+            return
         self.informar(f"Error al calcular: {mensaje}")
+        self._vivo.terminado()
 
     @property
     def vista_al_dia(self) -> bool:
@@ -691,7 +459,7 @@ class HalftoneTool(Tool):
         sesion, generacion = self.sesion, self.generacion_completa
         datos = self._datos.copy()
         ajustes = sesion.ajustes
-        camiseta = self._camiseta or self._knockout_mostrado(ajustes)
+        camiseta = self.color_camiseta_vista()
         if ajustes.patron is Pattern.ESTOCASTICO:
             sigma = float(grano_estocastico(ajustes))
         else:
@@ -711,6 +479,8 @@ class HalftoneTool(Tool):
         )
 
     def _distancia_lista(self, sesion, generacion: int, rgba: np.ndarray) -> None:
+        if not isValid(self.lienzo):
+            return
         self._calculando_distancia = False
         if sesion is not self.sesion or generacion != self.generacion_completa:
             if self.accion_distancia.isChecked() and self.vista_al_dia:
@@ -759,11 +529,10 @@ class HalftoneTool(Tool):
         if not self.accion_camiseta.isChecked():
             self.lienzo.set_fondo(None)
             return
-        color = self._camiseta or self._knockout_mostrado(self.ajustes_actuales())
-        self.lienzo.set_fondo(QColor(*color))
+        self.lienzo.set_fondo(QColor(*self.color_camiseta_vista()))
 
     def _elegir_camiseta(self) -> None:
-        inicial = QColor(*(self._camiseta or self._knockout_mostrado(self.ajustes_actuales())))
+        inicial = QColor(*self.color_camiseta_vista())
         color = QColorDialog.getColor(inicial, self, "Color de la camiseta")
         if color.isValid():
             self.fijar_color_camiseta((color.red(), color.green(), color.blue()))
@@ -807,6 +576,10 @@ class HalftoneTool(Tool):
             self.fijar_color_tinta(color)
         self._actualizar_estado()
 
+    def terminar_cuentagotas(self) -> None:
+        self._cuentagotas = None
+        self._actualizar_estado()
+
     def _modo_borrador(self) -> ModoBorrador | None:
         for accion, modo in self._herramientas:
             if accion.isChecked():
@@ -834,6 +607,7 @@ class HalftoneTool(Tool):
             return
         self.sesion.borrador = Borrador(modo, self._radio_px())
         self.sesion.begin_stroke(punto.x(), punto.y())
+        self._vivo.iniciar_gesto()
         self.programar()
 
     def _trazo_mueve(self, punto: QPointF) -> None:
@@ -845,6 +619,7 @@ class HalftoneTool(Tool):
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
             self.programar()
+            self._vivo.terminar_gesto()
             self._actualizar_estado()
 
     def deshacer(self) -> None:
@@ -920,9 +695,51 @@ class HalftoneTool(Tool):
             control.setEnabled(rejilla)
         self.accion_distancia.setEnabled(hay)
         cuentagotas = self._cuentagotas is not None
-        self.lienzo.pintura_habilitada = hay and (cuentagotas or self._modo_borrador() is not None)
+        self.lienzo.set_interaccion(self._interaccion_elegida(hay, cuentagotas))
         self.lienzo.set_brush_radius(2.0 if cuentagotas else self._radio_px())
 
+    def _interaccion_elegida(self, hay: bool, cuentagotas: bool):
+        if not hay:
+            return None
+        if self._cuentagotas == "borrar":
+            return self._tolerancia
+        if cuentagotas or self._modo_borrador() is not None:
+            return self.lienzo.pincel
+        if self.accion_trama.isChecked():
+            return self._trama
+        if self.accion_tono.isChecked():
+            return self._tono
+        return None
+
+    def _sobrevuelo(self, punto: QPointF) -> None:
+        self.lupa.cursor(punto)
+        ahora = time.monotonic()
+        if ahora - self._ultima_sonda >= 0.1:
+            self._ultima_sonda = ahora
+            self.etiqueta_sonda.setText(self.texto_sonda(int(punto.x()), int(punto.y())))
+
+    def texto_sonda(self, x: int, y: int) -> str:
+        """Posición, color original, cobertura y tinta del píxel; vacío fuera de la imagen."""
+        if self.sesion is None:
+            return ""
+        if not self.vista_al_dia:
+            return f"x {x}, y {y} · calculando..."  # la sonda lee las etapas en caché
+        sonda = self.sesion.sondear(x, y)
+        if sonda is None:
+            return ""
+        r, g, b = sonda.rgb
+        texto = f"x {x}, y {y} · RGB {r}, {g}, {b}"
+        if not sonda.visible:
+            return texto + " · eliminado"
+        return texto + f" · cobertura {sonda.cobertura * 100:.0f}% · " + ("con tinta" if sonda.tinta else "sin tinta")
+
+    def color_camiseta_vista(self) -> tuple[int, int, int]:
+        """El color de la camiseta de la vista: el elegido o el color a eliminar."""
+        return self._camiseta or self._knockout_mostrado(self.ajustes_actuales())
+
+    def preset_activo(self) -> HalftoneSettings | None:
+        return self._presets.todos().get(self.combo_preset.currentText())
+
     def detener(self) -> None:
-        self._temporizador.stop()
-        self._pendiente = False
+        self._vivo.detener()
+        self.lupa.activar(False)

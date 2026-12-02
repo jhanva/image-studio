@@ -243,3 +243,20 @@ def test_estocastico_recalcula_la_trama_al_cambiar_el_punto_minimo():
     esperado = HalftoneSession(_doc(), HalftoneSettings(patron="estocastico", punto_minimo_mm=0.5)).render()[1]
     np.testing.assert_array_equal(b, esperado)
     assert not np.array_equal(a, b)
+
+
+@pytest.mark.parametrize(
+    "ajustes",
+    [HalftoneSettings(), HalftoneSettings(desgaste=30, escala_desgaste_mm=2, bordes_limpios_px=3, punto_minimo_mm=0.4)],
+)
+def test_s33_la_sonda_coincide_con_la_salida_completa(ajustes):
+    sesion = HalftoneSession(_doc(), ajustes)
+    _, salida = sesion.render()
+    cov = sesion._guardada("cobertura")[1]
+    rng = np.random.default_rng(0)
+    alto, ancho = sesion.forma
+    for x, y in zip(rng.integers(0, ancho, 1000), rng.integers(0, alto, 1000)):
+        s = sesion.sondear(int(x), int(y))
+        assert s.tinta == (salida[y, x, 3] > 0), (x, y)
+        assert s.cobertura == pytest.approx(float(cov[y, x]), abs=1e-6), (x, y)
+    assert sesion.sondear(-1, 0) is None and sesion.sondear(ancho, 0) is None

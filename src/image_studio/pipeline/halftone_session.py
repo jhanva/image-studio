@@ -68,6 +68,14 @@ def _clave(ajustes: HalftoneSettings, campos: tuple[str, ...]) -> tuple:
     return tuple(getattr(ajustes, c) for c in campos)
 
 
+@dataclass(frozen=True)
+class Sonda:
+    rgb: tuple[int, int, int]
+    cobertura: float
+    tinta: bool
+    visible: bool
+
+
 class HalftoneSession(SesionPorEtapas):
     def __init__(self, doc: ImageDoc, ajustes: HalftoneSettings | None = None):
         super().__init__()
@@ -218,6 +226,32 @@ class HalftoneSession(SesionPorEtapas):
         if not self._vigente(generacion):
             return None
         return rect, salida
+
+    def sondear(self, x: int, y: int) -> Sonda | None:
+        """Lo que pasa en un píxel (spec 9.8): coincide con la salida completa.
+
+        La tinta sale del render de 1x1 (la vista parcial ya coincide con la completa, incluido el
+        punto mínimo) y la cobertura, de una ventana de `bordes_limpios_px` alrededor.
+        """
+        alto, ancho = self.forma
+        if not (0 <= x < ancho and 0 <= y < alto):
+            return None
+        _, rgba = self.render((x, y, x + 1, y + 1))
+        ajustes = self.ajustes
+        visible = self._guardada("visible")[1]
+        ruido_guardado = self._guardada("ruido") if ajustes.desgaste > 0 else None
+        m = ajustes.bordes_limpios_px + 1
+        ex0, ey0, ex1, ey1 = max(0, x - m), max(0, y - m), min(ancho, x + m + 1), min(alto, y + m + 1)
+        ventana = (slice(ey0, ey1), slice(ex0, ex1))
+        k = knockout_color(ajustes, self.rgb, self.alpha)
+        ruido = None if ruido_guardado is None else ruido_guardado[1][ventana]
+        cov = coverage_map(self.rgb[ventana], visible[ventana], self.marcas[ventana], ajustes, k, ruido)
+        return Sonda(
+            rgb=tuple(int(c) for c in self.rgb[y, x]),
+            cobertura=float(cov[y - ey0, x - ex0]),
+            tinta=bool(rgba[0, 0, 3] > 0),
+            visible=bool(visible[y, x] > 0),
+        )
 
     def export(self, ruta: str | Path) -> Path:
         _, salida = self.render()

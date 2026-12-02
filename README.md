@@ -84,7 +84,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0 |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en `develop` |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
 
 ## Instalación
@@ -197,8 +197,9 @@ Prepara diseños para DTF o sublimación: elimina el color de la camiseta y conv
 semitono los colores cercanos a él, para un tacto más suave y menos tinta. Es independiente de
 Quitar fondo: para usar un recorte, primero se exporta como PNG y luego se abre aquí.
 
-Se abre un diseño, se mueven los controles mirando la vista previa (se recalcula en segundo plano
-mientras se ajusta) y se exporta.
+Se abre un diseño, se ajusta con las barras del panel o directamente sobre la imagen, y se
+exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
+imagen completa cuando se deja de mover.
 
 | Grupo | Controles |
 |---|---|
@@ -233,6 +234,22 @@ semitono puede verse más claro u oscuro que el diseño. Para ajustarlo:
 
 **Vista a distancia** (D) muestra en pantalla cómo se percibe la prenda a esa distancia; no cambia
 lo que se exporta.
+
+**Ajustar sobre la imagen.** Además de las barras, varios controles se manejan con el ratón
+sobre el diseño. Esc durante el gesto deja todo como estaba al empezarlo; espacio más arrastre
+desplaza la vista con cualquier modo.
+
+| Modo o ayuda | Tecla | Uso |
+|---|---|---|
+| **Trama** | G | Presionar sobre la imagen muestra un círculo con una manija: girarla cambia el ángulo y alejarla del centro sube el LPI. Shift ajusta a pasos de 7.5 grados y LPI enteros. El rótulo muestra también el valor efectivo con ajuste a la rejilla; doble clic vuelve a la trama del preset |
+| **Tono** | A | Arrastrar en horizontal cambia el alcance y en vertical el peso (hacia arriba, más tinta). Con Alt, brillo y contraste; con Shift, ajuste fino |
+| **Lupa** | L | Con la imagen reducida, muestra junto al cursor los puntos reales al 100% |
+| **Comparar** | K | Una línea que se arrastra: a la izquierda el original, a la derecha el resultado |
+| **Sonda** | siempre | Bajo el lienzo: posición, color, cobertura y si el píxel lleva tinta |
+| **Tolerancia** | cuentagotas | En **Agregar color a borrar**, presionar sobre un color y arrastrar fija la tolerancia y resalta lo que se borrará; un clic toma el color como siempre |
+
+Con zoom, la vista acompaña al arrastre a unos 35 cuadros por segundo. Con la imagen entera
+visible se actualiza cada 0.8 s aproximadamente; la lupa muestra los puntos en vivo a ese zoom.
 
 T alterna la vista sobre la camiseta o sobre transparencia; B muestra el original; Ctrl+Shift+S
 exporta un PNG RGBA con alfa binario (solo 0 o 255), como exige el film DTF.

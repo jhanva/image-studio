@@ -630,13 +630,15 @@ lado de la línea. El interruptor B (ver original) se conserva.
 
 ### 9.8 Sonda
 
-Al pasar el mouse sobre la imagen, la barra de estado muestra, a 10 actualizaciones por segundo
-como máximo: posición, RGB del original, cobertura y si el píxel lleva tinta (por ejemplo,
-"x 1204, y 880 · RGB 182, 40, 52 · cobertura 37% · con tinta").
+Al pasar el mouse sobre la imagen, una etiqueta bajo el lienzo muestra, a 10 actualizaciones por
+segundo como máximo: posición, RGB del original, cobertura y si el píxel lleva tinta (por ejemplo,
+"x 1204, y 880 · RGB 182, 40, 52 · cobertura 37% · con tinta"). Va en una etiqueta propia y no en
+la barra de estado para no tapar sus avisos (errores, resultado sin tinta). Mientras la vista se
+recalcula muestra "calculando...": la sonda lee las etapas en caché.
 
-`HalftoneSession.sondear(x, y)` lo calcula para un píxel: con la cobertura en caché la lee; si no,
-la calcula solo para ese píxel con las mismas tablas. El umbral sale de `threshold_field` sobre un
-rectángulo de 1x1.
+`HalftoneSession.sondear(x, y)` lo calcula para un píxel: la tinta sale del render de un
+rectángulo de 1x1 (la vista parcial coincide con la completa, incluido el punto mínimo) y la
+cobertura, de una ventana de `bordes_limpios_px` alrededor del píxel.
 
 ### 9.9 Tolerancia desde el cuentagotas
 

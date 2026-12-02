@@ -16,3 +16,14 @@ def test_deslizador_sincroniza_barra_y_casilla(qtbot):
 def test_muestra_color(qapp):
     imagen = muestra_color((10, 20, 30)).toImage()
     assert imagen.width() == 16 and imagen.pixelColor(5, 5).getRgb()[:3] == (10, 20, 30)
+
+
+def test_deslizador_avisa_inicio_y_fin_del_gesto(qtbot):
+    control = Deslizador(0, 100, 1)
+    qtbot.addWidget(control)
+    eventos = []
+    control.gesto_inicio.connect(lambda: eventos.append("inicio"))
+    control.gesto_fin.connect(lambda: eventos.append("fin"))
+    control.barra.sliderPressed.emit()
+    control.barra.sliderReleased.emit()
+    assert eventos == ["inicio", "fin"]
