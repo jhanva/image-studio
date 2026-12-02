@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QListWidgetItem,
     QMessageBox,
     QScrollArea,
@@ -97,6 +98,11 @@ class HalftoneTool(ControlesSemitonos, Tool):
         derecha.setContentsMargins(0, 0, 0, 0)
         derecha.addWidget(self.barra)
         derecha.addWidget(self.lienzo)
+        # Sonda (spec 9.8): etiqueta propia para no tapar los avisos de la barra de estado.
+        self.etiqueta_sonda = QLabel()
+        self.etiqueta_sonda.setContentsMargins(6, 2, 6, 2)
+        derecha.addWidget(self.etiqueta_sonda)
+        self._ultima_sonda = 0.0
         diseno = QHBoxLayout(self)
         diseno.setContentsMargins(0, 0, 0, 0)
         diseno.addWidget(desplazable)
@@ -688,6 +694,25 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def _sobrevuelo(self, punto: QPointF) -> None:
         self.lupa.cursor(punto)
+        ahora = time.monotonic()
+        if ahora - self._ultima_sonda >= 0.1:
+            self._ultima_sonda = ahora
+            self.etiqueta_sonda.setText(self.texto_sonda(int(punto.x()), int(punto.y())))
+
+    def texto_sonda(self, x: int, y: int) -> str:
+        """Posición, color original, cobertura y tinta del píxel; vacío fuera de la imagen."""
+        if self.sesion is None:
+            return ""
+        if not self.vista_al_dia:
+            return f"x {x}, y {y} · calculando..."  # la sonda lee las etapas en caché
+        sonda = self.sesion.sondear(x, y)
+        if sonda is None:
+            return ""
+        r, g, b = sonda.rgb
+        texto = f"x {x}, y {y} · RGB {r}, {g}, {b}"
+        if not sonda.visible:
+            return texto + " · eliminado"
+        return texto + f" · cobertura {sonda.cobertura * 100:.0f}% · " + ("con tinta" if sonda.tinta else "sin tinta")
 
     def color_camiseta_vista(self) -> tuple[int, int, int]:
         """El color de la camiseta de la vista: el elegido o el color a eliminar."""

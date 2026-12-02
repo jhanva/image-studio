@@ -199,3 +199,13 @@ def test_comparador_en_el_panel(abierta):
     assert abierta.lienzo.capa.division == pytest.approx(240.0)
     abierta.accion_comparar.setChecked(False)
     assert abierta.lienzo.capa.division is None
+
+
+def test_sonda_en_el_panel(abierta, qtbot):
+    texto = abierta.texto_sonda(400, 160)  # bloque blanco: sólido
+    assert texto.startswith("x 400, y 160 · RGB 255, 255, 255") and "con tinta" in texto
+    assert "cobertura 100%" in texto
+    assert "sin tinta" in abierta.texto_sonda(5, 5)  # negro de la camiseta
+    assert abierta.texto_sonda(-5, 5) == ""
+    _mover_cursor(abierta, QPointF(400, 160))
+    assert "RGB 255, 255, 255" in abierta.etiqueta_sonda.text()
