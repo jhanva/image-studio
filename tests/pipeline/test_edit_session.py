@@ -1,0 +1,105 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from image_studio.core.edit.settings import CropSettings, Gama, HueSaturationSettings, ResizeSettings
+from image_studio.core.image_io import ImageDoc
+from image_studio.pipeline.edit_session import EditDocSession
+
+
+def _doc(ancho=120, alto=80, dpi=(72.0, 72.0)):
+    rgb = np.random.default_rng(0).integers(0, 256, (alto, ancho, 3), dtype=np.uint8)
+    return ImageDoc(Path("foto.png"), rgb, None, dpi, None)
+
+
+def test_abrir_crea_el_primer_paso():
+    s = EditDocSession(_doc())
+    assert [p.nombre for p in s.pasos] == ["Abrir"] and s.indice == 0
+    assert s.dpi == 72.0 and s.forma == (80, 120)
+    assert EditDocSession(_doc(dpi=None)).dpi == 300.0
+
+
+def test_aplicar_los_tres_modos_y_el_historial():
+    s = EditDocSession(_doc())
+    s.recortar(CropSettings(cx=60, cy=40, ancho=100, alto=60))
+    assert s.forma == (60, 100)
+    s.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, saturacion=-100))
+    assert (s.rgb[..., 0] == s.rgb[..., 1]).all()
+    s.tamano(ResizeSettings(ancho_px=50, alto_px=30, dpi=150))
+    assert s.forma == (30, 50) and s.dpi == 150.0
+    assert [p.nombre for p in s.pasos] == ["Abrir", "Recortar", "Tono y saturación", "Tamaño de imagen"]
+    s.deshacer()
+    assert s.forma == (60, 100) and s.puede_rehacer
+    s.ir_a(0)
+    assert s.forma == (80, 120)
+    s.rehacer()
+    assert s.forma == (60, 100)
+    # Aplicar algo nuevo descarta lo que se podía rehacer.
+    s.tamano(ResizeSettings(ancho_px=10, alto_px=6, dpi=72))
+    assert len(s.pasos) == 3 and not s.puede_rehacer
+
+
+def test_e8_tamano_sin_remuestrear():
+    s = EditDocSession(_doc(dpi=(300.0, 300.0)))
+    antes = s.rgb.copy()
+    s.tamano(ResizeSettings(ancho_px=120, alto_px=80, dpi=150, remuestrear=False))
+    np.testing.assert_array_equal(s.rgb, antes)
+    assert s.dpi == 150.0
+
+
+def test_medida_de_impresion_fija_la_resolucion():
+    from image_studio.core.edit.settings import Unidad
+
+    s = EditDocSession(_doc())
+    s.recortar(CropSettings(cx=60, cy=40, ancho=40, alto=60, medida=(10, 15, Unidad.CM, 300)))
+    assert s.forma == (1772, 1181) and s.dpi == 300.0
+
+
+def test_e10_veinte_pasos_y_deshacer_todo():
+    s = EditDocSession(_doc())
+    original = s.rgb.copy()
+    for i in range(20):
+        s.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, tono=5 + i))
+    while s.puede_deshacer:
+        s.deshacer()
+    np.testing.assert_array_equal(s.rgb, original)
+
+
+def test_limite_del_historial_descarta_los_mas_viejos():
+    s = EditDocSession(_doc(), max_pasos=5)
+    for i in range(8):
+        s.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, tono=i + 1))
+    assert len(s.pasos) == 5 and s.descartados == 4
+    assert s.pasos[0].nombre != "Abrir"
+
+
+def test_vista_previa_de_un_recorte_de_la_imagen():
+    s = EditDocSession(_doc())
+    ajustes = HueSaturationSettings().con_gama(Gama.TODOS, tono=90)
+    parte = s.vista_previa_tono(ajustes, (10, 20, 50, 60))
+    completa = s.vista_previa_tono(ajustes)
+    np.testing.assert_array_equal(parte, completa[20:60, 10:50])
+    assert len(s.pasos) == 1  # la vista previa no aplica nada
+
+
+def test_documento_independiente_y_exportar(tmp_path):
+    s = EditDocSession(_doc())
+    doc = s.documento()
+    doc.rgb[...] = 0
+    assert s.rgb.any()
+    assert doc.dpi == (72.0, 72.0)
+    ruta = s.exportar(tmp_path / "salida ñ.png")
+    with Image.open(ruta) as imagen:
+        assert imagen.size == (120, 80) and round(imagen.info["dpi"][0]) == 72
+    jpg = s.exportar(tmp_path / "salida.jpg")
+    assert jpg.suffix == ".jpg"
+
+
+def test_la_rotacion_agrega_alfa_y_se_conserva():
+    s = EditDocSession(_doc())
+    assert s.alpha is None
+    s.recortar(CropSettings(cx=60, cy=40, ancho=120, alto=80, angulo=20))
+    assert s.alpha is not None and s.alpha[0, 0] == pytest.approx(0.0)
+    assert s.documento().alpha is not None

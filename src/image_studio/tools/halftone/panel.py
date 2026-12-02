@@ -40,7 +40,7 @@ from image_studio.core.halftone.settings import (
     TintMode,
     mm_a_px,
 )
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
+from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
@@ -284,6 +284,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
         except ImageLoadError as exc:
             self.informar(str(exc))
             return False
+        return self.abrir_documento(doc)
+
+    def abrir_documento(self, doc: ImageDoc) -> bool:
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
             self._vivo.terminar_gesto()

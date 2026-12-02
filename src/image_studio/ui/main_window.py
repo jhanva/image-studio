@@ -30,6 +30,7 @@ class MainWindow(QMainWindow):
             self.lista.addItem(QListWidgetItem(herramienta.icono(), herramienta.nombre))
             self.pila.addWidget(herramienta)
             herramienta.mensaje.connect(self.statusBar().showMessage)
+            herramienta.pedir_abrir_en.connect(self.abrir_en)
         self.lista.currentRowChanged.connect(self._cambiar)
         central = QWidget()
         diseno = QHBoxLayout(central)
@@ -55,6 +56,10 @@ class MainWindow(QMainWindow):
         herramienta = self.herramienta(id_)
         self.lista.setCurrentRow(self._herramientas.index(herramienta))
         return herramienta
+
+    def abrir_en(self, id_: str, doc) -> bool:
+        """Muestra la herramienta y le pasa el documento (spec-editar 3.6)."""
+        return self.mostrar(id_).abrir_documento(doc)
 
     def _cambiar(self, fila: int) -> None:
         self.pila.setCurrentIndex(fila)

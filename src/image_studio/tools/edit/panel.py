@@ -1,0 +1,757 @@
+"""Herramienta Editar: recortar, tono y saturación y tamaño de imagen, con historial (spec-editar)."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage, QKeySequence
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QStackedWidget,
+    QStyle,
+    QToolBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+from shiboken6 import isValid
+
+from image_studio.core.brush import Rect
+from image_studio.core.edit.hue_saturation import gama_de, hue_saturation
+from image_studio.core.edit.settings import (
+    MAX_PIXELES,
+    TRANSICION,
+    CropSettings,
+    Gama,
+    HueSaturationSettings,
+    ResizeSettings,
+    Unidad,
+    desde_px,
+)
+from image_studio.core.export import FORMATOS_SALIDA
+from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.pipeline.edit_session import EditDocSession
+from image_studio.tools.base import Tool
+from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
+from image_studio.tools.edit.recortar import RecorteInteraccion
+from image_studio.ui.calculo_en_vivo import CalculoEnVivo
+from image_studio.ui.canvas.comparador import Comparador
+from image_studio.ui.canvas.interaccion import InteraccionLienzo
+from image_studio.ui.canvas.superposicion import Rotulo
+from image_studio.ui.canvas.view import CanvasView
+from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.workers.tasks import ejecutar
+
+FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
+ESPERA_COMPLETO_MS = 300
+PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
+MODOS = ("recortar", "tono", "tamano")
+NOMBRES_MODO = {"recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen"}
+DESTINOS = (("editor", "Quitar fondo"), ("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
+
+
+def matiz_de(rgb) -> float:
+    """Matiz HLS (0-360) de un píxel RGB uint8."""
+    return float(cv2.cvtColor(np.asarray(rgb, np.float32).reshape(1, 1, 3) / 255.0, cv2.COLOR_RGB2HLS)[0, 0, 0])
+
+
+def _distancia(a: float, b: float) -> float:
+    """b - a en grados, de -180 a 180."""
+    return (b - a + 180.0) % 360.0 - 180.0
+
+
+class TonoInteraccion(InteraccionLienzo):
+    """Tono sobre la imagen (spec-editar 3.3).
+
+    Modo "ajustar": presionar elige la gama del píxel y arrastrar en horizontal cambia su saturación;
+    con Ctrl, el tono. Modos "tomar", "agregar" y "quitar": cuentagotas del rango de la gama.
+    """
+
+    cursor = Qt.CursorShape.CrossCursor
+
+    def __init__(self, herramienta: EditTool):
+        super().__init__()
+        self.h = herramienta
+        self.modo = "ajustar"
+        self.rotulo = Rotulo()
+        self._inicio: HueSaturationSettings | None = None
+        self._gama_inicio = Gama.TODOS
+        self._presion = QPointF()
+        self._valores = (0.0, 0.0)
+
+    def _pixel(self, punto: QPointF):
+        sesion = self.h.sesion
+        alto, ancho = sesion.forma
+        x, y = int(punto.x()), int(punto.y())
+        if not (0 <= x < ancho and 0 <= y < alto):
+            return None
+        return sesion.rgb[y, x]
+
+    def presionar(self, punto: QPointF, evento) -> bool:
+        if evento.button() != Qt.MouseButton.LeftButton or self.h.sesion is None:
+            return False
+        pixel = self._pixel(punto)
+        if pixel is None:
+            return False
+        panel = self.h.panel_tono
+        if self.modo != "ajustar":
+            self.h.cuentagotas_tono(self.modo, pixel)
+            return False
+        self._inicio = panel.ajustes()
+        self._gama_inicio = panel.gama
+        panel.elegir_gama(gama_de(pixel))
+        self._presion = QPointF(punto)
+        self._valores = (panel.control_tono.value(), panel.control_saturacion.value())
+        self.h._vivo.iniciar_gesto()
+        if self.rotulo.scene() is None:
+            self.vista.scene().addItem(self.rotulo)
+        self.mover(punto, evento)
+        return True
+
+    def mover(self, punto: QPointF, evento) -> None:
+        if self._inicio is None:
+            return
+        panel = self.h.panel_tono
+        dx = (punto.x() - self._presion.x()) * self.vista.escala / 2.0  # 2 px de pantalla por unidad
+        tono, saturacion = self._valores
+        nombre = NOMBRES_GAMA[panel.gama]
+        if evento.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            valor = max(-180.0, min(180.0, round(tono + dx)))
+            panel.control_tono.setValue(valor)
+            texto = f"{nombre}: tono {valor:+.0f}"
+        else:
+            valor = max(-100.0, min(100.0, round(saturacion + dx)))
+            panel.control_saturacion.setValue(valor)
+            texto = f"{nombre}: saturación {valor:+.0f}"
+        self.rotulo.set_texto(texto)
+        self.rotulo.setPos(punto)
+        self.rotulo.show()
+
+    def soltar(self, punto: QPointF, evento) -> None:
+        self._terminar()
+
+    def cancelar(self) -> None:
+        inicio, gama = self._inicio, self._gama_inicio
+        self._terminar()
+        if inicio is not None:
+            self.h.panel_tono.elegir_gama(gama)
+            self.h.panel_tono.fijar_ajustes(inicio)
+
+    def _terminar(self) -> None:
+        if self._inicio is not None:
+            self.h._vivo.terminar_gesto()
+        self._inicio = None
+        if self.rotulo.scene() is not None:
+            self.rotulo.scene().removeItem(self.rotulo)
+
+    def desactivar(self) -> None:
+        self._terminar()
+        super().desactivar()
+
+
+class EditTool(Tool):
+    id = "editar"
+    nombre = "Editar"
+    icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+        self.sesion: EditDocSession | None = None
+        self.modo = "recortar"
+        self._datos: np.ndarray | None = None
+        self._vista: QImage | None = None
+        self._antes: RgbaBuffer | None = None
+        self._gen_tono = 0
+        self._gen_mostrada = -1
+        self.gen_completa = -1
+        self.ultimo_tiempo_ms = 0.0
+        # Respuesta a "hay un ajuste sin aplicar": "aplicar", "descartar" o "cancelar". Las pruebas la fijan.
+        self.responder_pendiente: Callable[[str], str] | None = None
+        self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
+
+        self.barra = QToolBar("Editar")
+        self.lienzo = CanvasView(self)
+        self.recorte = RecorteInteraccion(self._recorte_cambio, self.aplicar)
+        self.recorte.al_terminar_enderezar = lambda: self.panel_recorte.boton_enderezar.setChecked(False)
+        self.tono = TonoInteraccion(self)
+        self.comparador = Comparador(self.lienzo)
+
+        self.panel_recorte = PanelRecorte()
+        self.panel_tono = PanelTono()
+        self.panel_tamano = PanelTamano()
+        self.pila = QStackedWidget()
+        for panel in (self.panel_recorte, self.panel_tono, self.panel_tamano):
+            desplazable = QScrollArea()
+            desplazable.setWidgetResizable(True)
+            desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            desplazable.setWidget(panel)
+            self.pila.addWidget(desplazable)
+        self.titulo_modo = QLabel()
+        self.titulo_modo.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self.boton_aplicar = QPushButton("Aplicar")
+        self.boton_aplicar.setToolTip("Aplicar (Enter)")
+        self.boton_aplicar.setDefault(True)
+        self.boton_cancelar = QPushButton("Cancelar")
+        self.boton_cancelar.setToolTip("Cancelar (Esc)")
+        self.boton_aplicar.clicked.connect(self.aplicar)
+        self.boton_cancelar.clicked.connect(self.cancelar)
+        botones = QHBoxLayout()
+        botones.addWidget(self.boton_cancelar)
+        botones.addWidget(self.boton_aplicar)
+        self.historial = QListWidget()
+        self.historial.itemClicked.connect(lambda item: self.ir_a(self.historial.row(item)))
+
+        arriba = QWidget()
+        columna = QVBoxLayout(arriba)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.addWidget(self.titulo_modo)
+        columna.addWidget(self.pila, 1)
+        columna.addLayout(botones)
+        abajo = QWidget()
+        columna = QVBoxLayout(abajo)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.addWidget(QLabel("Historial"))
+        columna.addWidget(self.historial)
+        lateral = QSplitter(Qt.Orientation.Vertical)
+        lateral.addWidget(arriba)
+        lateral.addWidget(abajo)
+        lateral.setStretchFactor(0, 4)
+        lateral.setStretchFactor(1, 1)
+        lateral.setFixedWidth(440)
+
+        derecha = QVBoxLayout()
+        derecha.setContentsMargins(0, 0, 0, 0)
+        derecha.addWidget(self.barra)
+        derecha.addWidget(self.lienzo, 1)
+        self.etiqueta_estado = QLabel()
+        self.etiqueta_estado.setContentsMargins(6, 2, 6, 2)
+        derecha.addWidget(self.etiqueta_estado)
+        diseno = QHBoxLayout(self)
+        diseno.setContentsMargins(0, 0, 0, 0)
+        diseno.addWidget(lateral)
+        diseno.addLayout(derecha, 1)
+
+        self._crear_barra()
+        self.panel_recorte.cambiado.connect(self._campos_recorte)
+        self.panel_recorte.enderezar.connect(self._enderezar)
+        self.panel_tono.cambiado.connect(self._tono_cambiado)
+        self.panel_tono.herramienta_imagen.connect(self._herramienta_tono)
+        self.panel_tamano.cambiado.connect(self._actualizar_estado)
+        self.elegir_modo("recortar")
+        self.informar("Abre una imagen (Ctrl+O) o arrástrala aquí")
+
+    # --- interfaz ---
+
+    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
+        accion = QAction(texto, self)
+        accion.setShortcuts([QKeySequence(a) for a in atajos])
+        accion.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        accion.setCheckable(marcable)
+        accion.triggered.connect(funcion)
+        self.addAction(accion)
+        return accion
+
+    def _crear_barra(self) -> None:
+        self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
+        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
+        self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
+        self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
+        self.accion_aplicar = self._accion("Aplicar", ["Return", "Enter"], lambda *_: self.aplicar())
+        self.accion_cancelar = self._accion("Cancelar", ["Esc"], lambda *_: self._escape())
+        grupo = QActionGroup(self)
+        self.acciones_modo: dict[str, QAction] = {}
+        for modo, atajo in (("recortar", "C"), ("tono", "Ctrl+U"), ("tamano", "Ctrl+Alt+I")):
+            accion = self._accion(NOMBRES_MODO[modo], [atajo], lambda *_, m=modo: self.pedir_modo(m), marcable=True)
+            accion.setToolTip(f"{NOMBRES_MODO[modo]} ({atajo})")
+            grupo.addAction(accion)
+            self.acciones_modo[modo] = accion
+        self.accion_comparar = self._accion("Comparar", ["K"], lambda *_: None, marcable=True)
+        self.accion_comparar.setToolTip("Comparar (K): original a la izquierda de la línea, ajuste a la derecha")
+        self.accion_comparar.toggled.connect(self.comparador.activar)
+        self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
+        self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
+
+        self.menu_abrir_en = QMenu("Abrir en", self)
+        self.acciones_abrir_en: dict[str, QAction] = {}
+        for id_, nombre in DESTINOS:
+            accion = self.menu_abrir_en.addAction(nombre)
+            accion.triggered.connect(lambda *_, i=id_: self.abrir_en(i))
+            self.acciones_abrir_en[id_] = accion
+        self.boton_abrir_en = QToolButton()
+        self.boton_abrir_en.setText("Abrir en")
+        self.boton_abrir_en.setToolTip("Pasa la imagen actual a otra herramienta sin guardarla")
+        self.boton_abrir_en.setMenu(self.menu_abrir_en)
+        self.boton_abrir_en.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+        barra = self.barra
+        barra.setMovable(False)
+        barra.addAction(self.accion_abrir)
+        barra.addAction(self.accion_exportar)
+        barra.addWidget(self.boton_abrir_en)
+        barra.addSeparator()
+        barra.addAction(self.accion_deshacer)
+        barra.addAction(self.accion_rehacer)
+        barra.addSeparator()
+        for accion in self.acciones_modo.values():
+            barra.addAction(accion)
+        barra.addSeparator()
+        for accion in (self.accion_comparar, self.accion_ajustar, self.accion_100):
+            barra.addAction(accion)
+
+    # --- documento ---
+
+    def abrir(self, ruta: str | Path) -> bool:
+        try:
+            doc = load_image(ruta)
+        except ImageLoadError as exc:
+            self.informar(str(exc))
+            return False
+        return self.abrir_documento(doc)
+
+    def abrir_documento(self, doc: ImageDoc) -> bool:
+        self._vivo.detener()
+        self.sesion = EditDocSession(doc)
+        self._documento_cambiado(nuevo=True)
+        self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
+        return True
+
+    def _abrir_dialogo(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
+        if ruta:
+            self.abrir(Path(ruta))
+
+    def dragEnterEvent(self, evento) -> None:
+        if evento.mimeData().hasUrls():
+            evento.acceptProposedAction()
+
+    def dropEvent(self, evento) -> None:
+        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
+        if rutas:
+            self.abrir(rutas[0])
+
+    def _documento_cambiado(self, nuevo: bool = False) -> None:
+        """La imagen actual cambió (abrir, aplicar o moverse en el historial): buffers y paneles."""
+        forma_anterior = None if self._datos is None else self._datos.shape[:2]
+        self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma)
+        self._reiniciar_modos()
+        self._llenar_historial()
+        self._actualizar_estado()
+
+    def _preparar_buffers(self, ajustar: bool) -> None:
+        sesion = self.sesion
+        alto, ancho = sesion.forma
+        alpha = sesion.alpha if sesion.alpha is not None else np.ones((alto, ancho), np.float32)
+        self._antes = RgbaBuffer(sesion.rgb, alpha)
+        self._datos = self._antes.datos.copy()
+        self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
+        self._gen_tono += 1
+        self._gen_mostrada = self._gen_tono
+        self.gen_completa = self._gen_tono
+        if ajustar:
+            self.lienzo.set_images(self._vista, self._antes.imagen)
+        else:
+            self.lienzo.capa.set_images(self._vista, self._antes.imagen)
+        self.lienzo.capa.setRotation(0.0)
+        if self.accion_comparar.isChecked():
+            self.comparador.activar(True)
+
+    def _reiniciar_modos(self) -> None:
+        alto, ancho = self.sesion.forma
+        self.panel_recorte.reiniciar()
+        self.recorte.proporcion = None
+        self.recorte.enderezando = False
+        self.recorte.reiniciar(ancho, alto)
+        self._recorte_cambio()
+        self.panel_tono.reiniciar()
+        self.panel_tamano.cargar(ancho, alto, self.sesion.dpi)
+
+    def _llenar_historial(self) -> None:
+        self.historial.clear()
+        for i, paso in enumerate(self.sesion.pasos):
+            item = QListWidgetItem(paso.nombre)
+            if i > self.sesion.indice:
+                item.setForeground(QBrush(QColor(140, 140, 140)))
+            self.historial.addItem(item)
+        self.historial.setCurrentRow(self.sesion.indice)
+
+    # --- modos ---
+
+    def pedir_modo(self, modo: str) -> bool:
+        """Cambia de modo; si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo."""
+        if modo == self.modo:
+            self.acciones_modo[modo].setChecked(True)
+            return True
+        if self.hay_pendiente:
+            respuesta = (self.responder_pendiente or self._preguntar_pendiente)(self.modo)
+            if respuesta == "aplicar":
+                self.aplicar()
+            elif respuesta == "descartar":
+                self.cancelar()
+            else:
+                self.acciones_modo[self.modo].setChecked(True)
+                return False
+        self.elegir_modo(modo)
+        return True
+
+    def _preguntar_pendiente(self, modo: str) -> str:
+        caja = QMessageBox(self)
+        caja.setWindowTitle("Ajuste sin aplicar")
+        caja.setText(f"Hay un ajuste de {NOMBRES_MODO[modo].lower()} sin aplicar.")
+        aplicar = caja.addButton("Aplicar", QMessageBox.ButtonRole.AcceptRole)
+        descartar = caja.addButton("Descartar", QMessageBox.ButtonRole.DestructiveRole)
+        caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caja.exec()
+        if caja.clickedButton() is aplicar:
+            return "aplicar"
+        if caja.clickedButton() is descartar:
+            return "descartar"
+        return "cancelar"
+
+    def elegir_modo(self, modo: str) -> None:
+        self.modo = modo
+        self.acciones_modo[modo].setChecked(True)
+        self.pila.setCurrentIndex(MODOS.index(modo))
+        self.titulo_modo.setText(NOMBRES_MODO[modo])
+        if modo != "tono":
+            for boton in self.panel_tono.botones_imagen.values():
+                boton.setChecked(False)
+        self._mostrar_actual()
+        self._actualizar_estado()
+
+    @property
+    def hay_pendiente(self) -> bool:
+        if self.sesion is None:
+            return False
+        if self.modo == "recortar":
+            alto, ancho = self.sesion.forma
+            return (
+                self.recorte.rect != QRectF(0, 0, ancho, alto)
+                or abs(self.recorte.angulo) > 1e-9
+                or self.panel_recorte.medida() is not None
+            )
+        if self.modo == "tono":
+            return not self.panel_tono.ajustes().es_neutro
+        return self.panel_tamano.cambia_algo
+
+    def _interaccion(self) -> InteraccionLienzo | None:
+        if self.sesion is None:
+            return None
+        if self.modo == "recortar":
+            return self.recorte
+        if self.modo == "tono" and self.panel_tono.herramienta_activa():
+            return self.tono
+        return None
+
+    # --- aplicar, cancelar e historial ---
+
+    def _confirmar_edicion(self) -> None:
+        """Un campo numérico con texto escrito y sin confirmar toma su valor antes de aplicar."""
+        foco = QApplication.focusWidget()
+        if isinstance(foco, QAbstractSpinBox):
+            foco.interpretText()
+
+    def ajustes_recorte(self) -> CropSettings:
+        r = self.recorte.rect
+        return CropSettings(
+            cx=r.center().x(), cy=r.center().y(), ancho=r.width(), alto=r.height(),
+            angulo=self.recorte.angulo, medida=self.panel_recorte.medida(),
+        )
+
+    def ajustes_tamano(self) -> ResizeSettings:
+        ancho, alto = self.panel_tamano.px
+        return ResizeSettings(ancho, alto, self.panel_tamano.dpi, self.panel_tamano.remuestrear, self.panel_tamano.metodo)
+
+    def aplicar(self) -> bool:
+        if self.sesion is None:
+            return False
+        self._confirmar_edicion()
+        if not self.hay_pendiente:
+            return False
+        inicio = time.perf_counter()
+        try:
+            if self.modo == "recortar":
+                self.sesion.recortar(self.ajustes_recorte())
+            elif self.modo == "tono":
+                self.sesion.tono_saturacion(self.panel_tono.ajustes())
+            else:
+                self.sesion.tamano(self.ajustes_tamano())
+        except ValueError as exc:
+            self.informar(str(exc))
+            return False
+        self._vivo.detener()
+        nombre = self.sesion.actual.nombre
+        self._documento_cambiado()
+        alto, ancho = self.sesion.forma
+        texto = f"{nombre}: {ancho}x{alto} px en {(time.perf_counter() - inicio) * 1000:.0f} ms"
+        if self.sesion.descartados:
+            texto += f". El historial descartó {self.sesion.descartados} pasos viejos por memoria"
+        self.informar(texto)
+        return True
+
+    def cancelar(self) -> None:
+        """Descarta el ajuste en curso del modo activo."""
+        if self.sesion is None:
+            return
+        self._vivo.detener()
+        self._reiniciar_modos()
+        self._mostrar_actual()
+        self._actualizar_estado()
+
+    def _escape(self) -> None:
+        if self.lienzo.cancelar_gesto():
+            return
+        self.cancelar()
+
+    def deshacer(self) -> None:
+        if self.sesion is not None and self.sesion.puede_deshacer:
+            self.sesion.deshacer()
+            self._documento_cambiado()
+
+    def rehacer(self) -> None:
+        if self.sesion is not None and self.sesion.puede_rehacer:
+            self.sesion.rehacer()
+            self._documento_cambiado()
+
+    def ir_a(self, indice: int) -> None:
+        if self.sesion is not None and indice != self.sesion.indice:
+            self.sesion.ir_a(indice)
+            self._documento_cambiado()
+
+    # --- recortar ---
+
+    def _recorte_cambio(self) -> None:
+        if self.sesion is None:
+            return
+        alto, ancho = self.sesion.forma
+        self.panel_recorte.mostrar_marco(self.recorte.rect, self.recorte.angulo, ancho, alto)
+        self._actualizar_estado()
+
+    def _campos_recorte(self) -> None:
+        if self.sesion is None:
+            return
+        alto, ancho = self.sesion.forma
+        proporcion = self.panel_recorte.proporcion(ancho, alto)
+        rect, angulo = self.panel_recorte.marco_de_campos()
+        self.recorte.set_marco(rect, angulo)
+        if proporcion is not None or proporcion != self.recorte.proporcion:
+            self.recorte.set_proporcion(proporcion)  # avisa con _recorte_cambio
+        else:
+            self._recorte_cambio()
+
+    def _enderezar(self, activo: bool) -> None:
+        self.recorte.enderezando = activo
+        if activo:
+            self.informar("Traza una línea sobre algo que debería estar horizontal o vertical")
+
+    # --- tono y saturación ---
+
+    def _tono_cambiado(self) -> None:
+        if self.sesion is None:
+            return
+        self._gen_tono += 1
+        self._vivo.cambio()
+        self._actualizar_estado()
+
+    def _herramienta_tono(self, clave: str) -> None:
+        if clave:
+            self.tono.modo = clave
+        self._actualizar_estado()
+
+    def cuentagotas_tono(self, modo: str, pixel) -> None:
+        """Tomar, agregar o quitar el matiz del píxel en el rango de la gama elegida."""
+        panel = self.panel_tono
+        matiz = matiz_de(pixel)
+        if panel.gama is Gama.TODOS:
+            gama = gama_de(pixel)
+            if gama is Gama.TODOS:
+                self.informar("Ese color es casi gris: no tiene un matiz que tomar")
+                return
+            panel.elegir_gama(gama)
+        gama = panel.gama
+        centro, ancho = panel.ajustes().rango(gama)
+        d = _distancia(centro, matiz)
+        if modo == "tomar":
+            centro = matiz
+        elif modo == "agregar" and abs(d) > ancho:
+            exceso = abs(d) - ancho
+            centro += np.sign(d) * exceso / 2
+            ancho += exceso / 2
+        elif modo == "quitar" and abs(d) < ancho + TRANSICION:
+            # El borde del lado del clic pasa a dejar el matiz fuera, transición incluida.
+            lejos = -ancho if d >= 0 else ancho
+            cerca = d - np.sign(d or 1) * (TRANSICION + 1)
+            if (cerca - lejos) * (1 if d >= 0 else -1) < 10:
+                self.informar("La gama ya es mínima")
+                return
+            centro += (lejos + cerca) / 2
+            ancho = abs(cerca - lejos) / 2
+        ajustes = panel.ajustes().con_rango(gama, float(centro) % 360.0, float(min(180.0, max(5.0, ancho))))
+        panel.fijar_ajustes(ajustes)
+
+    def rect_visible(self) -> Rect | None:
+        if self.sesion is None:
+            return None
+        alto, ancho = self.sesion.forma
+        zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
+        x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
+        x1, y1 = min(ancho, int(zona.right()) + 2), min(alto, int(zona.bottom()) + 2)
+        if x0 >= x1 or y0 >= y1 or (x1 - x0) * (y1 - y0) >= ancho * alto * 0.6:
+            return None
+        return x0, y0, x1, y1
+
+    @property
+    def calculando(self) -> bool:
+        return self._vivo.ocupado
+
+    @property
+    def vista_al_dia(self) -> bool:
+        return self.gen_completa == self._gen_tono
+
+    def _lanzar_parcial(self) -> None:
+        self._lanzar(self.rect_visible(), completo=False)
+
+    def _lanzar_completo(self) -> None:
+        self._lanzar(None, completo=True)
+
+    def _lanzar(self, rect: Rect | None, completo: bool) -> None:
+        sesion = self.sesion
+        if sesion is None or self.modo != "tono":
+            self._vivo.terminado()
+            return
+        generacion = self._gen_tono
+        paso = sesion.actual
+        ajustes = self.panel_tono.ajustes()
+
+        def trabajo():
+            inicio = time.perf_counter()
+            alto, ancho = paso.rgb.shape[:2]
+            if rect is not None:
+                x0, y0, x1, y1 = rect
+                zona, rgb = rect, hue_saturation(paso.rgb[y0:y1, x0:x1], ajustes)
+            elif not completo and ancho * alto > PROXY_PIXELES:
+                # Toda la imagen a la vista: se calcula reducida y se amplía; al calmarse llega la completa.
+                f = (PROXY_PIXELES / (ancho * alto)) ** 0.5
+                chico = cv2.resize(paso.rgb, (max(1, round(ancho * f)), max(1, round(alto * f))), interpolation=cv2.INTER_AREA)
+                rgb = cv2.resize(hue_saturation(chico, ajustes), (ancho, alto), interpolation=cv2.INTER_LINEAR)
+                zona = (0, 0, ancho, alto)
+            else:
+                zona, rgb = (0, 0, ancho, alto), hue_saturation(paso.rgb, ajustes)
+            return generacion, completo, zona, rgb, (time.perf_counter() - inicio) * 1000
+
+        ejecutar(
+            trabajo,
+            al_terminar=lambda r: self._calculo_listo(sesion, paso, *r),
+            al_fallar=self._calculo_fallido,
+        )
+
+    def _calculo_listo(self, sesion, paso, generacion: int, completo: bool, zona, rgb, tiempo_ms: float) -> None:
+        if not isValid(self.lienzo):
+            return
+        vigente = sesion is self.sesion and paso is sesion.actual and self.modo == "tono"
+        if vigente and generacion >= self._gen_mostrada and self._datos is not None:
+            x0, y0, x1, y1 = zona
+            self._datos[y0:y1, x0:x1, :3] = rgb
+            self.lienzo.actualizar(zona)
+            self._gen_mostrada = generacion
+            if completo and generacion == self._gen_tono:
+                self.gen_completa = generacion
+                self.ultimo_tiempo_ms = tiempo_ms
+        self._vivo.terminado()
+
+    def _calculo_fallido(self, mensaje: str) -> None:
+        if not isValid(self.lienzo):
+            return
+        self.informar(f"Error al calcular: {mensaje}")
+        self._vivo.terminado()
+
+    def _mostrar_actual(self) -> None:
+        """La vista vuelve a la imagen actual, sin ajuste."""
+        if self.sesion is None or self._datos is None:
+            return
+        self._gen_tono += 1
+        self._gen_mostrada = self.gen_completa = self._gen_tono
+        self._datos[..., :3] = self.sesion.rgb
+        alto, ancho = self.sesion.forma
+        self.lienzo.actualizar((0, 0, ancho, alto))
+
+    # --- salida ---
+
+    def abrir_en(self, id_: str) -> None:
+        if self.sesion is None:
+            return
+        if self.hay_pendiente:
+            self.informar("Se envía la imagen actual: el ajuste sin aplicar no se incluye")
+        self.pedir_abrir_en.emit(id_, self.sesion.documento())
+
+    def exportar_en(self, ruta: str | Path) -> Path | None:
+        if self.sesion is None:
+            return None
+        destino = self.sesion.exportar(ruta)
+        alto, ancho = self.sesion.forma
+        self.informar(f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)")
+        return destino
+
+    def _exportar_dialogo(self) -> None:
+        if self.sesion is None:
+            return
+        ruta_doc = self.sesion.doc.path
+        sugerido = str(ruta_doc.with_name(ruta_doc.stem + "-editada.png"))
+        filtros = ";;".join(f"{f.upper()} (*.{f})" for f in FORMATOS_SALIDA)
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, filtros)
+        if ruta:
+            self.exportar_en(Path(ruta))
+
+    # --- estado ---
+
+    def texto_estado(self) -> str:
+        if self.sesion is None:
+            return ""
+        alto, ancho = self.sesion.forma
+        dpi = self.sesion.dpi
+        cm_ancho = desde_px(ancho, Unidad.CM, dpi, ancho)
+        cm_alto = desde_px(alto, Unidad.CM, dpi, alto)
+        texto = f"{ancho} x {alto} px · {cm_ancho:.2f} x {cm_alto:.2f} cm a {dpi:.0f} DPI · {ancho * alto / 1e6:.1f} MP"
+        if self.modo == "recortar" and self.hay_pendiente:
+            r = self.recorte.rect
+            texto += f" · recorte {r.width():.0f} x {r.height():.0f} px, {self.recorte.angulo:.1f}°"
+        elif self.modo == "tamano" and self.panel_tamano.cambia_algo:
+            nuevo_ancho, nuevo_alto = self.panel_tamano.px
+            texto += f" · nuevo tamaño {nuevo_ancho} x {nuevo_alto} px"
+        return texto
+
+    def _actualizar_estado(self) -> None:
+        hay = self.sesion is not None
+        pendiente = self.hay_pendiente
+        self.accion_exportar.setEnabled(hay)
+        self.boton_abrir_en.setEnabled(hay)
+        self.accion_deshacer.setEnabled(hay and self.sesion.puede_deshacer)
+        self.accion_rehacer.setEnabled(hay and self.sesion.puede_rehacer)
+        self.boton_aplicar.setEnabled(pendiente)
+        self.boton_cancelar.setEnabled(pendiente)
+        self.pila.setEnabled(hay)
+        if hay and self.modo == "tamano":
+            ancho, alto = self.panel_tamano.px
+            self.boton_aplicar.setEnabled(pendiente and ancho * alto <= MAX_PIXELES)
+        self.lienzo.set_interaccion(self._interaccion())
+        self.etiqueta_estado.setText(self.texto_estado())
+
+    def detener(self) -> None:
+        self._vivo.detener()
+

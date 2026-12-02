@@ -60,3 +60,22 @@ def test_muestra_el_equipo_en_la_barra_de_estado(qtbot):
     ventana, _ = _ventana(qtbot)
     ventana.mostrar_equipo("RTX 3050 (8 GB), 16 GB de RAM")
     assert ventana.etiqueta_equipo.text() == "RTX 3050 (8 GB), 16 GB de RAM"
+
+
+def test_una_herramienta_pide_abrir_un_documento_en_otra(qtbot):
+    recibidos = []
+
+    class Receptora(Tool):
+        id = "receptora"
+        nombre = "Receptora"
+
+        def abrir_documento(self, doc):
+            recibidos.append(doc)
+            return True
+
+    uno, receptora = Uno(), Receptora()
+    ventana = MainWindow([uno, receptora])
+    qtbot.addWidget(ventana)
+    uno.pedir_abrir_en.emit("receptora", "documento")
+    assert recibidos == ["documento"] and ventana.actual() is receptora
+    assert Uno().abrir_documento("x") is False

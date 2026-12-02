@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageLoadError, load_image
+from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.vector_session import VectorSession
@@ -298,6 +298,9 @@ class VectorizeTool(Tool):
         except ImageLoadError as exc:
             self.informar(str(exc))
             return False
+        return self.abrir_documento(doc)
+
+    def abrir_documento(self, doc: ImageDoc) -> bool:
         self._vivo.detener()
         self.sesion = VectorSession(doc, self.ajustes_actuales())
         alto, ancho = self.sesion.forma
