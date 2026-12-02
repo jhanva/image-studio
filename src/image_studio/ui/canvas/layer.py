@@ -15,6 +15,16 @@ class ImageLayer(QGraphicsItem):
         self._despues: QImage | None = None
         self._antes: QImage | None = None
         self._mostrar_antes = False
+        self._division: float | None = None
+
+    @property
+    def division(self) -> float | None:
+        """x de la línea del comparador: original a la izquierda, resultado a la derecha."""
+        return self._division
+
+    def set_division(self, x: float | None) -> None:
+        self._division = x
+        self.update()
 
     @property
     def mostrando_antes(self) -> bool:
@@ -47,4 +57,13 @@ class ImageLayer(QGraphicsItem):
         painter.setRenderHint(
             QPainter.RenderHint.SmoothPixmapTransform, painter.worldTransform().m11() < 1.0
         )
-        painter.drawImage(zona, imagen, zona)
+        if self._division is None or self._mostrar_antes or self._antes is None:
+            painter.drawImage(zona, imagen, zona)
+            return
+        caja = self.boundingRect()
+        izquierda = zona.intersected(QRectF(caja.left(), caja.top(), self._division - caja.left(), caja.height()))
+        derecha = zona.intersected(QRectF(self._division, caja.top(), caja.right() - self._division, caja.height()))
+        if not izquierda.isEmpty():
+            painter.drawImage(izquierda, self._antes, izquierda)
+        if not derecha.isEmpty():
+            painter.drawImage(derecha, self._despues, derecha)

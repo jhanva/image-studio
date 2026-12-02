@@ -46,6 +46,7 @@ from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
 from image_studio.tools.halftone.interacciones import Lupa, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
+from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
 from image_studio.ui.widgets import muestra_color
@@ -164,6 +165,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_lupa.setToolTip("Lupa (L): muestra los puntos reales junto al cursor cuando la imagen está reducida")
         self.accion_lupa.toggled.connect(self.lupa.activar)
         self.lienzo.sobrevuelo.connect(self._sobrevuelo)
+        self.comparador = Comparador(self.lienzo)
+        self.accion_comparar = self._accion("Comparar", ["K"], lambda *_: None, marcable=True)
+        self.accion_comparar.setToolTip("Comparar (K): original a la izquierda de la línea, resultado a la derecha")
+        self.accion_comparar.toggled.connect(self.comparador.activar)
         self.accion_mover.setChecked(True)
 
         barra = self.barra
@@ -176,6 +181,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         barra.addAction(self.accion_trama)
         barra.addAction(self.accion_tono)
         barra.addAction(self.accion_lupa)
+        barra.addAction(self.accion_comparar)
         for accion in (self.accion_deshacer, self.accion_rehacer, self.accion_limpiar):
             barra.addAction(accion)
         barra.addSeparator()
@@ -291,6 +297,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
         self._antes = RgbaBuffer(self.sesion.rgb, self.sesion.alpha)
         self.lienzo.set_images(self._vista, self._antes.imagen)
+        if self.accion_comparar.isChecked():
+            self.comparador.activar(True)  # vuelve al medio de la imagen nueva
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
         self.generacion_completa = -1

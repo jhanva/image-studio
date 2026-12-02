@@ -192,3 +192,10 @@ def test_la_lupa_se_oculta_con_zoom_real(abierta, qtbot):
     assert not abierta.lupa.item.isVisible()
     abierta.accion_lupa.setChecked(False)
     assert abierta.lupa.item.scene() is None
+
+
+def test_comparador_en_el_panel(abierta):
+    abierta.accion_comparar.setChecked(True)
+    assert abierta.lienzo.capa.division == pytest.approx(240.0)
+    abierta.accion_comparar.setChecked(False)
+    assert abierta.lienzo.capa.division is None

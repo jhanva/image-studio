@@ -46,3 +46,21 @@ def test_antes_muestra_el_original(qapp):
     capa.set_show_before(True)
     assert capa.mostrando_antes
     assert _render(escena).pixelColor(2, 5) == QColor(255, 0, 0)
+
+
+def test_division_muestra_el_original_a_la_izquierda_y_el_resultado_a_la_derecha():
+    rojo = np.zeros((10, 10, 3), np.uint8)
+    rojo[...] = (255, 0, 0)
+    azul = np.zeros((10, 10, 3), np.uint8)
+    azul[...] = (0, 0, 255)
+    despues, antes = RgbaBuffer(azul, np.ones((10, 10), np.float32)), RgbBuffer(rojo)
+    capa = ImageLayer()
+    capa.set_images(despues.imagen, antes.imagen)
+    escena = QGraphicsScene()
+    escena.addItem(capa)
+    capa.set_division(4.0)
+    imagen = _render(escena)
+    assert imagen.pixelColor(1, 5).getRgb()[:3] == (255, 0, 0)
+    assert imagen.pixelColor(8, 5).getRgb()[:3] == (0, 0, 255)
+    capa.set_division(None)
+    assert _render(escena).pixelColor(1, 5).getRgb()[:3] == (0, 0, 255)

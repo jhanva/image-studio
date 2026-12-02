@@ -57,6 +57,7 @@ class CanvasView(QGraphicsView):
         self._pincel = PincelInteraccion()
         self._modo: InteraccionLienzo | None = None
         self._en_gesto = False
+        self._arrastrando_item = False
         self._espacio = False
         self._paneo: QPointF | None = None
         self._ajedrez = _patron_ajedrez()
@@ -166,6 +167,12 @@ class CanvasView(QGraphicsView):
             self._paneo = evento.position()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             return
+        item = self.itemAt(evento.position().toPoint())
+        if izquierdo and getattr(item, "arrastrable", False):
+            # Los elementos arrastrables (el agarre del comparador) tienen prioridad sobre el modo.
+            self._arrastrando_item = True
+            super().mousePressEvent(evento)
+            return
         if self._modo is not None and self._hay_imagen() and self._modo.presionar(self._punto(evento), evento):
             self._en_gesto = True
             return
@@ -183,6 +190,9 @@ class CanvasView(QGraphicsView):
             barra_h.setValue(barra_h.value() - int(delta.x()))
             barra_v.setValue(barra_v.value() - int(delta.y()))
             return
+        if self._arrastrando_item:
+            super().mouseMoveEvent(evento)
+            return
         if self._en_gesto:
             self._modo.mover(punto, evento)
             return
@@ -194,6 +204,10 @@ class CanvasView(QGraphicsView):
         if self._paneo is not None and evento.button() in (Qt.MouseButton.MiddleButton, Qt.MouseButton.LeftButton):
             self._paneo = None
             self._actualizar_cursor()
+            return
+        if self._arrastrando_item and evento.button() == Qt.MouseButton.LeftButton:
+            self._arrastrando_item = False
+            super().mouseReleaseEvent(evento)
             return
         if self._en_gesto and evento.button() == Qt.MouseButton.LeftButton:
             self._en_gesto = False
