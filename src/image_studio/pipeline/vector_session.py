@@ -7,8 +7,6 @@ se guarda si su generación sigue siendo la actual.
 from __future__ import annotations
 
 import math
-import threading
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +28,7 @@ from image_studio.core.vector.quantize import (
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render, to_svg
 from image_studio.core.vector.trace import Layer, trace
+from image_studio.pipeline.etapas import SesionPorEtapas
 
 MAX_PIXELES_TRAZADO = 4_000_000
 MAX_PIXELES_EXPORTACION = 60_000_000
@@ -52,15 +51,12 @@ def _clave(ajustes: VectorSettings, campos: tuple[str, ...]) -> tuple:
     return tuple(getattr(ajustes, c) for c in campos)
 
 
-class VectorSession:
+class VectorSession(SesionPorEtapas):
     def __init__(self, doc: ImageDoc, ajustes: VectorSettings | None = None):
+        super().__init__()
         self.doc = doc
         self.ajustes = ajustes or VectorSettings()
-        self.contadores: Counter[str] = Counter()
-        self.generacion = 0
         self.ultimo_fondo: Color | None = None
-        self._lock = threading.Lock()
-        self._caches: dict[str, tuple[tuple, object]] = {}
         self._reemplazos: dict[int, Color] = {}
         self._fusiones: dict[int, int] = {}
         rgb = doc.rgb
@@ -97,32 +93,13 @@ class VectorSession:
 
     def base_de(self, mostrado: int) -> int:
         """Índice en la paleta base del color `mostrado` de la paleta compacta del último resultado."""
-        guardada = self._caches.get("cuantizacion")
+        guardada = self._guardada("cuantizacion")
         n = len(guardada[1][0]) if guardada is not None else 0
         return palette_mapping(n, self._fusiones)[mostrado]
 
     def restablecer_paleta(self) -> int:
         self._reemplazos, self._fusiones = {}, {}
         return self.nueva_generacion()
-
-    def nueva_generacion(self) -> int:
-        with self._lock:
-            self.generacion += 1
-            return self.generacion
-
-    def _vigente(self, generacion: int | None) -> bool:
-        return generacion is None or generacion == self.generacion
-
-    def _cache(self, nombre: str, clave: tuple, calcular, generacion: int | None):
-        guardado = self._caches.get(nombre)
-        if guardado is not None and guardado[0] == clave:
-            return guardado[1]
-        valor = calcular()
-        self.contadores[nombre] += 1
-        with self._lock:
-            if self._vigente(generacion):
-                self._caches[nombre] = (clave, valor)
-        return valor
 
     # --- cálculo ---
 
