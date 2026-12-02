@@ -260,3 +260,28 @@ def test_la_vista_cambia_mientras_se_arrastra_la_barra(abierta, qtbot):
     abierta.control_alcance.gesto_fin.emit()
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta.sesion.ajustes.alcance == 30
+
+
+def test_con_cambios_mas_rapidos_que_el_calculo_la_vista_avanza(abierta, qtbot):
+    import time
+
+    abierta.lienzo.zoom_real()
+    abierta.lienzo.zoom(4.0)
+    abierta.lienzo.centerOn(400, 160)
+    render = abierta.sesion.render
+
+    def render_lento(*args, **kwargs):
+        time.sleep(0.05)  # cada cálculo tarda más que el intervalo entre cambios
+        return render(*args, **kwargs)
+
+    abierta.sesion.render = render_lento
+    antes = abierta._datos.copy()
+    abierta.control_alcance.gesto_inicio.emit()
+    for i in range(12):
+        abierta.control_alcance.setValue(90 - 5 * i)
+        qtbot.wait(15)
+    # Antes de terminar los cambios ya se mostró al menos un resultado parcial.
+    assert not np.array_equal(antes, abierta._datos)
+    abierta.control_alcance.gesto_fin.emit()
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    assert abierta.sesion.ajustes.alcance == 35
