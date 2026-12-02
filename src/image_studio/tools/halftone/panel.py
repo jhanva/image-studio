@@ -78,6 +78,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.vista_distancia_lista = False
         self._calculando_distancia = False
         self.generacion_completa = -1
+        self._generacion_mostrada = -1
         self.ultimo_tiempo_ms = 0.0
         self._cargando_controles = False
         # Cálculo en vivo (spec 9.2): la zona visible de inmediato, la imagen completa al calmarse.
@@ -309,6 +310,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
         self.generacion_completa = -1
+        self._generacion_mostrada = -1
         self._datos_distancia = None
         self._vista_distancia = None
         self.vista_distancia_lista = False
@@ -370,13 +372,18 @@ class HalftoneTool(ControlesSemitonos, Tool):
         return self._vivo.ocupado
 
     def _lanzar_parcial(self) -> None:
-        """La zona visible; si se ve casi toda la imagen, la imagen completa."""
-        self._lanzar(self.rect_visible())
+        """La zona visible; si se ve casi toda la imagen, la imagen completa.
+
+        No se abandona a medias aunque lleguen cambios: durante un arrastre continuo los cambios
+        llegan más rápido que los cálculos, y abandonarlos dejaría la vista quieta. Su resultado se
+        muestra si es más nuevo que lo que hay en pantalla (9.2).
+        """
+        self._lanzar(self.rect_visible(), abandonable=False)
 
     def _lanzar_completo(self) -> None:
-        self._lanzar(None)
+        self._lanzar(None, abandonable=True)
 
-    def _lanzar(self, rect: Rect | None) -> None:
+    def _lanzar(self, rect: Rect | None, abandonable: bool) -> None:
         sesion = self.sesion
         if sesion is None:
             self._vivo.terminado()
@@ -385,7 +392,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
         def trabajo():
             inicio = time.perf_counter()
-            resultado = sesion.render(rect, generacion)
+            resultado = sesion.render(rect, generacion if abandonable else None)
             return generacion, rect is None, resultado, (time.perf_counter() - inicio) * 1000
 
         ejecutar(
@@ -395,19 +402,22 @@ class HalftoneTool(ControlesSemitonos, Tool):
         )
 
     def _mostrar(self, sesion, generacion: int, resultado) -> bool:
-        if resultado is None or sesion is not self.sesion or generacion != sesion.generacion:
+        """Copia el resultado a la vista si es de esta sesión y no es más viejo que lo mostrado."""
+        if resultado is None or sesion is not self.sesion or generacion < self._generacion_mostrada:
             return False
         (x0, y0, x1, y1), rgba = resultado
         if self._datos is None or self._datos.shape[:2] != sesion.forma:
             return False
         self._datos[y0:y1, x0:x1] = rgba
         self.lienzo.actualizar((x0, y0, x1, y1))
+        self._generacion_mostrada = generacion
         return True
 
     def _calculo_listo(self, sesion, generacion: int, completo: bool, resultado, tiempo_ms: float) -> None:
         if not isValid(self.lienzo):
             return  # el panel se cerró mientras se calculaba
-        if self._mostrar(sesion, generacion, resultado) and completo:
+        mostrado = self._mostrar(sesion, generacion, resultado)
+        if mostrado and completo and generacion == sesion.generacion:
             self.generacion_completa = generacion
             self.ultimo_tiempo_ms = tiempo_ms
             mensaje = f"Vista previa actualizada en {tiempo_ms:.0f} ms"

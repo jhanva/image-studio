@@ -178,4 +178,24 @@ a `develop`.
 
 ## Mediciones
 
-Pendiente (tarea 14).
+`scripts/bench_interaccion.py`, herramienta real con la imagen sintética de 3600x4800, arrastre
+del control de trama con un evento de ratón cada 16 ms durante 3 s, bajo un bucle de eventos
+real; equipo del autor, 2026-12-02, dos ejecuciones:
+
+| Vista | Actualizaciones en 3 s | Intervalo mediano | p95 | Máximo |
+|---|---|---|---|---|
+| Zoom al 100% (zona de 813x643) | 93 / 109 | 31 / 26 ms | 36 / 36 ms | 55 / 44 ms |
+| Ajustada a la ventana (toda la imagen) | 3 / 3 | 799 / 782 ms | 808 / 808 ms | 809 / 811 ms |
+
+**S27 se cumple** (máximo de 100 ms con la zona de 800x600): unos 35 cuadros por segundo.
+
+La primera medición mostró un defecto de diseño: con eventos cada 16 ms y cálculos de 22 ms,
+cada cambio dejaba viejo al cálculo en curso. `render` lo abandonaba entre etapas y el panel
+descartaba los que terminaban, así que durante un arrastre continuo la vista podía no cambiar
+nunca (con la imagen entera visible no cambió ni una vez en 3 s). Corrección: el cálculo parcial
+no se abandona y la vista muestra cualquier resultado más nuevo que el que está en pantalla; el
+cálculo completo sí se abandona, y "vista al día" solo se marca con la imagen completa de la
+generación actual.
+
+Con la imagen entera visible, el cálculo parcial es la imagen completa (unos 0.8 s); para ver los
+puntos en vivo a ese zoom está la lupa (9.6), que calcula 256x256 px.
