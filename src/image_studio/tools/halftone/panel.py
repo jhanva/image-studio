@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -39,9 +39,8 @@ from image_studio.core.brush import Rect
 from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
-from image_studio.core.halftone.noise import blue_noise_tile
 from image_studio.core.halftone.preview import distance_view
-from image_studio.core.halftone.screen import LADO_RUIDO, grano_estocastico, screen_for
+from image_studio.core.halftone.screen import grano_estocastico, screen_for
 from image_studio.core.halftone.settings import (
     DPI_IMPRESION,
     AlphaMode,
@@ -63,6 +62,7 @@ from image_studio.pipeline.halftone_session import (
 from image_studio.tools.base import Tool
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.widgets import Deslizador, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
@@ -88,46 +88,6 @@ NOMBRES_PATRON = {
 }
 NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
 NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
-
-
-class Deslizador(QWidget):
-    """Barra y casilla numérica sincronizadas; el valor oficial es el de la casilla."""
-
-    def __init__(self, minimo, maximo, paso, decimales=0, sufijo="", parent=None):
-        super().__init__(parent)
-        self._factor = 10**decimales
-        self.casilla = QDoubleSpinBox()
-        self.casilla.setRange(minimo, maximo)
-        self.casilla.setSingleStep(paso)
-        self.casilla.setDecimals(decimales)
-        self.casilla.setSuffix(sufijo)
-        self.casilla.setKeyboardTracking(False)
-        self.barra = QSlider(Qt.Orientation.Horizontal)
-        self.barra.setRange(round(minimo * self._factor), round(maximo * self._factor))
-        self.barra.valueChanged.connect(lambda v: self.casilla.setValue(v / self._factor))
-        self.casilla.valueChanged.connect(self._a_barra)
-        diseno = QHBoxLayout(self)
-        diseno.setContentsMargins(0, 0, 0, 0)
-        diseno.addWidget(self.barra, 1)
-        diseno.addWidget(self.casilla)
-        self.valueChanged = self.casilla.valueChanged
-
-    def _a_barra(self, valor: float) -> None:
-        self.barra.blockSignals(True)
-        self.barra.setValue(round(valor * self._factor))
-        self.barra.blockSignals(False)
-
-    def value(self) -> float:
-        return self.casilla.value()
-
-    def setValue(self, valor: float) -> None:
-        self.casilla.setValue(valor)
-
-
-def _muestra(color: tuple[int, int, int]) -> QPixmap:
-    pixmap = QPixmap(16, 16)
-    pixmap.fill(QColor(*color))
-    return pixmap
 
 
 class HalftoneTool(Tool):
@@ -184,9 +144,6 @@ class HalftoneTool(Tool):
         self.recargar_presets("Camiseta negra")
         self._actualizar_estado()
         self.informar("Abre un diseño (Ctrl+O) o arrástralo aquí")
-        # La baldosa del patrón estocástico tarda en generarse; se prepara en segundo plano para
-        # que elegir ese patrón no espere.
-        ejecutar(blue_noise_tile, LADO_RUIDO, al_terminar=lambda _r: None, al_fallar=lambda _m: None)
 
     # Interfaz
 
@@ -506,8 +463,8 @@ class HalftoneTool(Tool):
         self.etiqueta_minimos.setText(
             f"punto {mm_a_px(ajustes.punto_minimo_mm):.1f} px, hueco {mm_a_px(ajustes.hueco_minimo_mm):.1f} px"
         )
-        self.muestra_knockout.setPixmap(_muestra(self._knockout_mostrado(ajustes)))
-        self.muestra_tinta.setPixmap(_muestra(ajustes.color_tinta))
+        self.muestra_knockout.setPixmap(muestra_color(self._knockout_mostrado(ajustes)))
+        self.muestra_tinta.setPixmap(muestra_color(ajustes.color_tinta))
         self._actualizar_estado()
         self._actualizar_fondo()
         self.programar()
@@ -520,7 +477,7 @@ class HalftoneTool(Tool):
         return knockout_color(ajustes, self.sesion.rgb, self.sesion.alpha)
 
     def _agregar_item_color(self, color) -> None:
-        item = QListWidgetItem(_muestra(color), f"RGB {color[0]}, {color[1]}, {color[2]}")
+        item = QListWidgetItem(muestra_color(color), f"RGB {color[0]}, {color[1]}, {color[2]}")
         item.setData(Qt.ItemDataRole.UserRole, tuple(color))
         self.lista_colores.addItem(item)
 

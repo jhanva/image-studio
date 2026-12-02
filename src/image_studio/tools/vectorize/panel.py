@@ -35,9 +35,9 @@ from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.vector_session import VectorSession
 from image_studio.tools.base import Tool
-from image_studio.tools.halftone.panel import Deslizador, _muestra
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.widgets import Deslizador, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
@@ -288,7 +288,7 @@ class VectorizeTool(Tool):
         for i, color in enumerate(paleta):
             r, g, b = (int(c) for c in color)
             porcentaje = 100.0 * int((indices == i).sum()) / total
-            item = QListWidgetItem(_muestra((r, g, b)), f"#{r:02X}{g:02X}{b:02X}  ({porcentaje:.1f}%)")
+            item = QListWidgetItem(muestra_color((r, g, b)), f"#{r:02X}{g:02X}{b:02X}  ({porcentaje:.1f}%)")
             self.lista_paleta.addItem(item)
         if 0 <= fila < self.lista_paleta.count():
             self.lista_paleta.setCurrentRow(fila)
