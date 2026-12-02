@@ -161,4 +161,26 @@ Suite completa, prueba manual en la app con capturas de cada modo y PR a `develo
 
 ## Mediciones
 
-Pendiente (tarea 13).
+`scripts/bench_editar.py` sobre una imagen sintética de 6000 x 4000 (24 MP) en el equipo de
+referencia (Core i5-10400, 12 hilos), el mejor de varias repeticiones:
+
+| Operación (E11) | Objetivo | Primera versión | Final |
+|---|---|---|---|
+| Tono, zona visible al 100% (1600 x 1000) | <= 100 ms | 186 ms | 51 a 64 ms |
+| Tono, toda la imagen a la vista (reducida a 1.5 MP y ampliada) | <= 100 ms | 384 ms (a 3 MP) | 64 a 77 ms |
+| Aplicar tono y saturación | <= 1 s | 2.77 s | 0.52 a 0.55 s |
+| Mover o girar el marco (transformación y repintado, mediana) | <= 33 ms | 9 ms | 9 a 18 ms |
+| Aplicar recorte con giro (80% de la imagen, 7.5 grados) | <= 1.5 s | 1.33 a 1.98 s | 0.70 s |
+| Aplicar tamaño, reducir a la mitad | <= 1.5 s | 9 ms | 10 a 13 ms |
+| Aplicar tamaño, ampliar a 150% (54 MP) | <= 1.5 s | 0.29 s | 0.29 a 0.46 s |
+
+Lo que llevó tono y recorte al objetivo (mismo resultado, probado en
+`tests/core/test_edit_paralelo.py`):
+
+- Los pesos de las gamas se leen de tablas por matiz cada medio grado en lugar de calcularse por
+  gama y por píxel.
+- Las operaciones de numpy se hacen por franjas de unas 24 000 px, para que los temporales `float32`
+  quepan en la caché, repartidas en bloques entre los hilos (`core/edit/paralelo.py`). Solo con
+  franjas grandes (250 000 px) la ganancia era de 1.4 veces; con franjas que caben en la caché, de
+  3.4 veces sobre una pasada.
+- El recorte gira color premultiplicado y alfa en un solo `warpAffine` de 4 canales.

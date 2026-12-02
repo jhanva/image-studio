@@ -339,8 +339,11 @@ Medido en el equipo de referencia (RTX 3050 de 8 GB, Core i5-10400, 16 GB de RAM
 | Quitar fondo, BiRefNet liviano en CPU | unos 13 a 15 s por foto |
 | Semitonos, diseño de 3600x4800, cambio de control hasta la imagen completa | 0.9 a 1.3 s |
 | Semitonos, zona visible al 100% | 0.19 s |
+| Editar, foto de 24 MP: vista previa de tono y saturación | 0.05 a 0.08 s |
+| Editar, foto de 24 MP: aplicar tono y saturación, recorte con giro o tamaño | 0.5, 0.7 y menos de 0.5 s |
 
-`scripts/benchmark.py` mide el quitafondos y `scripts/bench_halftone.py` las etapas del semitono.
+`scripts/benchmark.py` mide el quitafondos, `scripts/bench_halftone.py` las etapas del semitono y
+`scripts/bench_editar.py` los modos de Editar.
 En equipos con menos núcleos los tiempos de CPU suben.
 
 ## Datos del usuario
@@ -372,7 +375,7 @@ src/image_studio/
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
 tests/                    pruebas por capa; tests/golden para el set de calidad privado
-scripts/                  build.ps1, benchmark.py, bench_halftone.py
+scripts/                  build.ps1, benchmark.py, bench_halftone.py, bench_editar.py
 packaging/                PyInstaller (image_studio.spec), Inno Setup (instalador.iss), lanzador
 docs/
   spec.md                 diseño del MVP de quitar fondos
