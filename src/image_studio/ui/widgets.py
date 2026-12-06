@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPixmap
-from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QSlider, QWidget
+from PySide6.QtWidgets import (
+    QDoubleSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class Deslizador(QWidget):
@@ -48,6 +57,70 @@ class Deslizador(QWidget):
 
     def setValue(self, valor: float) -> None:
         self.casilla.setValue(valor)
+
+
+class GrupoPlegable(QFrame):
+    """Grupo de controles con un título que pliega o despliega su contenido.
+
+    Plegar solo oculta: los controles conservan su valor. `set_marca` muestra un punto junto al
+    título, para avisar de un ajuste modificado dentro de un grupo plegado.
+    """
+
+    plegado_cambio = Signal(bool)
+
+    def __init__(self, titulo: str, plegado: bool = False, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.boton_titulo = QToolButton()
+        self.boton_titulo.setText(titulo)
+        self.boton_titulo.setAutoRaise(True)
+        self.boton_titulo.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        fuente = self.boton_titulo.font()
+        fuente.setBold(True)
+        self.boton_titulo.setFont(fuente)
+        self.boton_titulo.clicked.connect(lambda: self.set_plegado(not self._plegado))
+        self.marca = QLabel()
+        self.marca.setFixedSize(8, 8)
+        self.marca.setStyleSheet("background: palette(highlight); border-radius: 4px;")
+        self.marca.setToolTip("Hay ajustes distintos del preset en este grupo")
+        self.marca.hide()
+        cabecera = QHBoxLayout()
+        cabecera.setContentsMargins(0, 0, 0, 0)
+        cabecera.addWidget(self.boton_titulo)
+        cabecera.addWidget(self.marca)
+        cabecera.addStretch(1)
+        self._contenido = QWidget()
+        diseno = QVBoxLayout(self)
+        diseno.setContentsMargins(4, 2, 4, 4)
+        diseno.setSpacing(2)
+        diseno.addLayout(cabecera)
+        diseno.addWidget(self._contenido)
+        self._plegado = not plegado
+        self.set_plegado(plegado)
+
+    def titulo(self) -> str:
+        return self.boton_titulo.text()
+
+    def contenido(self) -> QWidget:
+        """El widget donde se ponen los controles (con su propio layout)."""
+        return self._contenido
+
+    def plegado(self) -> bool:
+        return self._plegado
+
+    def set_plegado(self, plegado: bool) -> None:
+        if plegado == self._plegado:
+            return
+        self._plegado = plegado
+        self._contenido.setHidden(plegado)
+        self.boton_titulo.setArrowType(Qt.ArrowType.RightArrow if plegado else Qt.ArrowType.DownArrow)
+        self.plegado_cambio.emit(plegado)
+
+    def tiene_marca(self) -> bool:
+        return not self.marca.isHidden()
+
+    def set_marca(self, visible: bool) -> None:
+        self.marca.setVisible(visible)
 
 
 def muestra_color(color: tuple[int, int, int], lado: int = 16) -> QPixmap:
