@@ -21,7 +21,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -260,10 +262,13 @@ class ControlesSemitonos:
         disposicion.setContentsMargins(0, 0, 0, 0)
         disposicion.setSpacing(2)
         self.grupo_lpi = QButtonGroup(fila)
-        self.botones_lpi: dict[int, QPushButton] = {}
+        self.botones_lpi: dict[int, QToolButton] = {}
         for valor in FRECUENCIAS_LPI:
-            boton = QPushButton(str(valor))
+            # QToolButton y no QPushButton: el mínimo de ancho de este último no cabe seis veces en el panel.
+            boton = QToolButton()
+            boton.setText(str(valor))
             boton.setCheckable(True)
+            boton.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             boton.setToolTip(f"{valor} LPI")
             boton.clicked.connect(lambda _=False, v=valor: self.control_lpi.setValue(v))
             self.grupo_lpi.addButton(boton)

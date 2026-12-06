@@ -369,3 +369,14 @@ def test_s41_marca_de_ajustes_ocultos(herramienta):
     assert not herramienta.grupos["Limpieza"].tiene_marca()
     herramienta.fijar_ajustes(brillo=10)
     assert herramienta.grupos["Tono"].tiene_marca()
+
+
+def test_los_botones_de_frecuencia_no_ensanchan_el_panel(herramienta):
+    """El panel tiene ancho fijo: la fila de seis botones no debe ser lo que fija su ancho mínimo.
+
+    Se compara con los otros grupos porque las métricas de fuente de la plataforma offscreen de las
+    pruebas no son las de Windows.
+    """
+    anchos = {nombre: grupo.minimumSizeHint().width() for nombre, grupo in herramienta.grupos.items()}
+    trama = anchos.pop("Trama")
+    assert trama <= max(anchos.values())
