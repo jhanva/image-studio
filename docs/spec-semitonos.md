@@ -684,8 +684,130 @@ hacia afuera fija la tolerancia (1% cada 3 px de pantalla, de 0 a 50%):
 - Modos del lienzo para Vectorizar y Quitar fondo, salvo el cálculo en vivo en Vectorizar.
 - Ajuste directo de la tolerancia del fondo sólido (sigue en el panel).
 
-## 10. Siguiente paso
+## 10. Ampliación: flujo rápido
+
+Estado: borrador para aprobación. Fecha: 2026-12-06.
+
+### 10.1 Motivo
+
+La herramienta ya cubre lo que ofrece la referencia de mercado (sección 1) y bastante más, pero
+el camino corto no es evidente. En la referencia, el caso habitual son dos acciones: abrir el arte
+y exportar, porque el color de fondo se elimina solo. Aquí:
+
+- El preset inicial es **Camiseta negra**: elimina negro y deja apagado **Quitar el fondo sólido**.
+  Con un arte sobre fondo de color (por ejemplo, un cielo azul), la primera vista previa trama el
+  fondo en lugar de quitarlo, y la persona tiene que saber qué casilla activar y qué color elegir.
+- El panel muestra unos 30 controles en 9 grupos a la vez. Los esenciales (color a eliminar,
+  frecuencia, alcance, peso) quedan mezclados con los de ajuste fino y producción (punto mínimo,
+  desgaste, semilla).
+- La frecuencia solo se cambia con una barra de 10 a 85 LPI o con el control de trama (9.4).
+  Las frecuencias habituales en DTF son pocas y conviene tenerlas a un clic.
+
+Esta ampliación agrega un preset de fondo automático que pasa a ser el inicial (10.2), botones de
+frecuencia (10.3) y grupos plegables en el panel (10.4). No cambia el algoritmo: con los mismos
+ajustes, la salida es idéntica.
+
+### 10.2 Preset "Fondo automático"
+
+Preset incluido nuevo en `HALFTONE_PRESETS`:
+
+| Ajuste | Valor |
+|---|---|
+| Color a eliminar | `auto` (negro o blanco, el más cercano al color medio del marco, 3.4) |
+| Quitar fondo sólido | sí |
+| Resto | valores por defecto de 3.4 |
+
+- Pasa a ser el **preset inicial** de la herramienta y el que se vuelve a seleccionar al borrar un
+  preset propio (hoy, en los dos casos, **Camiseta negra**). Los cuatro presets incluidos
+  actuales no cambian.
+- Con un arte sobre fondo sólido, abrir y exportar da el resultado sin tocar nada: el fondo se
+  elimina por inundación desde el borde (3.3) y el resto se trama contra negro o blanco según el
+  marco.
+- Con una imagen sin fondo sólido (una foto sin recortar) o con el fondo ya transparente, la
+  limpieza no elimina nada y lo informa (3.8); el color a eliminar automático vale negro si el
+  marco no tiene píxeles opacos. El comportamiento es el de hoy con esos ajustes.
+- La vista Camiseta usa, como hoy, el color a eliminar resuelto (`_knockout_mostrado`) mientras la
+  persona no elija otro.
+
+No se agrega un modo nuevo de color a eliminar: tomar el color del fondo como color de la
+camiseta mezclaría dos decisiones distintas (qué se quita y sobre qué se imprime) y ya existe el
+cuentagotas para elegirlo.
+
+### 10.3 Botones de frecuencia
+
+Una fila de botones en el grupo Trama, bajo la barra **Frecuencia**: **20**, **25**, **30**,
+**35**, **40** y **45** LPI.
+
+- Un clic fija el LPI pedido en ese valor, igual que mover la barra: lanza el cálculo en vivo
+  (9.2) y la etiqueta **Efectiva** muestra el valor tras ajustar a la rejilla.
+- El botón cuyo valor coincide con el LPI pedido aparece marcado; con cualquier otro valor
+  (barra o control de trama) ninguno lo está. Son botones exclusivos y marcables (`QButtonGroup`)
+  que siguen al valor y no guardan estado propio.
+- En el patrón Estocástico se deshabilitan junto con la barra, el ángulo y el ajuste a la rejilla
+  (8.5).
+
+### 10.4 Grupos plegables
+
+Componente compartido nuevo `ui/widgets.py` `GrupoPlegable`: un título con una flecha que pliega
+o despliega su contenido con un clic, con la misma apariencia de grupo que `QGroupBox`.
+
+El grupo Degradado se divide en dos y el panel queda así:
+
+| Grupo | Contenido | Estado inicial |
+|---|---|---|
+| Preset | sin cambios | siempre visible (no plegable) |
+| Color a eliminar | sin cambios | desplegado |
+| Limpieza | sin cambios | desplegado |
+| Trama | frecuencia, botones (10.3), ángulo, rejilla, efectiva, patrón | desplegado |
+| **Degradado** | alcance, peso, tinta y color de tinta | desplegado |
+| **Ajuste fino** (nuevo) | descartar puntos, semitransparentes, bordes limpios, restaurar color, punto y hueco mínimos | plegado |
+| Tono | sin cambios | plegado |
+| Desgaste | sin cambios | plegado |
+| Impresión | sin cambios | desplegado |
+| Borradores | sin cambios | plegado |
+
+- Plegar un grupo solo lo oculta: sus controles conservan su valor y siguen aplicándose.
+- Un grupo plegado con algún valor distinto del preset activo muestra un punto junto al título,
+  para que un ajuste oculto no pase desapercibido. Se compara con `preset_activo()`; sin preset
+  activo (ajustes modificados a mano), con los valores por defecto de 3.4.
+- El estado plegado o desplegado dura lo que la sesión de la app; no se guarda entre ejecuciones.
+- Los atajos y las interacciones del lienzo no dependen de que su grupo esté desplegado: por
+  ejemplo, el modo Tono (A) cambia alcance y peso aunque Degradado esté plegado.
+
+### 10.5 Cambios en datos e interfaz
+
+| Lugar | Cambio |
+|---|---|
+| `pipeline/halftone_presets.py` | Preset **Fondo automático** y constante del preset inicial, usada al abrir la herramienta y al borrar un preset |
+| `ui/widgets.py` | `GrupoPlegable` |
+| `tools/halftone/controles.py` | Botones de frecuencia; grupo Ajuste fino; grupos plegables con su indicador de valores modificados |
+| `tools/halftone/panel.py` | Preset inicial y habilitación de los botones de frecuencia junto a la barra de LPI |
+
+`HalftoneSettings`, `core/halftone` y la caché no cambian. Ninguna otra herramienta cambia.
+
+### 10.6 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S36 | Preset inicial | Al crear la herramienta, el preset seleccionado es Fondo automático y los ajustes valen `knockout = auto` y `quitar_fondo = True`, con el resto por defecto; al borrar un preset propio se vuelve a seleccionar |
+| S37 | Dos acciones | Arte sintético sobre fondo sólido de color medio: con el preset inicial, la exportación no tiene tinta en ningún píxel del fondo y sí en el arte |
+| S38 | Sin regresión | Con los ajustes de cualquiera de los cuatro presets anteriores, la salida es idéntica píxel a píxel a la de 0.9.0 |
+| S39 | Botones de frecuencia | Un clic en 30 deja el LPI pedido en 30 y marca solo ese botón; con 33 en la barra no hay ninguno marcado; en Estocástico están deshabilitados |
+| S40 | Plegar no cambia ajustes | Plegar y desplegar todos los grupos deja `ajustes_actuales()` igual |
+| S41 | Indicador | Cambiar el desgaste con su grupo plegado muestra el punto en Desgaste; volver al valor del preset lo quita |
+| S42 | Interfaz existente | Las pruebas actuales del panel de Semitonos pasan, adaptadas solo al nuevo preset inicial donde lo asumían |
+
+### 10.7 Excluido de esta ampliación
+
+- Un modo "simple" que oculte controles o un asistente paso a paso: los grupos plegables cubren la
+  necesidad sin dos interfaces que mantener.
+- Recordar el preset elegido o el estado de los grupos entre ejecuciones.
+- Tomar el color del fondo como color de la camiseta (ver 10.2).
+- Botones de valores fijos para otros controles (ángulo, alcance, peso).
+- Exportación JPG o WebP (sigue excluida, 4).
+
+## 11. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
-`plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0), 8 (implementada en 0.8.0) y
-9 se planifican aparte.
+`plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0), 8 (implementada en 0.8.0),
+9 (implementada en 0.9.0) y 10 se planifican aparte.
