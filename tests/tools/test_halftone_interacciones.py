@@ -146,6 +146,15 @@ def test_tono_horizontal_alcance_y_vertical_peso(abierta, qtbot):
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
 
 
+def test_tono_funciona_con_su_grupo_plegado(abierta):
+    abierta.grupos["Degradado"].set_plegado(True)
+    abierta.control_alcance.setValue(50)
+    abierta.accion_tono.trigger()
+    _arrastre(abierta, 40, -30)
+    a = abierta.ajustes_actuales()
+    assert (a.alcance, a.peso) == (60.0, 10.0)
+
+
 def test_tono_con_alt_brillo_y_contraste_y_shift_fino(abierta):
     abierta.control_alcance.setValue(50)
     abierta.accion_tono.trigger()

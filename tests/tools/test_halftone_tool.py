@@ -330,3 +330,42 @@ def test_s39_botones_de_frecuencia(herramienta):
     assert not any(boton.isEnabled() for boton in herramienta.botones_lpi.values())
     herramienta.combo_patron.setCurrentIndex(herramienta.combo_patron.findData(Pattern.REDONDO.value))
     assert all(boton.isEnabled() for boton in herramienta.botones_lpi.values())
+
+
+def test_grupos_plegables_y_su_estado_inicial(herramienta):
+    titulos = [grupo.titulo() for grupo in herramienta.grupos.values()]
+    assert titulos == [
+        "Color a eliminar (color de la camiseta)", "Limpieza", "Trama", "Degradado", "Ajuste fino",
+        "Tono", "Desgaste", "Impresión", "Borradores",
+    ]
+    plegados = {nombre for nombre, grupo in herramienta.grupos.items() if grupo.plegado()}
+    assert plegados == {"Ajuste fino", "Tono", "Desgaste", "Borradores"}
+    fino = herramienta.grupos["Ajuste fino"].contenido()
+    assert herramienta.control_descartar.parent() is fino and herramienta.control_punto.parent() is fino
+    degradado = herramienta.grupos["Degradado"].contenido()
+    assert herramienta.control_alcance.parent() is degradado and herramienta.combo_tinta.parent() is degradado
+
+
+def test_s40_plegar_no_cambia_los_ajustes(herramienta):
+    herramienta.control_desgaste.setValue(20)
+    antes = herramienta.ajustes_actuales()
+    for grupo in herramienta.grupos.values():
+        grupo.set_plegado(not grupo.plegado())
+    assert herramienta.ajustes_actuales() == antes
+    for grupo in herramienta.grupos.values():
+        grupo.set_plegado(not grupo.plegado())
+    assert herramienta.ajustes_actuales() == antes
+
+
+def test_s41_marca_de_ajustes_ocultos(herramienta):
+    assert not any(grupo.tiene_marca() for grupo in herramienta.grupos.values())
+    herramienta.control_desgaste.setValue(25)
+    assert herramienta.grupos["Desgaste"].tiene_marca()
+    assert not herramienta.grupos["Tono"].tiene_marca()
+    herramienta.control_desgaste.setValue(0)
+    assert not herramienta.grupos["Desgaste"].tiene_marca()
+    herramienta.aplicar_preset("Camiseta negra")
+    # Camiseta negra no quita el fondo; comparado con ese preset, Limpieza queda sin marca.
+    assert not herramienta.grupos["Limpieza"].tiene_marca()
+    herramienta.fijar_ajustes(brillo=10)
+    assert herramienta.grupos["Tono"].tiene_marca()

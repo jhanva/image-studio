@@ -217,6 +217,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.muestra_knockout.setPixmap(muestra_color(self._knockout_mostrado(ajustes)))
         self.muestra_tinta.setPixmap(muestra_color(ajustes.color_tinta))
         self._marcar_frecuencia(ajustes.lpi)
+        self._marcar_grupos(ajustes)
         self._actualizar_estado()
         self._actualizar_fondo()
         self.programar()
@@ -252,6 +253,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def aplicar_preset(self, nombre: str) -> None:
         ajustes = self._presets.todos().get(nombre)
         if ajustes is not None:
+            # El combo debe nombrar el preset antes de cargarlo: la marca de los grupos lo compara.
+            self.combo_preset.setCurrentText(nombre)
             self.cargar_ajustes(ajustes)
         self.boton_borrar_preset.setEnabled(nombre not in HALFTONE_PRESETS)
 
