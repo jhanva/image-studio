@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -54,6 +55,7 @@ NOMBRES_PATRON = {
     Pattern.ANILLO: "Anillo",
     Pattern.ESTOCASTICO: "Estocástico (sin rejilla)",
 }
+FRECUENCIAS_LPI = (20, 25, 30, 35, 40, 45)
 NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
 NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
 
@@ -139,6 +141,7 @@ class ControlesSemitonos:
         self.etiqueta_trama = QLabel()
         self.combo_patron = self._combo(NOMBRES_PATRON)
         forma.addRow("Frecuencia", self.control_lpi)
+        forma.addRow("", self._crear_botones_lpi())
         forma.addRow("Ángulo", self.control_angulo)
         forma.addRow(self.casilla_rejilla)
         forma.addRow("Efectiva", self.etiqueta_trama)
@@ -233,6 +236,30 @@ class ControlesSemitonos:
         columna.addWidget(grupo)
         columna.addStretch(1)
         return panel
+
+    def _crear_botones_lpi(self) -> QWidget:
+        """Frecuencias habituales a un clic (spec 10.3). Siguen al LPI pedido, sin estado propio."""
+        fila = QWidget()
+        disposicion = QHBoxLayout(fila)
+        disposicion.setContentsMargins(0, 0, 0, 0)
+        disposicion.setSpacing(2)
+        self.grupo_lpi = QButtonGroup(fila)
+        self.botones_lpi: dict[int, QPushButton] = {}
+        for valor in FRECUENCIAS_LPI:
+            boton = QPushButton(str(valor))
+            boton.setCheckable(True)
+            boton.setToolTip(f"{valor} LPI")
+            boton.clicked.connect(lambda _=False, v=valor: self.control_lpi.setValue(v))
+            self.grupo_lpi.addButton(boton)
+            self.botones_lpi[valor] = boton
+            disposicion.addWidget(boton)
+        return fila
+
+    def _marcar_frecuencia(self, lpi: float) -> None:
+        self.grupo_lpi.setExclusive(False)
+        for valor, boton in self.botones_lpi.items():
+            boton.setChecked(lpi == valor)
+        self.grupo_lpi.setExclusive(True)
 
     def ajustes_actuales(self) -> HalftoneSettings:
         colores = tuple(

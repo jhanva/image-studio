@@ -216,6 +216,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         )
         self.muestra_knockout.setPixmap(muestra_color(self._knockout_mostrado(ajustes)))
         self.muestra_tinta.setPixmap(muestra_color(ajustes.color_tinta))
+        self._marcar_frecuencia(ajustes.lpi)
         self._actualizar_estado()
         self._actualizar_fondo()
         self.programar()
@@ -694,7 +695,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.boton_elegir_tinta.setEnabled(unica)
         self.boton_tomar_tinta.setEnabled(hay and unica)
         rejilla = self.combo_patron.currentData() != Pattern.ESTOCASTICO.value
-        for control in (self.control_lpi, self.control_angulo, self.casilla_rejilla):
+        for control in (self.control_lpi, self.control_angulo, self.casilla_rejilla, *self.botones_lpi.values()):
             control.setEnabled(rejilla)
         self.accion_distancia.setEnabled(hay)
         cuentagotas = self._cuentagotas is not None

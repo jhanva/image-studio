@@ -310,3 +310,23 @@ def test_con_cambios_mas_rapidos_que_el_calculo_la_vista_avanza(abierta, qtbot):
     abierta.control_alcance.gesto_fin.emit()
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta.sesion.ajustes.alcance == 35
+
+
+def _marcados(tool) -> list[int]:
+    return [valor for valor, boton in tool.botones_lpi.items() if boton.isChecked()]
+
+
+def test_s39_botones_de_frecuencia(herramienta):
+    assert list(herramienta.botones_lpi) == [20, 25, 30, 35, 40, 45]
+    assert _marcados(herramienta) == [35]
+    herramienta.botones_lpi[30].click()
+    assert herramienta.ajustes_actuales().lpi == 30
+    assert _marcados(herramienta) == [30]
+    herramienta.control_lpi.setValue(33)
+    assert _marcados(herramienta) == []
+    herramienta.fijar_ajustes(lpi=45)  # como el control de trama del lienzo
+    assert _marcados(herramienta) == [45]
+    herramienta.combo_patron.setCurrentIndex(herramienta.combo_patron.findData(Pattern.ESTOCASTICO.value))
+    assert not any(boton.isEnabled() for boton in herramienta.botones_lpi.values())
+    herramienta.combo_patron.setCurrentIndex(herramienta.combo_patron.findData(Pattern.REDONDO.value))
+    assert all(boton.isEnabled() for boton in herramienta.botones_lpi.values())
