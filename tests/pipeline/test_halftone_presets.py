@@ -3,13 +3,15 @@ import json
 import pytest
 
 from image_studio.core.halftone.settings import HalftoneSettings, KnockoutMode, Pattern, TintMode
-from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
+from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.presets_store import PresetStore
 
 
 def test_incluidos():
     todos = HalftonePresetStore().todos()
-    assert list(todos) == ["Camiseta negra", "Camiseta blanca", "Una tinta blanca", "Una tinta negra"]
+    assert list(todos) == [
+        "Fondo automático", "Camiseta negra", "Camiseta blanca", "Una tinta blanca", "Una tinta negra",
+    ]
     assert todos["Camiseta blanca"].knockout is KnockoutMode.BLANCO
     blanca, negra = todos["Una tinta blanca"], todos["Una tinta negra"]
     assert (blanca.knockout, blanca.tinta, blanca.color_tinta) == (KnockoutMode.NEGRO, TintMode.UNICA, (255, 255, 255))
@@ -17,6 +19,12 @@ def test_incluidos():
     for nombre in todos:
         with pytest.raises(ValueError):
             HalftonePresetStore().borrar(nombre)
+
+
+def test_fondo_automatico_es_el_inicial():
+    assert PRESET_INICIAL == "Fondo automático"
+    esperado = HalftoneSettings(knockout=KnockoutMode.AUTO, quitar_fondo=True)
+    assert HalftonePresetStore().todos()[PRESET_INICIAL] == esperado
 
 
 def test_guardar_releer_y_borrar(tmp_path):

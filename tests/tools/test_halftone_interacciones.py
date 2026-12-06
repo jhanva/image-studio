@@ -38,6 +38,8 @@ def abierta(qtbot, tmp_path):
     qtbot.addWidget(tool)
     tool.resize(1100, 700)
     tool.show()
+    # Las pruebas suponen la camiseta negra sin quitar el fondo sólido.
+    tool.aplicar_preset("Camiseta negra")
     assert tool.abrir(_diseno(tmp_path / "diseño.png"))
     qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
     return tool

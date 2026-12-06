@@ -41,7 +41,7 @@ from image_studio.core.halftone.settings import (
     mm_a_px,
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
-from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
+from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
@@ -109,7 +109,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         diseno.addWidget(desplazable)
         diseno.addLayout(derecha, 1)
         self._crear_barra()
-        self.recargar_presets("Camiseta negra")
+        self.recargar_presets(PRESET_INICIAL)
         self._actualizar_estado()
         self.informar("Abre un diseño (Ctrl+O) o arrástralo aquí")
 
@@ -269,7 +269,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         except ValueError as exc:
             self.informar(str(exc))
             return
-        self.recargar_presets("Camiseta negra")
+        self.recargar_presets(PRESET_INICIAL)
 
     def _guardar_preset_dialogo(self) -> None:
         nombre, ok = QInputDialog.getText(self, "Guardar preset", "Nombre del preset:")

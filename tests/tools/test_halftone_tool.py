@@ -39,7 +39,9 @@ def test_estado_inicial(herramienta):
     assert herramienta.id == "semitonos" and herramienta.nombre == "Semitonos"
     assert herramienta.sesion is None
     assert not herramienta.accion_exportar.isEnabled()
-    assert herramienta.combo_preset.currentText() == "Camiseta negra"
+    assert herramienta.combo_preset.currentText() == "Fondo automático"
+    ajustes = herramienta.ajustes_actuales()
+    assert ajustes.knockout is KnockoutMode.AUTO and ajustes.quitar_fondo
     assert "35.1 LPI a 20.6°" in herramienta.etiqueta_trama.text()
 
 
@@ -129,6 +131,29 @@ def test_presets_propios(abierta):
     assert abierta.control_lpi.value() == 45
     abierta.borrar_preset("Mío")
     assert abierta.combo_preset.findText("Mío") < 0
+    assert abierta.combo_preset.currentText() == "Fondo automático"
+    assert abierta.ajustes_actuales() == HalftonePresetStore().todos()["Fondo automático"]
+
+
+def test_s37_abrir_y_exportar_quita_un_fondo_de_color(herramienta, tmp_path, qtbot):
+    alto, ancho = 300, 300
+    rgb = np.empty((alto, ancho, 3), np.uint8)
+    rgb[:] = (70, 130, 200)
+    y, x = np.mgrid[0:alto, 0:ancho]
+    circulo = (x - 150) ** 2 + (y - 150) ** 2 < 90**2
+    rgb[circulo & (x < 150)] = (230, 40, 40)
+    rgb[circulo & (x >= 150)] = (250, 220, 60)
+    rgb[circulo & (y > 190)] = (20, 20, 20)
+    ruta = tmp_path / "cielo.png"
+    Image.fromarray(rgb).save(ruta)
+    assert herramienta.abrir(ruta)
+    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=15000)
+    salida = herramienta.exportar_en(tmp_path / "salida.png")
+    with Image.open(salida) as imagen:
+        alfa = np.asarray(imagen.convert("RGBA"))[..., 3]
+    fondo = (x - 150) ** 2 + (y - 150) ** 2 > 95**2
+    assert not alfa[fondo].any()
+    assert alfa[circulo].any()
 
 
 def test_exportar(abierta, tmp_path, qtbot):
