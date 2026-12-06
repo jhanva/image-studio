@@ -686,7 +686,7 @@ hacia afuera fija la tolerancia (1% cada 3 px de pantalla, de 0 a 50%):
 
 ## 10. Ampliación: flujo rápido
 
-Estado: borrador para aprobación. Fecha: 2026-12-06.
+Estado: aprobada. Fecha: 2026-12-06.
 
 ### 10.1 Motivo
 
@@ -717,6 +717,7 @@ Preset incluido nuevo en `HALFTONE_PRESETS`:
 | Quitar fondo sólido | sí |
 | Resto | valores por defecto de 3.4 |
 
+- Aparece primero en la lista de presets.
 - Pasa a ser el **preset inicial** de la herramienta y el que se vuelve a seleccionar al borrar un
   preset propio (hoy, en los dos casos, **Camiseta negra**). Los cuatro presets incluidos
   actuales no cambian.
