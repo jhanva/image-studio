@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -20,7 +21,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -33,7 +36,7 @@ from image_studio.core.halftone.settings import (
     TintMode,
 )
 from image_studio.pipeline.halftone_session import ANCHO_MAX_PULGADAS, ANCHO_MIN_PULGADAS
-from image_studio.ui.widgets import Deslizador
+from image_studio.ui.widgets import Deslizador, GrupoPlegable
 
 
 NOMBRES_KNOCKOUT = {
@@ -53,6 +56,20 @@ NOMBRES_PATRON = {
     Pattern.CRUZ: "Cruz",
     Pattern.ANILLO: "Anillo",
     Pattern.ESTOCASTICO: "Estocástico (sin rejilla)",
+}
+FRECUENCIAS_LPI = (20, 25, 30, 35, 40, 45)
+# Campos de `HalftoneSettings` de cada grupo, para la marca de ajustes ocultos. Impresión y
+# Borradores no tienen campos de ajustes.
+CAMPOS_POR_GRUPO = {
+    "Color a eliminar": ("knockout", "color_elegido"),
+    "Limpieza": ("quitar_fondo", "fondo_interior", "colores_borrar", "tolerancia", "encoger_px"),
+    "Trama": ("lpi", "angulo", "ajustar_rejilla", "patron"),
+    "Degradado": ("alcance", "peso", "tinta", "color_tinta"),
+    "Ajuste fino": (
+        "descartar", "semitransparencia", "bordes_limpios_px", "restaurar", "punto_minimo_mm", "hueco_minimo_mm",
+    ),
+    "Tono": ("brillo", "contraste"),
+    "Desgaste": ("desgaste", "escala_desgaste_mm", "semilla"),
 }
 NOMBRES_ALFA = {AlphaMode.TRAMAR: "Tramarlos", AlphaMode.CORTAR: "Corte al 50%"}
 NOMBRES_TINTA = {TintMode.ORIGINAL: "Color original", TintMode.UNICA: "Tinta única"}
@@ -95,8 +112,9 @@ class ControlesSemitonos:
         fila.addWidget(self.boton_borrar_preset)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Color a eliminar (color de la camiseta)")
-        forma = QFormLayout(grupo)
+        self.grupos: dict[str, GrupoPlegable] = {}
+
+        forma = self._grupo(columna, "Color a eliminar", "Color a eliminar (color de la camiseta)")
         self.combo_knockout = self._combo(NOMBRES_KNOCKOUT)
         self.boton_tomar_knockout = QPushButton("Tomar del arte")
         self.boton_tomar_knockout.clicked.connect(lambda: self.activar_cuentagotas("knockout"))
@@ -106,10 +124,8 @@ class ControlesSemitonos:
         fila.addWidget(self.muestra_knockout)
         fila.addWidget(self.boton_tomar_knockout)
         forma.addRow(fila)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Limpieza")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Limpieza")
         self.casilla_fondo = self._casilla("Quitar el fondo sólido alrededor del arte")
         self.casilla_interior = self._casilla("Quitar también ese color dentro del arte")
         self.lista_colores = QListWidget()
@@ -129,50 +145,23 @@ class ControlesSemitonos:
         forma.addRow(fila)
         forma.addRow("Tolerancia", self.control_tolerancia)
         forma.addRow("Encoger borde", self.control_encoger)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Trama")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Trama")
         self.control_lpi = self._deslizador(10, 85, 1, sufijo=" LPI")
         self.control_angulo = self._deslizador(0, 180, 0.5, decimales=1, sufijo=" °")
         self.casilla_rejilla = self._casilla("Ajustar a la rejilla (sin moiré)")
         self.etiqueta_trama = QLabel()
         self.combo_patron = self._combo(NOMBRES_PATRON)
         forma.addRow("Frecuencia", self.control_lpi)
+        forma.addRow("", self._crear_botones_lpi())
         forma.addRow("Ángulo", self.control_angulo)
         forma.addRow(self.casilla_rejilla)
         forma.addRow("Efectiva", self.etiqueta_trama)
         forma.addRow("Patrón", self.combo_patron)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Tono")
-        forma = QFormLayout(grupo)
-        self.control_brillo = self._deslizador(-100, 100, 1)
-        self.control_contraste = self._deslizador(-100, 100, 1)
-        forma.addRow("Brillo", self.control_brillo)
-        forma.addRow("Contraste", self.control_contraste)
-        columna.addWidget(grupo)
-
-        grupo = QGroupBox("Degradado")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Degradado")
         self.control_alcance = self._deslizador(1, 100, 1, sufijo=" %")
         self.control_peso = self._deslizador(-100, 100, 1)
-        self.control_descartar = self._deslizador(0, 20, 0.5, decimales=1, sufijo=" %")
-        self.combo_alfa = self._combo(NOMBRES_ALFA)
-        self.control_bordes = self._deslizador(0, 10, 1, sufijo=" px")
-        self.control_restaurar = self._deslizador(0, 100, 1, sufijo=" %")
-        forma.addRow("Alcance", self.control_alcance)
-        forma.addRow("Peso del punto", self.control_peso)
-        forma.addRow("Descartar puntos", self.control_descartar)
-        forma.addRow("Semitransparentes", self.combo_alfa)
-        forma.addRow("Bordes limpios", self.control_bordes)
-        forma.addRow("Restaurar color", self.control_restaurar)
-        self.control_punto = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
-        self.control_hueco = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
-        self.etiqueta_minimos = QLabel()
-        forma.addRow("Punto mínimo", self.control_punto)
-        forma.addRow("Hueco mínimo", self.control_hueco)
-        forma.addRow("Equivale a", self.etiqueta_minimos)
         self.combo_tinta = self._combo(NOMBRES_TINTA)
         self.muestra_tinta = QLabel()
         self.boton_elegir_tinta = QPushButton("Elegir...")
@@ -183,12 +172,34 @@ class ControlesSemitonos:
         fila.addWidget(self.muestra_tinta)
         fila.addWidget(self.boton_elegir_tinta, 1)
         fila.addWidget(self.boton_tomar_tinta, 1)
+        forma.addRow("Alcance", self.control_alcance)
+        forma.addRow("Peso del punto", self.control_peso)
         forma.addRow("Tinta", self.combo_tinta)
         forma.addRow("Color de tinta", fila)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Desgaste")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Ajuste fino", plegado=True)
+        self.control_descartar = self._deslizador(0, 20, 0.5, decimales=1, sufijo=" %")
+        self.combo_alfa = self._combo(NOMBRES_ALFA)
+        self.control_bordes = self._deslizador(0, 10, 1, sufijo=" px")
+        self.control_restaurar = self._deslizador(0, 100, 1, sufijo=" %")
+        self.control_punto = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
+        self.control_hueco = self._deslizador(0, 1, 0.05, decimales=2, sufijo=" mm")
+        self.etiqueta_minimos = QLabel()
+        forma.addRow("Descartar puntos", self.control_descartar)
+        forma.addRow("Semitransparentes", self.combo_alfa)
+        forma.addRow("Bordes limpios", self.control_bordes)
+        forma.addRow("Restaurar color", self.control_restaurar)
+        forma.addRow("Punto mínimo", self.control_punto)
+        forma.addRow("Hueco mínimo", self.control_hueco)
+        forma.addRow("Equivale a", self.etiqueta_minimos)
+
+        forma = self._grupo(columna, "Tono", plegado=True)
+        self.control_brillo = self._deslizador(-100, 100, 1)
+        self.control_contraste = self._deslizador(-100, 100, 1)
+        forma.addRow("Brillo", self.control_brillo)
+        forma.addRow("Contraste", self.control_contraste)
+
+        forma = self._grupo(columna, "Desgaste", plegado=True)
         self.control_desgaste = self._deslizador(0, 100, 1, sufijo=" %")
         self.control_escala_desgaste = self._deslizador(1, 20, 0.5, decimales=1, sufijo=" mm")
         self.casilla_semilla = QSpinBox()
@@ -203,10 +214,8 @@ class ControlesSemitonos:
         forma.addRow("Cantidad", self.control_desgaste)
         forma.addRow("Escala", self.control_escala_desgaste)
         forma.addRow("Semilla", fila)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Impresión")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Impresión")
         self.casilla_ancho = QDoubleSpinBox()
         self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS, ANCHO_MAX_PULGADAS)
         self.casilla_ancho.setDecimals(2)
@@ -216,10 +225,8 @@ class ControlesSemitonos:
         self.etiqueta_pixeles = QLabel()
         forma.addRow("Ancho a 300 DPI", self.casilla_ancho)
         forma.addRow("Píxeles", self.etiqueta_pixeles)
-        columna.addWidget(grupo)
 
-        grupo = QGroupBox("Borradores")
-        forma = QFormLayout(grupo)
+        forma = self._grupo(columna, "Borradores", plegado=True)
         self.casilla_pincel = QDoubleSpinBox()
         self.casilla_pincel.setRange(0.05, 3.0)
         self.casilla_pincel.setSingleStep(0.05)
@@ -230,9 +237,50 @@ class ControlesSemitonos:
         ayuda = QLabel("Proteger: zonas que no deben tramarse (texto pequeño, caras).")
         ayuda.setWordWrap(True)
         forma.addRow(ayuda)
-        columna.addWidget(grupo)
         columna.addStretch(1)
         return panel
+
+    def _grupo(self, columna: QVBoxLayout, nombre: str, titulo: str | None = None,
+               plegado: bool = False) -> QFormLayout:
+        """Agrega un grupo plegable a la columna y devuelve el formulario de su contenido."""
+        grupo = GrupoPlegable(titulo or nombre, plegado=plegado)
+        self.grupos[nombre] = grupo
+        columna.addWidget(grupo)
+        return QFormLayout(grupo.contenido())
+
+    def _marcar_grupos(self, ajustes: HalftoneSettings) -> None:
+        """Punto en los grupos con algún ajuste distinto del preset activo (spec 10.4)."""
+        referencia = self.preset_activo() or HalftoneSettings()
+        for nombre, campos in CAMPOS_POR_GRUPO.items():
+            distinto = any(getattr(ajustes, campo) != getattr(referencia, campo) for campo in campos)
+            self.grupos[nombre].set_marca(distinto)
+
+    def _crear_botones_lpi(self) -> QWidget:
+        """Frecuencias habituales a un clic (spec 10.3). Siguen al LPI pedido, sin estado propio."""
+        fila = QWidget()
+        disposicion = QHBoxLayout(fila)
+        disposicion.setContentsMargins(0, 0, 0, 0)
+        disposicion.setSpacing(2)
+        self.grupo_lpi = QButtonGroup(fila)
+        self.botones_lpi: dict[int, QToolButton] = {}
+        for valor in FRECUENCIAS_LPI:
+            # QToolButton y no QPushButton: el mínimo de ancho de este último no cabe seis veces en el panel.
+            boton = QToolButton()
+            boton.setText(str(valor))
+            boton.setCheckable(True)
+            boton.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            boton.setToolTip(f"{valor} LPI")
+            boton.clicked.connect(lambda _=False, v=valor: self.control_lpi.setValue(v))
+            self.grupo_lpi.addButton(boton)
+            self.botones_lpi[valor] = boton
+            disposicion.addWidget(boton)
+        return fila
+
+    def _marcar_frecuencia(self, lpi: float) -> None:
+        self.grupo_lpi.setExclusive(False)
+        for valor, boton in self.botones_lpi.items():
+            boton.setChecked(lpi == valor)
+        self.grupo_lpi.setExclusive(True)
 
     def ajustes_actuales(self) -> HalftoneSettings:
         colores = tuple(

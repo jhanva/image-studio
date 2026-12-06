@@ -204,13 +204,24 @@ Se abre un diseño, se ajusta con las barras del panel o directamente sobre la i
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
 imagen completa cuando se deja de mover.
 
+**Abrir y exportar.** El preset inicial, **Fondo automático**, quita el fondo sólido alrededor
+del arte y trama el resto contra negro o blanco, según el borde de la imagen. Con un arte sobre
+fondo de un solo color, suele bastar con abrirlo y exportar. Si el fondo no es de un solo color
+(una foto sin recortar), revisa la vista previa: conviene elegir el color a eliminar a mano o
+usar otro preset.
+
+Los grupos del panel se pliegan con un clic en su título. **Ajuste fino**, **Tono**,
+**Desgaste** y **Borradores** empiezan plegados; un punto junto al título avisa si un grupo
+plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva sus ajustes.
+
 | Grupo | Controles |
 |---|---|
 | **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
-| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
+| **Trama** | Frecuencia (LPI) con botones para 20, 25, 30, 35, 40 y 45, ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
+| **Degradado** | Alcance, peso del punto y modo de tinta |
+| **Ajuste fino** | Descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y punto y hueco mínimos (mm) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
-| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta, punto y hueco mínimos (mm) y modo de tinta |
 | **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
