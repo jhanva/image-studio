@@ -6,10 +6,10 @@ Suite de escritorio para Windows que prepara imágenes para catálogo, sublimaci
 fondos con IA, convierte diseños a semitonos, vectoriza logos y recorta, corrige el color y
 cambia el tamaño de impresión, una imagen a la vez.
 
-**Cuatro herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
+**Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
 [![Versión](https://img.shields.io/badge/versi%C3%B3n-0.10.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
-[![Herramientas](https://img.shields.io/badge/herramientas-4-84cc16?style=for-the-badge)](#herramientas)
+[![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
 
@@ -24,7 +24,8 @@ Con el instalador:
 1. Ejecutar `ImageStudio-Setup-X.Y.Z.exe`. Instala para el usuario actual, sin permisos de
    administrador.
 2. Abrir **Image Studio** desde el menú Inicio.
-3. Arrastrar una foto a la ventana y pulsar **Quitar fondo** (Ctrl+R).
+3. Arrastrar una foto a la ventana: se abre en **Editar**. Elegir el modo **Quitar fondo**
+   (Ctrl+R), pulsar **Quitar fondo** y luego **Aplicar** (Enter).
 
 Desde el código fuente:
 
@@ -45,10 +46,9 @@ equipo) y se guarda para los siguientes usos.
   - [Desde el código fuente](#desde-el-código-fuente)
   - [Actualizar y desinstalar](#actualizar-y-desinstalar)
 - [Uso](#uso)
-  - [Quitar fondo](#quitar-fondo)
+  - [Editar](#editar)
   - [Semitonos](#semitonos)
   - [Vectorizar](#vectorizar)
-  - [Editar](#editar)
   - [Línea de comandos](#línea-de-comandos)
 - [Modelos](#modelos)
 - [Rendimiento](#rendimiento)
@@ -85,10 +85,9 @@ fronteras estrictas:
 
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
-| **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
 | **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en 0.9.0; flujo rápido en 0.10.0 |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
-| **Editar** | Preparar la imagen antes de las otras herramientas | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), historial, comparador y Abrir en otra herramienta | Publicada (0.9.0) |
+| **Editar** | Preparar la imagen: recortar, corregir el color, llevarla a la medida y quitar el fondo | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), **quitar fondo** (segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, presets), historial, comparador, exportación PNG, JPG o WebP con opción para DTF y Abrir en otra herramienta | Publicada (0.9.0); quitar fondo publicado en 0.3.0 como herramienta propia y como modo de Editar en `develop` |
 
 ## Instalación
 
@@ -159,14 +158,37 @@ pruebas y exportación de modelos.
 .\.venv\Scripts\python.exe -X utf8 -m image_studio D:\fotos\termo.jpg
 ```
 
-Abrir la app con una ruta carga esa imagen en **Quitar fondo**. La barra lateral cambia de
+Abrir la app con una ruta carga esa imagen en **Editar**. La barra lateral cambia de
 herramienta.
 
-### Quitar fondo
+### Editar
 
-Abrir (Ctrl+O), arrastrar o pegar (Ctrl+V) una imagen, elegir el preset y pulsar **Quitar
-fondo**. Los pinceles corrigen el resultado sobre la máscara a resolución completa: lo que se ve
-en el lienzo es lo que se exporta.
+Los pasos previos de siempre: recortar, corregir el color, llevar la imagen a la medida de
+impresión y quitar el fondo. Se abre con Abrir (Ctrl+O), arrastrando o pegando (Ctrl+V) una
+imagen. Cada modo muestra sus controles en el panel lateral y la vista previa en el lienzo;
+**Aplicar** (Enter) lo convierte en un paso del **Historial** y **Cancelar** (Esc) lo descarta.
+Cambiar de modo con un ajuste sin aplicar pregunta qué hacer con él.
+
+| Modo | Atajo | Qué hace |
+|---|---|---|
+| **Recortar** | C | Marco con manijas: dentro se mueve, fuera gira la imagen (-45 a 45 grados); Shift mantiene la proporción y Alt escala desde el centro. Proporciones (Libre, Original, 1:1, 4:5, 3:2, 16:9, personalizada), medida de impresión con resolución (por ejemplo, 10 x 15 cm a 300 DPI), **Enderezar** trazando una línea, y posición y tamaño en píxeles |
+| **Tono y saturación** | Ctrl+U | Tono, saturación y luminosidad para toda la imagen o por gama (rojos, amarillos, verdes, cianes, azules, magentas), con la barra de matices para mover o ampliar el rango y cuentagotas para tomar, agregar y quitar matices. **Ajustar sobre la imagen**: se presiona sobre un color y se arrastra en horizontal para cambiar su saturación (con Ctrl, el tono). **Colorear** pasa toda la imagen a un solo tono |
+| **Tamaño de imagen** | Ctrl+Alt+I | Ancho y alto en píxeles, porcentaje, centímetros o pulgadas, con la cadena de proporciones; resolución en píxeles por pulgada o por centímetro; **Remuestrear** (sin él solo cambia la resolución, no los píxeles); método (automático, Lanczos, bicúbico, bilineal, vecino más cercano) y medidas rápidas a 300 DPI, más las que guarde el usuario |
+| **Quitar fondo** | Ctrl+R | Quita el fondo con IA según el preset y se corrige con pinceles; ver abajo |
+
+La barra de estado muestra el tamaño en píxeles, el de impresión y los megapíxeles. **Exportar**
+(Ctrl+Shift+S) guarda PNG, JPG o WebP con la resolución del documento, con fondo transparente,
+blanco o de color, recorte al contenido y **Preparar para DTF**. **Abrir en** pasa la imagen
+actual a Semitonos o Vectorizar sin guardar un archivo intermedio.
+
+#### Quitar fondo
+
+En el modo **Quitar fondo** (Ctrl+R) se elige el preset y se pulsa **Quitar fondo** (Ctrl+R otra
+vez dentro del modo); la primera vez carga el modelo. Los pinceles corrigen el resultado sobre la
+máscara a resolución completa. Mientras el modo tiene cambios, Ctrl+Z deshace trazo por trazo;
+**Aplicar** (Enter) deja el resultado como un paso del historial y **Cancelar** (Esc) lo descarta.
+Volver al modo sobre una imagen a la que ya se le quitó el fondo permite seguir retocándola sin
+volver a quitarlo. Si el preset tiene limpieza de color, se aplica al pulsar Aplicar.
 
 | Preset | Para qué |
 |---|---|
@@ -175,16 +197,15 @@ en el lienzo es lo que se exporta.
 
 | Atajo | Acción | Atajo | Acción |
 |---|---|---|---|
-| Ctrl+O | Abrir | V | Mover |
-| Ctrl+V | Pegar | K | Pincel Conservar |
-| Ctrl+R | Quitar fondo | E | Pincel Borrar |
-| Ctrl+S | Guardar PNG | R | Pincel Refinar borde |
-| Ctrl+Shift+S | Exportar con opciones | B | Ver original |
-| Ctrl+Z / Ctrl+Y | Deshacer / rehacer | Ctrl+0 / Ctrl+1 | Ajustar / 100% |
+| Ctrl+R | Modo Quitar fondo; dentro del modo, quitar fondo | V | Mover |
+| Enter / Esc | Aplicar / cancelar | A | Pincel Conservar |
+| Ctrl+Z / Ctrl+Y | Deshacer / rehacer | E | Pincel Borrar |
+| Ctrl+Shift+S | Exportar | R | Pincel Refinar borde |
+| Ctrl+0 / Ctrl+1 | Ajustar / 100% | B | Ver original |
 
 Rueda del ratón: zoom. Botón central: desplazar.
 
-**Preparar para DTF.** En **Exportar con opciones**, con PNG o WebP y fondo transparente, la
+**Preparar para DTF.** En **Exportar**, con PNG o WebP y fondo transparente, la
 casilla **Preparar para DTF (sin semitransparencias)** evita el halo blanco: el film imprime la
 base blanca también bajo los bordes semitransparentes del pelo o del matting. La exportación
 deja el alfa en 0 o 255 con el **Umbral** elegido, contrae el borde (**Contraer borde**, 1 px por
@@ -197,8 +218,8 @@ de borde claro.
 ### Semitonos
 
 Prepara diseños para DTF o sublimación: elimina el color de la camiseta y convierte en puntos de
-semitono los colores cercanos a él, para un tacto más suave y menos tinta. Es independiente de
-Quitar fondo: para usar un recorte, primero se exporta como PNG y luego se abre aquí.
+semitono los colores cercanos a él, para un tacto más suave y menos tinta. Para usar un recorte,
+se quita el fondo en Editar y se pasa con **Abrir en**.
 
 Se abre un diseño, se ajusta con las barras del panel o directamente sobre la imagen, y se
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
@@ -294,23 +315,6 @@ con alfa binario, listo para DTF o para abrir en Semitonos.
 El trazado es propio (OpenCV y numpy), sin dependencias nuevas: se evaluó VTracer y se descartó
 porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vectorizar.md`).
 
-### Editar
-
-Los pasos previos de siempre: recortar, corregir el color y llevar la imagen a la medida de
-impresión. Cada modo muestra sus controles en el panel lateral y la vista previa en el lienzo;
-**Aplicar** (Enter) lo convierte en un paso del **Historial** y **Cancelar** (Esc) lo descarta.
-Cambiar de modo con un ajuste sin aplicar pregunta qué hacer con él.
-
-| Modo | Atajo | Qué hace |
-|---|---|---|
-| **Recortar** | C | Marco con manijas: dentro se mueve, fuera gira la imagen (-45 a 45 grados); Shift mantiene la proporción y Alt escala desde el centro. Proporciones (Libre, Original, 1:1, 4:5, 3:2, 16:9, personalizada), medida de impresión con resolución (por ejemplo, 10 x 15 cm a 300 DPI), **Enderezar** trazando una línea, y posición y tamaño en píxeles |
-| **Tono y saturación** | Ctrl+U | Tono, saturación y luminosidad para toda la imagen o por gama (rojos, amarillos, verdes, cianes, azules, magentas), con la barra de matices para mover o ampliar el rango y cuentagotas para tomar, agregar y quitar matices. **Ajustar sobre la imagen**: se presiona sobre un color y se arrastra en horizontal para cambiar su saturación (con Ctrl, el tono). **Colorear** pasa toda la imagen a un solo tono |
-| **Tamaño de imagen** | Ctrl+Alt+I | Ancho y alto en píxeles, porcentaje, centímetros o pulgadas, con la cadena de proporciones; resolución en píxeles por pulgada o por centímetro; **Remuestrear** (sin él solo cambia la resolución, no los píxeles); método (automático, Lanczos, bicúbico, bilineal, vecino más cercano) y medidas rápidas a 300 DPI, más las que guarde el usuario |
-
-La barra de estado muestra el tamaño en píxeles, el de impresión y los megapíxeles. **Exportar**
-(Ctrl+Shift+S) guarda PNG, JPG o WebP con la resolución del documento y **Abrir en** pasa la
-imagen actual a Quitar fondo, Semitonos o Vectorizar sin guardar un archivo intermedio.
-
 ### Línea de comandos
 
 `image-studio-cli.exe` en la instalación, o `python -m image_studio` desde el código. Solo trae
@@ -378,10 +382,9 @@ src/image_studio/
   engines/                ONNX Runtime, segmentadores, matting, modelos, detección del equipo
   pipeline/               quitar fondo, sesiones de semitonos, vectorizar y editar, presets, caché de removedores
   tools/                  herramientas de la suite (interfaz Tool)
-    background_removal/   Quitar fondo
     halftone/             Semitonos
     vectorize/            Vectorizar
-    edit/                 Editar
+    edit/                 Editar, con el modo Quitar fondo
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
