@@ -1,5 +1,25 @@
 # Cambios
 
+## 0.10.0 - 2026-12-07
+
+Semitonos se vuelve más directo: con un arte sobre fondo sólido basta con abrirlo y exportar.
+
+### Semitonos: flujo rápido
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 10; plan:
+[docs/plans/semitonos-flujo-rapido.md](docs/plans/semitonos-flujo-rapido.md).
+
+- Preset **Fondo automático**, primero en la lista y preset inicial: quita el fondo sólido
+  alrededor del arte y trama el resto contra negro o blanco según el borde. Los cuatro presets
+  anteriores no cambian y su salida es idéntica a la de 0.9.0.
+- Botones de frecuencia 20, 25, 30, 35, 40 y 45 LPI bajo la barra; se marca el que coincide con
+  el valor actual.
+- Grupos del panel plegables. El grupo Degradado se divide en Degradado y Ajuste fino; Ajuste
+  fino, Tono, Desgaste y Borradores empiezan plegados, y un punto junto al título avisa de un
+  ajuste distinto del preset en un grupo plegado.
+
+Modelos: ninguno.
+
 ## 0.9.0 - 2026-12-02
 
 Una herramienta nueva para preparar la imagen antes de las demás y ajustes de Semitonos directo
