@@ -251,6 +251,9 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 - 0.6.0: se retira el procesamiento por lotes (panel Lotes y comando `batch`). Toda la suite
   trabaja una imagen a la vez.
 - Exportar para DTF desde Quitar fondo: sección 9.
+- Quitar fondo pasa a ser un modo de Editar y deja la barra lateral:
+  [spec-editar.md](spec-editar.md), sección 8. El motor, los modelos, el pipeline y los presets de
+  este documento siguen vigentes.
 
 ## 9. Ampliación: exportar para DTF
 

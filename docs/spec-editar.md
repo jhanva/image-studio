@@ -208,3 +208,106 @@ Reutiliza `ui/calculo_en_vivo.py`, `ui/canvas/interaccion.py`, `ui/canvas/superp
 ## 7. Siguiente paso
 
 Implementar según `docs/plans/editar.md`.
+
+## 8. Ampliación: Quitar fondo como modo de Editar
+
+Estado: borrador para aprobación. Fecha: 2026-12-07.
+
+### 8.1 Motivo
+
+Quitar el fondo es una edición más de la imagen, como recortar o cambiar el tamaño, pero hoy es
+una herramienta aparte en la barra lateral, con su propio documento, historial y exportación.
+Para recortar una foto y luego quitarle el fondo hay que abrirla en Editar, recortarla, enviarla
+con **Abrir en** a Quitar fondo, quitar el fondo allí y exportar desde allí. Y si después hace
+falta cambiar el tamaño, hay que exportar y volver a abrir en Editar.
+
+Esta ampliación convierte Quitar fondo en el **cuarto modo de Editar** y retira la herramienta de
+la barra lateral. El motor, los modelos, el pipeline, los presets y los pinceles no cambian: cambia
+dónde viven en la interfaz y cómo entran en el historial.
+
+### 8.2 Enfoque
+
+| Enfoque | Resultado |
+|---|---|
+| A. Modo de Editar que reutiliza `EditSession` (máscara, pinceles e historial de trazos) mientras está activo, y que al aplicar agrega un paso al historial de Editar | **Elegido.** Mismo modelo de Aplicar y Cancelar que los otros modos; los pinceles conservan su deshacer fino; ningún cambio en `core/`, `engines/` ni en el pipeline de recorte |
+| B. Mover todo el código de `tools/background_removal/editor.py` a Editar tal cual, con su historial propio | Descartado: dos historiales visibles en la misma herramienta y Aplicar sin sentido |
+| C. Mantener la herramienta y agregar un modo que la abra | Descartado por decisión del usuario: dos lugares con lo mismo |
+
+### 8.3 Modo Quitar fondo (Ctrl+R)
+
+Al entrar, la imagen actual del documento (su RGB y su alfa, si tiene) pasa a una `EditSession`
+del modo. Panel:
+
+| Control | Uso |
+|---|---|
+| Preset | Los presets actuales de Quitar fondo (`producto`, `persona` y los propios), con Guardar preset y Borrar preset |
+| **Quitar fondo** (Ctrl+R dentro del modo) | Ejecuta el pipeline en segundo plano con el preset elegido, como hoy. El primer uso carga el modelo |
+| Pinceles | Mover (V), **Conservar (A)**, Borrar (E) y Refinar borde (R), con Radio y Dureza |
+| Ver original (B) | Muestra la imagen del modo sin la máscara |
+| Aplicar (Enter) y Cancelar (Esc) | Como en los otros modos |
+
+- **Atajo de Conservar**: pasa de K a **A**, porque en Editar K es Comparar. Es el único atajo que
+  cambia.
+- **Deshacer dentro del modo**: mientras el modo tiene cambios sin aplicar, Ctrl+Z y Ctrl+Y
+  recorren los trazos y el quitado de fondo (el `MaskHistory` actual). Sin cambios pendientes,
+  recorren el historial de Editar como en los otros modos.
+- **Aplicar** agrega el paso **Quitar fondo** al historial de Editar con el RGB y el alfa del modo.
+  Si el preset tiene limpieza de color, el RGB del paso es el limpiado (`decontaminate`), que hoy
+  se calcula al exportar; así, los pasos siguientes y la exportación parten del color correcto
+  del borde.
+- **Cancelar** descarta la máscara y los trazos y deja el documento como estaba.
+- **Cambiar de modo** con cambios sin aplicar pregunta si aplicarlos o descartarlos (3.1).
+- **Volver a entrar** sobre un documento que ya tiene alfa permite retocarlo con los pinceles sin
+  volver a quitar el fondo. Conservar restaura el color del paso actual: si la limpieza de color
+  ya cambió el borde, para recuperar el color original exacto hay que deshacer el paso.
+- Mientras el pipeline o el refinado corren, el modo queda ocupado: no se puede aplicar, cambiar de
+  modo ni abrir otra imagen, como hoy en Quitar fondo.
+
+### 8.4 Cambios en Editar fuera del modo
+
+- **Pegar (Ctrl+V)** una imagen del portapapeles, que hoy solo tiene Quitar fondo.
+- **Exportar** usa el diálogo de exportación de Quitar fondo (`ui/export_dialog.py`): formato,
+  fondo transparente, blanco o de color, recortar al contenido con margen y **Preparar para DTF**
+  (spec principal, 9). La resolución exportada sigue siendo la del documento. Sin alfa en el
+  documento, las opciones de fondo y DTF no cambian el resultado.
+- **Abrir en** ofrece Semitonos y Vectorizar; Quitar fondo deja de ser un destino.
+- La barra de modos queda: Recortar (C), Tono y saturación (Ctrl+U), Tamaño de imagen
+  (Ctrl+Alt+I) y Quitar fondo (Ctrl+R).
+
+### 8.5 Cambios en la suite
+
+| Lugar | Cambio |
+|---|---|
+| Barra lateral | Editar, Semitonos y Vectorizar, en ese orden. Editar es la herramienta inicial |
+| Abrir la app con una ruta | Carga la imagen en Editar (hoy, en Quitar fondo) |
+| `tools/background_removal/` | Se elimina. El modo vive en `tools/edit/quitar_fondo.py` (panel del modo y pinceles) |
+| `pipeline/session.py` (`EditSession`), `pipeline/remover_cache.py`, presets | Sin cambios; los usa el modo |
+| `EditTool` | Recibe `RemoverCache` y `PresetStore`, como hoy `EditorTool` |
+| Preparación del motor al iniciar | Sin cambios |
+| Presets guardados (`%APPDATA%\ImageStudio\presets.json`) | Se conservan y se cargan en el modo |
+
+`core/`, `engines/` y `pipeline/` no cambian, salvo lo que haga falta para que `EditSession`
+reciba un RGB y un alfa en lugar de solo un `ImageDoc`, si resulta necesario.
+
+### 8.6 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| E13 | Barra lateral | La ventana tiene Editar, Semitonos y Vectorizar; abrir la app con una ruta carga la imagen en Editar |
+| E14 | Quitar fondo y aplicar | Con un removedor falso que devuelve un alfa conocido, quitar fondo y aplicar agrega un paso "Quitar fondo" cuyo alfa es ese alfa y cuyo RGB es el limpiado si el preset tiene limpieza de color, y el original si no |
+| E15 | Cancelar | Quitar fondo, pintar y cancelar deja el documento idéntico y el historial sin pasos nuevos |
+| E16 | Deshacer fino | Dentro del modo, tres trazos y tres Ctrl+Z devuelven la máscara inicial sin tocar el historial de Editar; sin cambios pendientes, Ctrl+Z deshace el último paso de Editar |
+| E17 | Encadenar | Recortar, quitar fondo y cambiar el tamaño en la misma sesión exporta un PNG con alfa y la medida pedida |
+| E18 | Exportar para DTF | Desde Editar, con Preparar para DTF, el PNG exportado solo tiene alfa 0 o 255 (V13 de la spec principal) |
+| E19 | Pegar | Ctrl+V con una imagen en el portapapeles abre un documento nuevo en Editar |
+| E20 | Retocar después | Volver a entrar al modo sobre un documento con alfa y pintar Borrar cambia solo la zona pintada |
+| E21 | Pruebas del editor | Las pruebas actuales de Quitar fondo (`tests/tools/test_editor.py`) se trasladan al modo y pasan con el cambio de atajo de Conservar |
+| E22 | Fronteras | `core/`, `engines/` y `pipeline/` siguen sin importar PySide6 |
+
+### 8.7 Excluido de esta ampliación
+
+- Cambios en el motor, los modelos o el pipeline de recorte.
+- Quitar fondo en Semitonos o Vectorizar: siguen recibiendo la imagen con **Abrir en**.
+- Máscaras no destructivas o capas: el alfa aplicado es parte del documento, como en el resto de
+  Editar.
+- Unificar los presets de Quitar fondo con otros presets de la suite.
