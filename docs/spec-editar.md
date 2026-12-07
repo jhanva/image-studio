@@ -211,7 +211,7 @@ Implementar según `docs/plans/editar.md`.
 
 ## 8. Ampliación: Quitar fondo como modo de Editar
 
-Estado: borrador para aprobación. Fecha: 2026-12-07.
+Estado: aprobada. Fecha: 2026-12-07.
 
 ### 8.1 Motivo
 
