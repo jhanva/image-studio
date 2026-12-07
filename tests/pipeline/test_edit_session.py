@@ -103,3 +103,39 @@ def test_la_rotacion_agrega_alfa_y_se_conserva():
     s.recortar(CropSettings(cx=60, cy=40, ancho=120, alto=80, angulo=20))
     assert s.alpha is not None and s.alpha[0, 0] == pytest.approx(0.0)
     assert s.documento().alpha is not None
+
+
+def test_quitar_fondo_agrega_un_paso_con_alfa():
+    sesion = EditDocSession(_doc())
+    alto, ancho = sesion.forma
+    alfa = np.zeros((alto, ancho), np.float32)
+    alfa[5:20, 5:20] = 1.0
+    rgb = np.full((alto, ancho, 3), 9, np.uint8)
+    sesion.quitar_fondo(rgb, alfa)
+    assert sesion.actual.nombre == "Quitar fondo"
+    np.testing.assert_array_equal(sesion.alpha, alfa)
+    np.testing.assert_array_equal(sesion.rgb, rgb)
+    sesion.deshacer()
+    assert sesion.alpha is None
+    sesion.rehacer()
+    assert sesion.actual.nombre == "Quitar fondo"
+    with pytest.raises(ValueError):
+        sesion.quitar_fondo(rgb[:-1], alfa[:-1])
+
+
+def test_exportar_con_ajustes_para_dtf(tmp_path):
+    from image_studio.core.export import ExportSettings
+
+    s = EditDocSession(_doc(dpi=(150.0, 150.0)))
+    alto, ancho = s.forma
+    alfa = np.zeros((alto, ancho), np.float32)
+    alfa[10:60, 10:90] = 1.0
+    alfa[10:60, 8:10] = 0.6
+    s.quitar_fondo(s.rgb.copy(), alfa)
+    ruta = s.exportar(tmp_path / "dtf.png", ExportSettings(alfa_dtf=True, contraer_px=0, motas_mm=0))
+    with Image.open(ruta) as imagen:
+        assert set(np.unique(np.asarray(imagen)[..., 3])) <= {0, 255}
+        assert round(imagen.info["dpi"][0]) == 150
+    assert s.ultimo_conteo_dtf == 100
+    s.exportar(tmp_path / "normal.png")
+    assert s.ultimo_conteo_dtf is None

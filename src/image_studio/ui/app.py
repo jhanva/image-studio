@@ -12,7 +12,6 @@ from image_studio.engines.warmup import prepare_engines
 from image_studio.pipeline.device_choice import choose
 from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
-from image_studio.tools.background_removal.editor import EditorTool
 from image_studio.tools.base import Tool
 from image_studio.tools.edit.panel import EditTool
 from image_studio.tools.halftone.panel import HalftoneTool
@@ -53,7 +52,8 @@ def aplicar_tema(app: QApplication) -> None:
 
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
     presets = presets or PresetStore()
-    return [EditorTool(cache, presets), HalftoneTool(), VectorizeTool(), EditTool()]
+    # Quitar fondo es un modo de Editar (spec-editar 8): Editar recibe el motor y los presets.
+    return [EditTool(cache, presets), HalftoneTool(), VectorizeTool()]
 
 
 def crear_ventana(rutas: list[str]) -> MainWindow:
@@ -69,7 +69,7 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
         al_fallar=lambda mensaje: ventana.statusBar().showMessage(f"Error al preparar el motor: {mensaje}"),
     )
     if rutas:
-        ventana.mostrar("editor").abrir(Path(rutas[0]))
+        ventana.mostrar("editar").abrir(Path(rutas[0]))
     return ventana
 
 

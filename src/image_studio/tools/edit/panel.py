@@ -1,4 +1,4 @@
-"""Herramienta Editar: recortar, tono y saturación y tamaño de imagen, con historial (spec-editar)."""
+"""Herramienta Editar: recortar, tono y saturación, tamaño de imagen y quitar fondo, con historial (spec-editar)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from image_studio.core.brush import Rect
+from image_studio.core.brush import Modo, Rect
 from image_studio.core.edit.hue_saturation import gama_de, hue_saturation
 from image_studio.core.edit.settings import (
     MAX_PIXELES,
@@ -44,26 +44,48 @@ from image_studio.core.edit.settings import (
     Unidad,
     desde_px,
 )
-from image_studio.core.export import FORMATOS_SALIDA
+from image_studio.core.export import ExportSettings
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
+from image_studio.pipeline.presets_store import PresetStore
+from image_studio.pipeline.remover_cache import RemoverCache
+from image_studio.pipeline.session import EditSession, Pincel
+from image_studio.pipeline.settings import PRESETS, PipelineSettings
 from image_studio.tools.base import Tool
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
+from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
 from image_studio.tools.edit.recortar import RecorteInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.interaccion import InteraccionLienzo
 from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
-from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.export_dialog import ExportDialog
+from image_studio.ui.preset_dialog import PresetDialog
+from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 300
 PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
-MODOS = ("recortar", "tono", "tamano")
-NOMBRES_MODO = {"recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen"}
-DESTINOS = (("editor", "Quitar fondo"), ("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
+MODOS = ("recortar", "tono", "tamano", "quitar_fondo")
+NOMBRES_MODO = {
+    "recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen", "quitar_fondo": "Quitar fondo",
+}
+ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
+# Pinceles del modo Quitar fondo: nombre, texto, atajo y modo del pincel (None: mover la vista).
+PINCELES = (
+    ("mover", "Mover", "V", None),
+    ("conservar", "Conservar", "A", Modo.CONSERVAR),
+    ("borrar", "Borrar", "E", Modo.BORRAR),
+    ("refinar", "Refinar borde", "R", Modo.REFINAR),
+)
+
+
+def _alfa8(alpha: np.ndarray) -> np.ndarray:
+    return np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
+DESTINOS = (("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
 
 
 def matiz_de(rgb) -> float:
@@ -170,10 +192,18 @@ class EditTool(Tool):
     nombre = "Editar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
 
-    def __init__(self, parent=None):
+    def __init__(self, cache: RemoverCache | None = None, presets: PresetStore | None = None, matter=None,
+                 parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
+        self._cache = cache if cache is not None else RemoverCache()
+        self._presets = presets if presets is not None else PresetStore()
+        self._matter = matter if matter is not None else ClassicMatter()
         self.sesion: EditDocSession | None = None
+        # Máscara del modo Quitar fondo mientras está activo (spec-editar 8.3); None fuera del modo.
+        self.fondo: EditSession | None = None
+        self.ocupado = False
+        self._exportacion = ExportSettings()
         self.modo = "recortar"
         self._datos: np.ndarray | None = None
         self._vista: QImage | None = None
@@ -188,6 +218,9 @@ class EditTool(Tool):
 
         self.barra = QToolBar("Editar")
         self.lienzo = CanvasView(self)
+        self.lienzo.trazo_inicio.connect(self._trazo_inicio)
+        self.lienzo.trazo_mueve.connect(self._trazo_mueve)
+        self.lienzo.trazo_fin.connect(self._trazo_fin)
         self.recorte = RecorteInteraccion(self._recorte_cambio, self.aplicar)
         self.recorte.al_terminar_enderezar = lambda: self.panel_recorte.boton_enderezar.setChecked(False)
         self.tono = TonoInteraccion(self)
@@ -196,8 +229,10 @@ class EditTool(Tool):
         self.panel_recorte = PanelRecorte()
         self.panel_tono = PanelTono()
         self.panel_tamano = PanelTamano()
+        self.panel_fondo = PanelQuitarFondo()
+        self.panel_fondo.recargar_presets(self._presets, PRESET_INICIAL)
         self.pila = QStackedWidget()
-        for panel in (self.panel_recorte, self.panel_tono, self.panel_tamano):
+        for panel in (self.panel_recorte, self.panel_tono, self.panel_tamano, self.panel_fondo):
             desplazable = QScrollArea()
             desplazable.setWidgetResizable(True)
             desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -254,6 +289,10 @@ class EditTool(Tool):
         self.panel_tono.cambiado.connect(self._tono_cambiado)
         self.panel_tono.herramienta_imagen.connect(self._herramienta_tono)
         self.panel_tamano.cambiado.connect(self._actualizar_estado)
+        self.panel_fondo.quitar.connect(self.quitar_fondo)
+        self.panel_fondo.guardar_preset.connect(self._guardar_preset_dialogo)
+        self.panel_fondo.borrar_preset.connect(lambda: self.borrar_preset(self.panel_fondo.combo_preset.currentText()))
+        self.panel_fondo.spin_radio.valueChanged.connect(lambda *_: self._actualizar_estado())
         self.elegir_modo("recortar")
         self.informar("Abre una imagen (Ctrl+O) o arrástrala aquí")
 
@@ -270,6 +309,8 @@ class EditTool(Tool):
 
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
+        self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar())
+        self.accion_pegar.setToolTip("Pegar una imagen del portapapeles (Ctrl+V)")
         self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
         self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
         self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
@@ -277,14 +318,33 @@ class EditTool(Tool):
         self.accion_cancelar = self._accion("Cancelar", ["Esc"], lambda *_: self._escape())
         grupo = QActionGroup(self)
         self.acciones_modo: dict[str, QAction] = {}
-        for modo, atajo in (("recortar", "C"), ("tono", "Ctrl+U"), ("tamano", "Ctrl+Alt+I")):
-            accion = self._accion(NOMBRES_MODO[modo], [atajo], lambda *_, m=modo: self.pedir_modo(m), marcable=True)
+        for modo in MODOS:
+            atajo = ATAJOS_MODO[modo]
+            accion = self._accion(NOMBRES_MODO[modo], [atajo], lambda *_, m=modo: self._accion_modo(m), marcable=True)
             accion.setToolTip(f"{NOMBRES_MODO[modo]} ({atajo})")
             grupo.addAction(accion)
             self.acciones_modo[modo] = accion
         self.accion_comparar = self._accion("Comparar", ["K"], lambda *_: None, marcable=True)
         self.accion_comparar.setToolTip("Comparar (K): original a la izquierda de la línea, ajuste a la derecha")
         self.accion_comparar.toggled.connect(self.comparador.activar)
+        pinceles = QActionGroup(self)
+        self.acciones_pincel: dict[str, QAction] = {}
+        self._modos_pincel: dict[str, Modo | None] = {}
+        for nombre, texto, atajo, modo in PINCELES:
+            accion = self._accion(texto, [atajo], lambda *_: self._actualizar_estado(), marcable=True)
+            accion.setToolTip(f"{texto} ({atajo})")
+            pinceles.addAction(accion)
+            self.acciones_pincel[nombre] = accion
+            self._modos_pincel[nombre] = modo
+        self.acciones_pincel["mover"].setChecked(True)
+        self.panel_fondo.poner_pinceles(list(self.acciones_pincel.values()))
+        self.accion_original = self._accion("Ver original", ["B"], lambda *_: None, marcable=True)
+        self.accion_original.setToolTip("Ver original (B): la imagen sin la máscara")
+        self.accion_original.toggled.connect(lambda marcado: self.lienzo.capa.set_show_before(marcado))
+        self.panel_fondo.fila_pinceles.addSpacing(8)
+        boton = QToolButton()
+        boton.setDefaultAction(self.accion_original)
+        self.panel_fondo.fila_pinceles.addWidget(boton)
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
 
@@ -303,6 +363,7 @@ class EditTool(Tool):
         barra = self.barra
         barra.setMovable(False)
         barra.addAction(self.accion_abrir)
+        barra.addAction(self.accion_pegar)
         barra.addAction(self.accion_exportar)
         barra.addWidget(self.boton_abrir_en)
         barra.addSeparator()
@@ -318,6 +379,9 @@ class EditTool(Tool):
     # --- documento ---
 
     def abrir(self, ruta: str | Path) -> bool:
+        if self.ocupado:
+            self.informar("Espera a que termine la tarea en curso")
+            return False
         try:
             doc = load_image(ruta)
         except ImageLoadError as exc:
@@ -326,11 +390,22 @@ class EditTool(Tool):
         return self.abrir_documento(doc)
 
     def abrir_documento(self, doc: ImageDoc) -> bool:
+        if self.ocupado:
+            self.informar("Espera a que termine la tarea en curso")
+            return False
         self._vivo.detener()
         self.sesion = EditDocSession(doc)
         self._documento_cambiado(nuevo=True)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         return True
+
+    def pegar(self) -> bool:
+        imagen = QApplication.clipboard().image()
+        if imagen.isNull():
+            self.informar("El portapapeles no tiene una imagen")
+            return False
+        rgb, alfa = qimage_to_arrays(imagen)
+        return self.abrir_documento(ImageDoc(Path("portapapeles.png"), rgb, alfa, None, None))
 
     def _abrir_dialogo(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
@@ -381,6 +456,8 @@ class EditTool(Tool):
         self._recorte_cambio()
         self.panel_tono.reiniciar()
         self.panel_tamano.cargar(ancho, alto, self.sesion.dpi)
+        # La máscara del modo parte siempre de la imagen actual del documento.
+        self.fondo = EditSession(self.sesion.documento()) if self.modo == "quitar_fondo" else None
 
     def _llenar_historial(self) -> None:
         self.historial.clear()
@@ -393,8 +470,20 @@ class EditTool(Tool):
 
     # --- modos ---
 
+    def _accion_modo(self, modo: str) -> None:
+        # Ctrl+R dentro del modo Quitar fondo ejecuta el quitado, como el botón del panel.
+        if modo == "quitar_fondo" and self.modo == "quitar_fondo":
+            self.acciones_modo[modo].setChecked(True)
+            self.quitar_fondo()
+            return
+        self.pedir_modo(modo)
+
     def pedir_modo(self, modo: str) -> bool:
         """Cambia de modo; si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo."""
+        if self.ocupado:
+            self.acciones_modo[self.modo].setChecked(True)
+            self.informar("Espera a que termine la tarea en curso")
+            return False
         if modo == self.modo:
             self.acciones_modo[modo].setChecked(True)
             return True
@@ -426,6 +515,9 @@ class EditTool(Tool):
 
     def elegir_modo(self, modo: str) -> None:
         self.modo = modo
+        self.fondo = EditSession(self.sesion.documento()) if modo == "quitar_fondo" and self.sesion else None
+        if modo != "quitar_fondo":
+            self.accion_original.setChecked(False)
         self.acciones_modo[modo].setChecked(True)
         self.pila.setCurrentIndex(MODOS.index(modo))
         self.titulo_modo.setText(NOMBRES_MODO[modo])
@@ -448,6 +540,8 @@ class EditTool(Tool):
             )
         if self.modo == "tono":
             return not self.panel_tono.ajustes().es_neutro
+        if self.modo == "quitar_fondo":
+            return self.fondo is not None and (self.fondo.resultado is not None or self.fondo.history.puede_deshacer)
         return self.panel_tamano.cambia_algo
 
     def _interaccion(self) -> InteraccionLienzo | None:
@@ -457,6 +551,8 @@ class EditTool(Tool):
             return self.recorte
         if self.modo == "tono" and self.panel_tono.herramienta_activa():
             return self.tono
+        if self.modo == "quitar_fondo" and not self.ocupado and self._modo_pincel() is not None:
+            return self.lienzo.pincel
         return None
 
     # --- aplicar, cancelar e historial ---
@@ -479,7 +575,7 @@ class EditTool(Tool):
         return ResizeSettings(ancho, alto, self.panel_tamano.dpi, self.panel_tamano.remuestrear, self.panel_tamano.metodo)
 
     def aplicar(self) -> bool:
-        if self.sesion is None:
+        if self.sesion is None or self.ocupado:
             return False
         self._confirmar_edicion()
         if not self.hay_pendiente:
@@ -490,6 +586,9 @@ class EditTool(Tool):
                 self.sesion.recortar(self.ajustes_recorte())
             elif self.modo == "tono":
                 self.sesion.tono_saturacion(self.panel_tono.ajustes())
+            elif self.modo == "quitar_fondo":
+                limpiar = self.panel_fondo.ajustes(self._presets).limpieza_color
+                self.sesion.quitar_fondo(*self.fondo.resultado_final(limpiar))
             else:
                 self.sesion.tamano(self.ajustes_tamano())
         except ValueError as exc:
@@ -507,7 +606,7 @@ class EditTool(Tool):
 
     def cancelar(self) -> None:
         """Descarta el ajuste en curso del modo activo."""
-        if self.sesion is None:
+        if self.sesion is None or self.ocupado:
             return
         self._vivo.detener()
         self._reiniciar_modos()
@@ -520,16 +619,31 @@ class EditTool(Tool):
         self.cancelar()
 
     def deshacer(self) -> None:
+        if self.ocupado:
+            return
+        if self.modo == "quitar_fondo" and self.hay_pendiente and not self.fondo.trazo_abierto:
+            self._refrescar_fondo(self.fondo.undo())
+            self._actualizar_estado()
+            return
         if self.sesion is not None and self.sesion.puede_deshacer:
             self.sesion.deshacer()
             self._documento_cambiado()
 
     def rehacer(self) -> None:
+        if self.ocupado:
+            return
+        if self.fondo is not None and self.fondo.history.puede_rehacer and not self.fondo.trazo_abierto:
+            self._refrescar_fondo(self.fondo.redo())
+            self._actualizar_estado()
+            return
         if self.sesion is not None and self.sesion.puede_rehacer:
             self.sesion.rehacer()
             self._documento_cambiado()
 
     def ir_a(self, indice: int) -> None:
+        if self.ocupado:
+            self.historial.setCurrentRow(self.sesion.indice)
+            return
         if self.sesion is not None and indice != self.sesion.indice:
             self.sesion.ir_a(indice)
             self._documento_cambiado()
@@ -688,7 +802,10 @@ class EditTool(Tool):
         self._gen_tono += 1
         self._gen_mostrada = self.gen_completa = self._gen_tono
         self._datos[..., :3] = self.sesion.rgb
+        self._datos[..., 3] = 255 if self.sesion.alpha is None else _alfa8(self.sesion.alpha)
         alto, ancho = self.sesion.forma
+        if self.fondo is not None:
+            self._pintar_fondo((0, 0, ancho, alto))
         self.lienzo.actualizar((0, 0, ancho, alto))
 
     # --- salida ---
@@ -700,23 +817,31 @@ class EditTool(Tool):
             self.informar("Se envía la imagen actual: el ajuste sin aplicar no se incluye")
         self.pedir_abrir_en.emit(id_, self.sesion.documento())
 
-    def exportar_en(self, ruta: str | Path) -> Path | None:
-        if self.sesion is None:
+    def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
+        if self.sesion is None or self.ocupado:
             return None
-        destino = self.sesion.exportar(ruta)
+        destino = self.sesion.exportar(ruta, ajustes)
         alto, ancho = self.sesion.forma
-        self.informar(f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)")
+        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)"
+        if self.sesion.ultimo_conteo_dtf is not None:
+            texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
+        self.informar(texto)
         return destino
 
     def _exportar_dialogo(self) -> None:
+        """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
         if self.sesion is None:
             return
+        dialogo = ExportDialog(self._exportacion, self)
+        if not dialogo.exec():
+            return
+        self._exportacion = dialogo.ajustes()
+        formato = self._exportacion.formato
         ruta_doc = self.sesion.doc.path
-        sugerido = str(ruta_doc.with_name(ruta_doc.stem + "-editada.png"))
-        filtros = ";;".join(f"{f.upper()} (*.{f})" for f in FORMATOS_SALIDA)
-        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, filtros)
+        sugerido = str(ruta_doc.with_name(f"{ruta_doc.stem}-editada.{formato}"))
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, f"{formato.upper()} (*.{formato})")
         if ruta:
-            self.exportar_en(Path(ruta))
+            self.exportar_en(Path(ruta), self._exportacion)
 
     # --- estado ---
 
@@ -738,14 +863,27 @@ class EditTool(Tool):
 
     def _actualizar_estado(self) -> None:
         hay = self.sesion is not None
+        libre = not self.ocupado
         pendiente = self.hay_pendiente
-        self.accion_exportar.setEnabled(hay)
-        self.boton_abrir_en.setEnabled(hay)
-        self.accion_deshacer.setEnabled(hay and self.sesion.puede_deshacer)
-        self.accion_rehacer.setEnabled(hay and self.sesion.puede_rehacer)
-        self.boton_aplicar.setEnabled(pendiente)
-        self.boton_cancelar.setEnabled(pendiente)
-        self.pila.setEnabled(hay)
+        en_fondo = hay and self.modo == "quitar_fondo"
+        self.accion_abrir.setEnabled(libre)
+        self.accion_pegar.setEnabled(libre)
+        self.accion_exportar.setEnabled(hay and libre)
+        self.boton_abrir_en.setEnabled(hay and libre)
+        trazo = en_fondo and self.fondo is not None and self.fondo.trazo_abierto
+        deshacer_fondo = en_fondo and pendiente
+        rehacer_fondo = en_fondo and self.fondo is not None and self.fondo.history.puede_rehacer
+        self.accion_deshacer.setEnabled(libre and not trazo and (deshacer_fondo or (hay and self.sesion.puede_deshacer)))
+        self.accion_rehacer.setEnabled(libre and not trazo and (rehacer_fondo or (hay and self.sesion.puede_rehacer)))
+        self.boton_aplicar.setEnabled(pendiente and libre)
+        self.boton_cancelar.setEnabled(pendiente and libre)
+        self.pila.setEnabled(hay and libre)
+        for accion in self.acciones_modo.values():
+            accion.setEnabled(libre)
+        for accion in (*self.acciones_pincel.values(), self.accion_original):
+            accion.setEnabled(en_fondo and libre)
+        if en_fondo:
+            self.lienzo.set_brush_radius(float(self.panel_fondo.spin_radio.value()))
         if hay and self.modo == "tamano":
             ancho, alto = self.panel_tamano.px
             self.boton_aplicar.setEnabled(pendiente and ancho * alto <= MAX_PIXELES)
@@ -754,4 +892,119 @@ class EditTool(Tool):
 
     def detener(self) -> None:
         self._vivo.detener()
+
+    # --- quitar fondo (spec-editar 8.3) ---
+
+    def _modo_pincel(self) -> Modo | None:
+        return next((self._modos_pincel[n] for n, a in self.acciones_pincel.items() if a.isChecked()), None)
+
+    def _pintar_fondo(self, rect: Rect | None) -> None:
+        """Copia a la vista el color y el alfa de la máscara del modo en ese rectángulo."""
+        if rect is None or self.fondo is None or self._datos is None:
+            return
+        x0, y0, x1, y1 = rect
+        self._datos[y0:y1, x0:x1, :3] = self.fondo.rgb[y0:y1, x0:x1]
+        self._datos[y0:y1, x0:x1, 3] = _alfa8(self.fondo.alpha[y0:y1, x0:x1])
+        self.lienzo.actualizar(rect)
+
+    def _refrescar_fondo(self, rects) -> None:
+        for rect in rects:
+            self._pintar_fondo(rect)
+
+    def _ocupar(self, mensaje: str) -> None:
+        self.ocupado = True
+        self.informar(mensaje)
+        self._actualizar_estado()
+
+    def _liberar(self) -> None:
+        self.ocupado = False
+        self._actualizar_estado()
+
+    def quitar_fondo(self) -> None:
+        if self.fondo is None or self.ocupado or self.fondo.trazo_abierto:
+            return
+        ajustes = self.panel_fondo.ajustes(self._presets)
+        self._ocupar(f"Quitando fondo ({self.panel_fondo.combo_preset.currentText()})...")
+        ejecutar(
+            self._cache.run,
+            self.fondo.doc,
+            ajustes,
+            al_terminar=self._fondo_quitado,
+            al_fallar=self._tarea_fallida,
+        )
+
+    def _fondo_quitado(self, resultado) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._pintar_fondo(self.fondo.apply_result(resultado))
+        self._liberar()
+        total = sum(resultado.tiempos.values())
+        aviso = f" Revisar: {resultado.motivo_confianza}." if resultado.baja_confianza else ""
+        self.informar(f"Fondo quitado en {total:.1f} s con {resultado.dispositivo}.{aviso}")
+
+    def _tarea_fallida(self, mensaje: str) -> None:
+        if not isValid(self.lienzo):
+            return
+        if self.fondo is not None and self.fondo.refinado_pendiente:
+            self.fondo.cancel_refine()
+            self.lienzo.limpiar_vista_refinar()
+        self._liberar()
+        self.informar(f"Error: {mensaje}")
+
+    def _trazo_inicio(self, punto: QPointF) -> None:
+        modo = self._modo_pincel()
+        if self.fondo is None or self.ocupado or modo is None or self.fondo.trazo_abierto:
+            return
+        radio = float(self.panel_fondo.spin_radio.value())
+        self.fondo.pincel = Pincel(modo, radio, self.panel_fondo.spin_dureza.value() / 100)
+        if modo is Modo.REFINAR:
+            self.lienzo.iniciar_vista_refinar(radio, punto)
+        self._pintar_fondo(self.fondo.begin_stroke(punto.x(), punto.y()))
+
+    def _trazo_mueve(self, punto: QPointF) -> None:
+        if self.fondo is None or self.ocupado or not self.fondo.trazo_abierto:
+            return
+        if self.fondo.pincel.modo is Modo.REFINAR:
+            self.lienzo.agregar_punto_refinar(punto)
+        self._pintar_fondo(self.fondo.move_stroke(punto.x(), punto.y()))
+
+    def _trazo_fin(self) -> None:
+        if self.fondo is None or self.ocupado:
+            return
+        self.fondo.end_stroke()
+        if self.fondo.refinado_pendiente:
+            self._ocupar("Refinando borde...")
+            ejecutar(
+                self.fondo.refine_pending,
+                self._matter,
+                al_terminar=self._borde_refinado,
+                al_fallar=self._tarea_fallida,
+            )
+            return
+        self._actualizar_estado()
+
+    def _borde_refinado(self, rect: Rect | None) -> None:
+        if not isValid(self.lienzo):
+            return
+        self.lienzo.limpiar_vista_refinar()
+        self._pintar_fondo(rect)
+        self._liberar()
+        self.informar("Borde refinado")
+
+    def guardar_preset(self, nombre: str, ajustes: PipelineSettings) -> None:
+        nombre = self._presets.guardar(nombre, ajustes)
+        self.panel_fondo.recargar_presets(self._presets, nombre)
+        self.informar(f"Preset guardado: {nombre}")
+
+    def borrar_preset(self, nombre: str) -> None:
+        if nombre in PRESETS:
+            return
+        self._presets.borrar(nombre)
+        self.panel_fondo.recargar_presets(self._presets, PRESET_INICIAL)
+        self.informar(f"Preset borrado: {nombre}")
+
+    def _guardar_preset_dialogo(self) -> None:
+        dialogo = PresetDialog(self.panel_fondo.ajustes(self._presets), set(PRESETS), self)
+        if dialogo.exec():
+            self.guardar_preset(*dialogo.valor())
 

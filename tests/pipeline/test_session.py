@@ -140,3 +140,34 @@ def test_exportar_para_dtf_informa_los_semitransparentes(tmp_path):
         assert set(np.unique(np.array(imagen)[..., 3])) <= {0, 255}
     sesion.export(tmp_path / "normal.png", ExportSettings(), limpiar_color=False)
     assert sesion.ultimo_conteo_dtf is None
+
+
+def _doc_color(n: int = 120) -> ImageDoc:
+    rgb = np.zeros((n, n, 3), np.uint8)
+    rgb[..., 0] = np.linspace(0, 255, n, dtype=np.uint8)[None, :]
+    rgb[..., 1] = 200
+    return ImageDoc(Path("c.png"), rgb, None, None, None)
+
+
+def test_resultado_final_sin_quitar_fondo_es_el_documento():
+    doc = _doc_color()
+    sesion = EditSession(doc)
+    rgb, alpha = sesion.resultado_final(limpiar_color=True)
+    np.testing.assert_array_equal(rgb, doc.rgb)
+    assert (alpha == 1.0).all() and alpha is not sesion.alpha
+
+
+def test_resultado_final_limpia_con_el_alfa_final():
+    from image_studio.engines.decontaminate import decontaminate
+
+    doc = _doc_color()
+    sesion = EditSession(doc)
+    alfa = np.zeros(doc.rgb.shape[:2], np.float32)
+    alfa[30:90, 30:90] = 1.0
+    alfa[30:90, 28:32] = 0.5
+    sesion.apply_result(RemovalResult(doc.rgb.copy(), alfa, None, False, "", {}))
+    rgb, alpha = sesion.resultado_final(limpiar_color=True)
+    np.testing.assert_array_equal(alpha, sesion.alpha)
+    np.testing.assert_array_equal(rgb, decontaminate(doc.rgb, sesion.alpha))
+    sin, _ = sesion.resultado_final(limpiar_color=False)
+    np.testing.assert_array_equal(sin, doc.rgb)
