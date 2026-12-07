@@ -103,3 +103,21 @@ def test_la_rotacion_agrega_alfa_y_se_conserva():
     s.recortar(CropSettings(cx=60, cy=40, ancho=120, alto=80, angulo=20))
     assert s.alpha is not None and s.alpha[0, 0] == pytest.approx(0.0)
     assert s.documento().alpha is not None
+
+
+def test_quitar_fondo_agrega_un_paso_con_alfa():
+    sesion = EditDocSession(_doc())
+    alto, ancho = sesion.forma
+    alfa = np.zeros((alto, ancho), np.float32)
+    alfa[5:20, 5:20] = 1.0
+    rgb = np.full((alto, ancho, 3), 9, np.uint8)
+    sesion.quitar_fondo(rgb, alfa)
+    assert sesion.actual.nombre == "Quitar fondo"
+    np.testing.assert_array_equal(sesion.alpha, alfa)
+    np.testing.assert_array_equal(sesion.rgb, rgb)
+    sesion.deshacer()
+    assert sesion.alpha is None
+    sesion.rehacer()
+    assert sesion.actual.nombre == "Quitar fondo"
+    with pytest.raises(ValueError):
+        sesion.quitar_fondo(rgb[:-1], alfa[:-1])

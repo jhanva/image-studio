@@ -86,6 +86,12 @@ class EditDocSession:
             rgb, alpha = self.rgb, self.alpha  # solo cambia la resolución
         self._agregar(Paso("Tamaño de imagen", rgb, alpha, float(ajustes.dpi)))
 
+    def quitar_fondo(self, rgb: np.ndarray, alpha: np.ndarray) -> None:
+        """Agrega el resultado del modo Quitar fondo (spec-editar 8.3) con la resolución actual."""
+        if rgb.shape[:2] != self.forma or alpha.shape != self.forma:
+            raise ValueError("El resultado de quitar fondo no tiene el tamaño de la imagen actual")
+        self._agregar(Paso("Quitar fondo", rgb, alpha.astype(np.float32, copy=False), self.dpi))
+
     def vista_previa_tono(
         self, ajustes: HueSaturationSettings, rect: tuple[int, int, int, int] | None = None
     ) -> np.ndarray:
