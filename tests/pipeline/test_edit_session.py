@@ -121,3 +121,21 @@ def test_quitar_fondo_agrega_un_paso_con_alfa():
     assert sesion.actual.nombre == "Quitar fondo"
     with pytest.raises(ValueError):
         sesion.quitar_fondo(rgb[:-1], alfa[:-1])
+
+
+def test_exportar_con_ajustes_para_dtf(tmp_path):
+    from image_studio.core.export import ExportSettings
+
+    s = EditDocSession(_doc(dpi=(150.0, 150.0)))
+    alto, ancho = s.forma
+    alfa = np.zeros((alto, ancho), np.float32)
+    alfa[10:60, 10:90] = 1.0
+    alfa[10:60, 8:10] = 0.6
+    s.quitar_fondo(s.rgb.copy(), alfa)
+    ruta = s.exportar(tmp_path / "dtf.png", ExportSettings(alfa_dtf=True, contraer_px=0, motas_mm=0))
+    with Image.open(ruta) as imagen:
+        assert set(np.unique(np.asarray(imagen)[..., 3])) <= {0, 255}
+        assert round(imagen.info["dpi"][0]) == 150
+    assert s.ultimo_conteo_dtf == 100
+    s.exportar(tmp_path / "normal.png")
+    assert s.ultimo_conteo_dtf is None

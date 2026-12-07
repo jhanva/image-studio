@@ -44,7 +44,7 @@ from image_studio.core.edit.settings import (
     Unidad,
     desde_px,
 )
-from image_studio.core.export import FORMATOS_SALIDA
+from image_studio.core.export import ExportSettings
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
@@ -61,8 +61,9 @@ from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.interaccion import InteraccionLienzo
 from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
+from image_studio.ui.export_dialog import ExportDialog
 from image_studio.ui.preset_dialog import PresetDialog
-from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
@@ -84,7 +85,7 @@ PINCELES = (
 
 def _alfa8(alpha: np.ndarray) -> np.ndarray:
     return np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
-DESTINOS = (("editor", "Quitar fondo"), ("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
+DESTINOS = (("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
 
 
 def matiz_de(rgb) -> float:
@@ -202,6 +203,7 @@ class EditTool(Tool):
         # Máscara del modo Quitar fondo mientras está activo (spec-editar 8.3); None fuera del modo.
         self.fondo: EditSession | None = None
         self.ocupado = False
+        self._exportacion = ExportSettings()
         self.modo = "recortar"
         self._datos: np.ndarray | None = None
         self._vista: QImage | None = None
@@ -307,6 +309,8 @@ class EditTool(Tool):
 
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
+        self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar())
+        self.accion_pegar.setToolTip("Pegar una imagen del portapapeles (Ctrl+V)")
         self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
         self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
         self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
@@ -359,6 +363,7 @@ class EditTool(Tool):
         barra = self.barra
         barra.setMovable(False)
         barra.addAction(self.accion_abrir)
+        barra.addAction(self.accion_pegar)
         barra.addAction(self.accion_exportar)
         barra.addWidget(self.boton_abrir_en)
         barra.addSeparator()
@@ -393,6 +398,14 @@ class EditTool(Tool):
         self._documento_cambiado(nuevo=True)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         return True
+
+    def pegar(self) -> bool:
+        imagen = QApplication.clipboard().image()
+        if imagen.isNull():
+            self.informar("El portapapeles no tiene una imagen")
+            return False
+        rgb, alfa = qimage_to_arrays(imagen)
+        return self.abrir_documento(ImageDoc(Path("portapapeles.png"), rgb, alfa, None, None))
 
     def _abrir_dialogo(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
@@ -804,23 +817,31 @@ class EditTool(Tool):
             self.informar("Se envía la imagen actual: el ajuste sin aplicar no se incluye")
         self.pedir_abrir_en.emit(id_, self.sesion.documento())
 
-    def exportar_en(self, ruta: str | Path) -> Path | None:
-        if self.sesion is None:
+    def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
+        if self.sesion is None or self.ocupado:
             return None
-        destino = self.sesion.exportar(ruta)
+        destino = self.sesion.exportar(ruta, ajustes)
         alto, ancho = self.sesion.forma
-        self.informar(f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)")
+        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)"
+        if self.sesion.ultimo_conteo_dtf is not None:
+            texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
+        self.informar(texto)
         return destino
 
     def _exportar_dialogo(self) -> None:
+        """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
         if self.sesion is None:
             return
+        dialogo = ExportDialog(self._exportacion, self)
+        if not dialogo.exec():
+            return
+        self._exportacion = dialogo.ajustes()
+        formato = self._exportacion.formato
         ruta_doc = self.sesion.doc.path
-        sugerido = str(ruta_doc.with_name(ruta_doc.stem + "-editada.png"))
-        filtros = ";;".join(f"{f.upper()} (*.{f})" for f in FORMATOS_SALIDA)
-        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, filtros)
+        sugerido = str(ruta_doc.with_name(f"{ruta_doc.stem}-editada.{formato}"))
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, f"{formato.upper()} (*.{formato})")
         if ruta:
-            self.exportar_en(Path(ruta))
+            self.exportar_en(Path(ruta), self._exportacion)
 
     # --- estado ---
 
@@ -846,6 +867,7 @@ class EditTool(Tool):
         pendiente = self.hay_pendiente
         en_fondo = hay and self.modo == "quitar_fondo"
         self.accion_abrir.setEnabled(libre)
+        self.accion_pegar.setEnabled(libre)
         self.accion_exportar.setEnabled(hay and libre)
         self.boton_abrir_en.setEnabled(hay and libre)
         trazo = en_fondo and self.fondo is not None and self.fondo.trazo_abierto

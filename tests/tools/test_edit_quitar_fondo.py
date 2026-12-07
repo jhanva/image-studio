@@ -279,3 +279,41 @@ def test_e17_encadenar_recorte_fondo_y_tamano(en_modo, qtbot, tmp_path):
         assert imagen.size == (50, 50) and imagen.mode == "RGBA"
         alfa = np.asarray(imagen)[..., 3]
     assert alfa[0, 0] == 0 and alfa[25, 25] == 255
+
+
+def test_e18_exportar_para_dtf_desde_editar(en_modo, qtbot, tmp_path):
+    from image_studio.core.export import ExportSettings
+
+    _quitar(en_modo, qtbot)
+    en_modo.aplicar()
+    destino = en_modo.exportar_en(tmp_path / "dtf.png", ExportSettings(alfa_dtf=True))
+    with Image.open(destino) as imagen:
+        assert set(np.unique(np.asarray(imagen)[..., 3])) <= {0, 255}
+    assert "DTF" in en_modo.ultimo_mensaje
+
+
+def test_exportar_jpg_con_fondo_blanco(en_modo, qtbot, tmp_path):
+    from image_studio.core.export import ExportSettings, Fondo
+
+    _quitar(en_modo, qtbot)
+    en_modo.aplicar()
+    destino = en_modo.exportar_en(tmp_path / "salida", ExportSettings(formato="jpg", fondo=Fondo.BLANCO))
+    assert destino.suffix == ".jpg"
+    with Image.open(destino) as imagen:
+        assert imagen.getpixel((0, 0)) == (255, 255, 255)
+
+
+def test_e19_pegar_desde_el_portapapeles(herramienta):
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    imagen = QImage(30, 20, QImage.Format.Format_RGBA8888)
+    imagen.fill(QColor(10, 20, 30, 255))
+    QApplication.clipboard().setImage(imagen)
+    assert [s.toString() for s in herramienta.accion_pegar.shortcuts()] == ["Ctrl+V"]
+    herramienta.accion_pegar.trigger()
+    assert herramienta.sesion is not None and herramienta.sesion.forma == (20, 30)
+
+
+def test_abrir_en_ya_no_ofrece_quitar_fondo(herramienta):
+    assert list(herramienta.acciones_abrir_en) == ["semitonos", "vectorizar"]

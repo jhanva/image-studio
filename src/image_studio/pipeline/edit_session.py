@@ -7,7 +7,7 @@ pasos o `max_bytes` bytes; los más viejos se descartan.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +42,7 @@ class EditDocSession:
         self.max_pasos = max_pasos
         self.max_bytes = max_bytes
         self.descartados = 0
+        self.ultimo_conteo_dtf: int | None = None
         dpi = float(doc.dpi[0]) if doc.dpi else DPI_POR_DEFECTO
         alpha = None if doc.alpha is None else doc.alpha.astype(np.float32)
         self.pasos: list[Paso] = [Paso("Abrir", doc.rgb.copy(), alpha, dpi)]
@@ -140,12 +141,21 @@ class EditDocSession:
         alpha = None if self.alpha is None else self.alpha.copy()
         return ImageDoc(self.doc.path, self.rgb.copy(), alpha, (self.dpi, self.dpi), self.doc.icc_profile)
 
-    def exportar(self, ruta: str | Path) -> Path:
-        """PNG, JPG o WebP según la extensión, con la resolución del documento."""
+    def exportar(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path:
+        """Sin ajustes: PNG, JPG o WebP según la extensión. Con ajustes (diálogo de exportación,
+        spec-editar 8.4): fondo, margen y Preparar para DTF. La resolución es la del documento salvo
+        que los ajustes pidan otra. `ultimo_conteo_dtf` queda con los semitransparentes binarizados
+        por el paso DTF, o en None."""
         ruta = Path(ruta)
-        formato = ruta.suffix.lower().lstrip(".").replace("jpeg", "jpg")
-        if formato not in FORMATOS_SALIDA:
-            formato = "png"
-        ajustes = ExportSettings(formato=formato, dpi=round(self.dpi))
+        if ajustes is None:
+            formato = ruta.suffix.lower().lstrip(".").replace("jpeg", "jpg")
+            if formato not in FORMATOS_SALIDA:
+                formato = "png"
+            ajustes = ExportSettings(formato=formato)
+        if ajustes.dpi is None:
+            ajustes = replace(ajustes, dpi=round(self.dpi))
         alpha = self.alpha if self.alpha is not None else np.ones(self.forma, np.float32)
-        return save(compose(self.rgb, alpha, ajustes), ruta, ajustes, self.doc.icc_profile)
+        informe: dict = {}
+        imagen = compose(self.rgb, alpha, ajustes, informe)
+        self.ultimo_conteo_dtf = informe.get("semitransparentes")
+        return save(imagen, ruta, ajustes, self.doc.icc_profile)
