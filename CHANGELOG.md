@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.11.0 - 2026-12-07
+
+Quitar fondo pasa a ser un modo de Editar: recortar, quitar el fondo y cambiar el tamaño se hacen
+en la misma herramienta y el mismo historial.
+
+### Editar: modo Quitar fondo
+
+Spec: [docs/spec-editar.md](docs/spec-editar.md), sección 8; plan:
+[docs/plans/editar-quitar-fondo.md](docs/plans/editar-quitar-fondo.md).
+
+- Modo **Quitar fondo** (Ctrl+R) con los presets, el botón Quitar fondo (Ctrl+R dentro del modo)
+  y los pinceles Mover (V), **Conservar (A, antes K)**, Borrar (E) y Refinar borde (R), con Ver
+  original (B).
+- Ctrl+Z deshace trazo por trazo mientras el modo tiene cambios; **Aplicar** deja el resultado
+  como un paso del historial y **Cancelar** lo descarta. La limpieza de color del borde se aplica
+  al pulsar Aplicar. Volver al modo permite retocar la máscara sin volver a quitar el fondo.
+- Editar suma **Pegar** (Ctrl+V) y el diálogo de exportación completo: fondo transparente, blanco o
+  de color, recorte al contenido y **Preparar para DTF**, con la resolución del documento.
+- La barra lateral queda con Editar, Semitonos y Vectorizar, y la app arranca en Editar. **Abrir
+  en** ofrece Semitonos y Vectorizar. Los presets guardados de Quitar fondo se conservan.
+
+Modelos: ninguno.
+
 ## 0.10.0 - 2026-12-07
 
 Semitonos se vuelve más directo: con un arte sobre fondo sólido basta con abrirlo y exportar.
