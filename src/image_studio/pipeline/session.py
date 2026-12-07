@@ -130,10 +130,19 @@ class EditSession:
         self._exigir_sin_trazo()
         return self.history.redo()
 
+    def resultado_final(self, limpiar_color: bool) -> tuple[np.ndarray, np.ndarray]:
+        """RGB y alfa finales: el color limpiado con el alfa actual si se pide y hubo quitado de
+        fondo, o el del documento. El alfa es una copia."""
+        if limpiar_color and self.resultado is not None:
+            rgb = decontaminate(self.doc.rgb, self.alpha)
+        else:
+            rgb = self.doc.rgb
+        return rgb, self.alpha.copy()
+
     def export(self, ruta: str | Path, ajustes: ExportSettings, limpiar_color: bool) -> Path:
         """Guarda el recorte. Con el paso DTF, `ultimo_conteo_dtf` queda con los semitransparentes
         binarizados; sin él, queda en None."""
-        rgb = decontaminate(self.doc.rgb, self.alpha) if limpiar_color else self.doc.rgb
+        rgb, _ = self.resultado_final(limpiar_color)
         informe: dict = {}
         imagen = compose(rgb, self.alpha, ajustes, informe)
         self.ultimo_conteo_dtf = informe.get("semitransparentes")

@@ -26,12 +26,10 @@ def test_semitonos_y_vectorizar_abren_un_documento(qtbot, crear):
     qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=15000)
 
 
-def test_quitar_fondo_abre_un_documento(qtbot):
-    from image_studio.pipeline.remover_cache import RemoverCache
-    from image_studio.pipeline.presets_store import PresetStore
-    from image_studio.tools.background_removal.editor import EditorTool
+def test_editar_abre_un_documento(qtbot):
+    from image_studio.tools.edit.panel import EditTool
 
-    editor = EditorTool(RemoverCache(), PresetStore())
-    qtbot.addWidget(editor)
-    assert editor.abrir_documento(_doc())
-    assert editor.sesion is not None and editor.sesion.doc.size == (120, 80)
+    editar = EditTool()
+    qtbot.addWidget(editar)
+    assert editar.abrir_documento(_doc())
+    assert editar.sesion is not None and editar.sesion.forma == (80, 120)
