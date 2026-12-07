@@ -41,7 +41,7 @@ from image_studio.core.halftone.settings import (
     mm_a_px,
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
-from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
+from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
 from image_studio.tools.base import Tool
 from image_studio.tools.halftone.controles import ControlesSemitonos
@@ -109,7 +109,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         diseno.addWidget(desplazable)
         diseno.addLayout(derecha, 1)
         self._crear_barra()
-        self.recargar_presets("Camiseta negra")
+        self.recargar_presets(PRESET_INICIAL)
         self._actualizar_estado()
         self.informar("Abre un diseño (Ctrl+O) o arrástralo aquí")
 
@@ -216,6 +216,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
         )
         self.muestra_knockout.setPixmap(muestra_color(self._knockout_mostrado(ajustes)))
         self.muestra_tinta.setPixmap(muestra_color(ajustes.color_tinta))
+        self._marcar_frecuencia(ajustes.lpi)
+        self._marcar_grupos(ajustes)
         self._actualizar_estado()
         self._actualizar_fondo()
         self.programar()
@@ -251,6 +253,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def aplicar_preset(self, nombre: str) -> None:
         ajustes = self._presets.todos().get(nombre)
         if ajustes is not None:
+            # El combo debe nombrar el preset antes de cargarlo: la marca de los grupos lo compara.
+            self.combo_preset.setCurrentText(nombre)
             self.cargar_ajustes(ajustes)
         self.boton_borrar_preset.setEnabled(nombre not in HALFTONE_PRESETS)
 
@@ -269,7 +273,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         except ValueError as exc:
             self.informar(str(exc))
             return
-        self.recargar_presets("Camiseta negra")
+        self.recargar_presets(PRESET_INICIAL)
 
     def _guardar_preset_dialogo(self) -> None:
         nombre, ok = QInputDialog.getText(self, "Guardar preset", "Nombre del preset:")
@@ -694,7 +698,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.boton_elegir_tinta.setEnabled(unica)
         self.boton_tomar_tinta.setEnabled(hay and unica)
         rejilla = self.combo_patron.currentData() != Pattern.ESTOCASTICO.value
-        for control in (self.control_lpi, self.control_angulo, self.casilla_rejilla):
+        for control in (self.control_lpi, self.control_angulo, self.casilla_rejilla, *self.botones_lpi.values()):
             control.setEnabled(rejilla)
         self.accion_distancia.setEnabled(hay)
         cuentagotas = self._cuentagotas is not None

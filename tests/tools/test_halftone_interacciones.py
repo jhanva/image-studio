@@ -38,6 +38,8 @@ def abierta(qtbot, tmp_path):
     qtbot.addWidget(tool)
     tool.resize(1100, 700)
     tool.show()
+    # Las pruebas suponen la camiseta negra sin quitar el fondo sólido.
+    tool.aplicar_preset("Camiseta negra")
     assert tool.abrir(_diseno(tmp_path / "diseño.png"))
     qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
     return tool
@@ -142,6 +144,15 @@ def test_tono_horizontal_alcance_y_vertical_peso(abierta, qtbot):
     c = QPointF(abierta.lienzo.viewport().rect().center()) + QPointF(40, -30)
     _raton(abierta, QEvent.Type.MouseButtonRelease, c, IZQ, NINGUNO)
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+
+
+def test_tono_funciona_con_su_grupo_plegado(abierta):
+    abierta.grupos["Degradado"].set_plegado(True)
+    abierta.control_alcance.setValue(50)
+    abierta.accion_tono.trigger()
+    _arrastre(abierta, 40, -30)
+    a = abierta.ajustes_actuales()
+    assert (a.alcance, a.peso) == (60.0, 10.0)
 
 
 def test_tono_con_alt_brillo_y_contraste_y_shift_fino(abierta):

@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Cuatro herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.9.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.10.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-4-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -86,7 +86,7 @@ fronteras estrictas:
 | Herramienta | Para qué | Qué incluye | Estado |
 |---|---|---|---|
 | **Quitar fondo** | Fotos de producto e imágenes para sublimar (personas, mascotas, logos) | Segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, deshacer, presets y exportación PNG, WebP o JPG, con opción para DTF | Publicada (0.3.0); exportar para DTF en 0.8.0 |
-| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en 0.9.0 |
+| **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en 0.9.0; flujo rápido en 0.10.0 |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
 | **Editar** | Preparar la imagen antes de las otras herramientas | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), historial, comparador y Abrir en otra herramienta | Publicada (0.9.0) |
 
@@ -204,13 +204,24 @@ Se abre un diseño, se ajusta con las barras del panel o directamente sobre la i
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
 imagen completa cuando se deja de mover.
 
+**Abrir y exportar.** El preset inicial, **Fondo automático**, quita el fondo sólido alrededor
+del arte y trama el resto contra negro o blanco, según el borde de la imagen. Con un arte sobre
+fondo de un solo color, suele bastar con abrirlo y exportar. Si el fondo no es de un solo color
+(una foto sin recortar), revisa la vista previa: conviene elegir el color a eliminar a mano o
+usar otro preset.
+
+Los grupos del panel se pliegan con un clic en su título. **Ajuste fino**, **Tono**,
+**Desgaste** y **Borradores** empiezan plegados; un punto junto al título avisa si un grupo
+plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva sus ajustes.
+
 | Grupo | Controles |
 |---|---|
 | **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
-| **Trama** | Frecuencia (LPI), ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
+| **Trama** | Frecuencia (LPI) con botones para 20, 25, 30, 35, 40 y 45, ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
+| **Degradado** | Alcance, peso del punto y modo de tinta |
+| **Ajuste fino** | Descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y punto y hueco mínimos (mm) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
-| **Degradado** | Alcance, peso del punto, descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta, punto y hueco mínimos (mm) y modo de tinta |
 | **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
@@ -447,6 +458,7 @@ versión vive solo en `pyproject.toml`.
 | 0.7.0 | Semitonos: ajuste de tono y modo de tinta única |
 | 0.8.0 | Impresión DTF en Semitonos, exportar para DTF desde Quitar fondo y herramienta Vectorizar |
 | 0.9.0 | Herramienta Editar (recortar, tono y saturación, tamaño de imagen) e interacción en pantalla en Semitonos |
+| 0.10.0 | Semitonos: preset de fondo automático, botones de frecuencia y grupos plegables |
 
 Pendiente:
 

@@ -1,4 +1,7 @@
-from image_studio.ui.widgets import Deslizador, muestra_color
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFormLayout, QLabel
+
+from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
 
 
 def test_deslizador_sincroniza_barra_y_casilla(qtbot):
@@ -27,3 +30,31 @@ def test_deslizador_avisa_inicio_y_fin_del_gesto(qtbot):
     control.barra.sliderPressed.emit()
     control.barra.sliderReleased.emit()
     assert eventos == ["inicio", "fin"]
+
+
+def test_grupo_plegable_alterna_el_contenido(qtbot):
+    grupo = GrupoPlegable("Desgaste")
+    qtbot.addWidget(grupo)
+    QFormLayout(grupo.contenido()).addRow("Cantidad", QLabel("0"))
+    assert grupo.titulo() == "Desgaste"
+    assert not grupo.plegado() and not grupo.contenido().isHidden()
+    with qtbot.waitSignal(grupo.plegado_cambio) as senal:
+        grupo.boton_titulo.click()
+    assert senal.args == [True]
+    assert grupo.plegado() and grupo.contenido().isHidden()
+    assert grupo.boton_titulo.arrowType() == Qt.ArrowType.RightArrow
+    grupo.boton_titulo.click()
+    assert not grupo.plegado() and grupo.boton_titulo.arrowType() == Qt.ArrowType.DownArrow
+
+
+def test_grupo_plegable_inicial_y_marca(qtbot):
+    grupo = GrupoPlegable("Tono", plegado=True)
+    qtbot.addWidget(grupo)
+    assert grupo.plegado() and grupo.contenido().isHidden()
+    with qtbot.assertNotEmitted(grupo.plegado_cambio):
+        grupo.set_plegado(True)
+    assert not grupo.tiene_marca() and grupo.marca.isHidden()
+    grupo.set_marca(True)
+    assert grupo.tiene_marca() and not grupo.marca.isHidden()
+    grupo.set_marca(False)
+    assert grupo.marca.isHidden()

@@ -5,7 +5,11 @@ from __future__ import annotations
 from image_studio.core.halftone.settings import HalftoneSettings, KnockoutMode, TintMode
 from image_studio.pipeline.presets_store import PresetStore
 
+PRESET_INICIAL = "Fondo automático"
+
 HALFTONE_PRESETS: dict[str, HalftoneSettings] = {
+    # Abrir y exportar: quita el fondo sólido y trama contra negro o blanco según el borde (spec 10.2).
+    PRESET_INICIAL: HalftoneSettings(knockout=KnockoutMode.AUTO, quitar_fondo=True),
     "Camiseta negra": HalftoneSettings(knockout=KnockoutMode.NEGRO),
     "Camiseta blanca": HalftoneSettings(knockout=KnockoutMode.BLANCO),
     "Una tinta blanca": HalftoneSettings(

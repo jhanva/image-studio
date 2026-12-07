@@ -39,7 +39,9 @@ def test_estado_inicial(herramienta):
     assert herramienta.id == "semitonos" and herramienta.nombre == "Semitonos"
     assert herramienta.sesion is None
     assert not herramienta.accion_exportar.isEnabled()
-    assert herramienta.combo_preset.currentText() == "Camiseta negra"
+    assert herramienta.combo_preset.currentText() == "Fondo automático"
+    ajustes = herramienta.ajustes_actuales()
+    assert ajustes.knockout is KnockoutMode.AUTO and ajustes.quitar_fondo
     assert "35.1 LPI a 20.6°" in herramienta.etiqueta_trama.text()
 
 
@@ -129,6 +131,29 @@ def test_presets_propios(abierta):
     assert abierta.control_lpi.value() == 45
     abierta.borrar_preset("Mío")
     assert abierta.combo_preset.findText("Mío") < 0
+    assert abierta.combo_preset.currentText() == "Fondo automático"
+    assert abierta.ajustes_actuales() == HalftonePresetStore().todos()["Fondo automático"]
+
+
+def test_s37_abrir_y_exportar_quita_un_fondo_de_color(herramienta, tmp_path, qtbot):
+    alto, ancho = 300, 300
+    rgb = np.empty((alto, ancho, 3), np.uint8)
+    rgb[:] = (70, 130, 200)
+    y, x = np.mgrid[0:alto, 0:ancho]
+    circulo = (x - 150) ** 2 + (y - 150) ** 2 < 90**2
+    rgb[circulo & (x < 150)] = (230, 40, 40)
+    rgb[circulo & (x >= 150)] = (250, 220, 60)
+    rgb[circulo & (y > 190)] = (20, 20, 20)
+    ruta = tmp_path / "cielo.png"
+    Image.fromarray(rgb).save(ruta)
+    assert herramienta.abrir(ruta)
+    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=15000)
+    salida = herramienta.exportar_en(tmp_path / "salida.png")
+    with Image.open(salida) as imagen:
+        alfa = np.asarray(imagen.convert("RGBA"))[..., 3]
+    fondo = (x - 150) ** 2 + (y - 150) ** 2 > 95**2
+    assert not alfa[fondo].any()
+    assert alfa[circulo].any()
 
 
 def test_exportar(abierta, tmp_path, qtbot):
@@ -285,3 +310,73 @@ def test_con_cambios_mas_rapidos_que_el_calculo_la_vista_avanza(abierta, qtbot):
     abierta.control_alcance.gesto_fin.emit()
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     assert abierta.sesion.ajustes.alcance == 35
+
+
+def _marcados(tool) -> list[int]:
+    return [valor for valor, boton in tool.botones_lpi.items() if boton.isChecked()]
+
+
+def test_s39_botones_de_frecuencia(herramienta):
+    assert list(herramienta.botones_lpi) == [20, 25, 30, 35, 40, 45]
+    assert _marcados(herramienta) == [35]
+    herramienta.botones_lpi[30].click()
+    assert herramienta.ajustes_actuales().lpi == 30
+    assert _marcados(herramienta) == [30]
+    herramienta.control_lpi.setValue(33)
+    assert _marcados(herramienta) == []
+    herramienta.fijar_ajustes(lpi=45)  # como el control de trama del lienzo
+    assert _marcados(herramienta) == [45]
+    herramienta.combo_patron.setCurrentIndex(herramienta.combo_patron.findData(Pattern.ESTOCASTICO.value))
+    assert not any(boton.isEnabled() for boton in herramienta.botones_lpi.values())
+    herramienta.combo_patron.setCurrentIndex(herramienta.combo_patron.findData(Pattern.REDONDO.value))
+    assert all(boton.isEnabled() for boton in herramienta.botones_lpi.values())
+
+
+def test_grupos_plegables_y_su_estado_inicial(herramienta):
+    titulos = [grupo.titulo() for grupo in herramienta.grupos.values()]
+    assert titulos == [
+        "Color a eliminar (color de la camiseta)", "Limpieza", "Trama", "Degradado", "Ajuste fino",
+        "Tono", "Desgaste", "Impresión", "Borradores",
+    ]
+    plegados = {nombre for nombre, grupo in herramienta.grupos.items() if grupo.plegado()}
+    assert plegados == {"Ajuste fino", "Tono", "Desgaste", "Borradores"}
+    fino = herramienta.grupos["Ajuste fino"].contenido()
+    assert herramienta.control_descartar.parent() is fino and herramienta.control_punto.parent() is fino
+    degradado = herramienta.grupos["Degradado"].contenido()
+    assert herramienta.control_alcance.parent() is degradado and herramienta.combo_tinta.parent() is degradado
+
+
+def test_s40_plegar_no_cambia_los_ajustes(herramienta):
+    herramienta.control_desgaste.setValue(20)
+    antes = herramienta.ajustes_actuales()
+    for grupo in herramienta.grupos.values():
+        grupo.set_plegado(not grupo.plegado())
+    assert herramienta.ajustes_actuales() == antes
+    for grupo in herramienta.grupos.values():
+        grupo.set_plegado(not grupo.plegado())
+    assert herramienta.ajustes_actuales() == antes
+
+
+def test_s41_marca_de_ajustes_ocultos(herramienta):
+    assert not any(grupo.tiene_marca() for grupo in herramienta.grupos.values())
+    herramienta.control_desgaste.setValue(25)
+    assert herramienta.grupos["Desgaste"].tiene_marca()
+    assert not herramienta.grupos["Tono"].tiene_marca()
+    herramienta.control_desgaste.setValue(0)
+    assert not herramienta.grupos["Desgaste"].tiene_marca()
+    herramienta.aplicar_preset("Camiseta negra")
+    # Camiseta negra no quita el fondo; comparado con ese preset, Limpieza queda sin marca.
+    assert not herramienta.grupos["Limpieza"].tiene_marca()
+    herramienta.fijar_ajustes(brillo=10)
+    assert herramienta.grupos["Tono"].tiene_marca()
+
+
+def test_los_botones_de_frecuencia_no_ensanchan_el_panel(herramienta):
+    """El panel tiene ancho fijo: la fila de seis botones no debe ser lo que fija su ancho mínimo.
+
+    Se compara con los otros grupos porque las métricas de fuente de la plataforma offscreen de las
+    pruebas no son las de Windows.
+    """
+    anchos = {nombre: grupo.minimumSizeHint().width() for nombre, grupo in herramienta.grupos.items()}
+    trama = anchos.pop("Trama")
+    assert trama <= max(anchos.values())
