@@ -129,7 +129,7 @@ class RevisionDtf(QObject):
         self.accion_halo.setShortcut("H")
         self.accion_halo.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.accion_halo.setToolTip("Revisar halo (H): resalta los píxeles semitransparentes sobre fondo oscuro")
-        self.accion_halo.setIcon(icono("brightness-half"))
+        self.accion_halo.setIcon(icono("blur"))
         self.accion_halo.toggled.connect(self._halo_cambiado)
         self.accion_halo.setVisible(con_halo)
         if con_halo:
@@ -142,7 +142,7 @@ class RevisionDtf(QObject):
         self.accion_finos.setToolTip(
             "Revisar líneas finas (F): resalta trazos y huecos más finos que el mínimo al tamaño de impresión"
         )
-        self.accion_finos.setIcon(icono("chart-grid-dots"))
+        self.accion_finos.setIcon(icono("ruler-measure"))
         self.accion_finos.toggled.connect(lambda *_: self.refrescar())
         contexto.addAction(self.accion_finos)
 

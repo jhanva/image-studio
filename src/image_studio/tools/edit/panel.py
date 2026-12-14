@@ -389,7 +389,7 @@ class EditTool(Tool):
     def barra_integrada(self) -> list[QAction | None]:
         return con_iconos([
             (self.accion_comparar, "columns-2"), None,
-            (self.revision.accion_halo, "brightness-half"), (self.revision.accion_finos, "chart-grid-dots"), None,
+            (self.revision.accion_halo, "blur"), (self.revision.accion_finos, "ruler-measure"), None,
             (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
         ])
 

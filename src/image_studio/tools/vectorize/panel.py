@@ -485,7 +485,7 @@ class VectorizeTool(Tool):
     def barra_integrada(self) -> list[QAction | None]:
         return con_iconos([
             (self.accion_antes, "eye"), (self.accion_fondo, "background"), None,
-            (self.revision.accion_finos, "chart-grid-dots"), None,
+            (self.revision.accion_finos, "ruler-measure"), None,
             (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
         ])
 
