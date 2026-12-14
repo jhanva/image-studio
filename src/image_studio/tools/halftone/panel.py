@@ -43,7 +43,7 @@ from image_studio.core.halftone.settings import (
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
-from image_studio.tools.base import Tool
+from image_studio.tools.base import Tool, con_iconos
 from image_studio.tools.halftone.controles import ControlesSemitonos
 from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
@@ -200,6 +200,24 @@ class HalftoneTool(ControlesSemitonos, Tool):
         for accion in (self.accion_carta,):
             barra.addAction(accion)
 
+    # Espacio de trabajo (spec 10.3)
+
+    def acciones_comunes(self) -> list[QAction]:
+        return [self.accion_abrir, self.accion_exportar, self.accion_deshacer, self.accion_rehacer]
+
+    def barra_integrada(self) -> list[QAction | None]:
+        return con_iconos([
+            (self.accion_mover, "hand-move"), (self.accion_borrar, "eraser"),
+            (self.accion_proteger, "shield"), (self.accion_quitar_marca, "eraser-off"),
+            (self.accion_trama, "grid-dots"), (self.accion_tono, "brightness-half"),
+            None, (self.accion_lupa, "zoom-in"), (self.accion_comparar, "columns-2"),
+            (self.accion_limpiar, "trash"),
+            None, (self.accion_camiseta, "shirt"), (self.accion_color_camiseta, "palette"),
+            (self.accion_antes, "eye"), (self.accion_distancia, "binoculars"),
+            None, (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
+            None, (self.accion_carta, "chart-grid-dots"),
+        ])
+
     # Ajustes
 
     def _cambio(self) -> None:
@@ -300,18 +318,51 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
         self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
         self.casilla_ancho.blockSignals(False)
+        self._datos = None  # una imagen nueva no muestra el resultado de la anterior
         self._preparar_buffers()
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         self._cambio()
         self._actualizar_estado()
         return True
 
-    def _preparar_buffers(self) -> None:
+    def cambiar_documento(self, doc: ImageDoc, matriz) -> bool:
+        """La imagen del espacio de trabajo cambió (spec 10.4): conserva ajustes y lleva las marcas.
+
+        `matriz` va de los píxeles de la imagen nueva a los de la anterior, o es None si no se
+        pueden relacionar. Sin sesión, abre el documento.
+        """
+        if self.sesion is None:
+            return self.abrir_documento(doc)
+        if self.sesion.trazo_abierto:
+            self._vivo.terminar_gesto()
+        self._vivo.detener()
+        forma = self.sesion.forma
+        conservadas = self.sesion.cambiar_imagen(doc, matriz)
+        self.casilla_ancho.blockSignals(True)
+        self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
+        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
+        self.casilla_ancho.blockSignals(False)
+        self._preparar_buffers(ajustar=self.sesion.forma != forma)
+        if not conservadas:
+            self.informar("La imagen cambió de una forma que no se puede seguir: se borraron las marcas de Semitonos")
+        self._cambio()
+        self._actualizar_estado()
+        return True
+
+    def _preparar_buffers(self, ajustar: bool = True) -> None:
         alto, ancho = self.sesion.forma
-        self._datos = np.zeros((alto, ancho, 4), np.uint8)
+        previos = self._datos
+        # Con la misma forma se deja el resultado anterior a la vista hasta que llegue el nuevo.
+        if previos is not None and previos.shape[:2] == (alto, ancho):
+            self._datos = previos.copy()
+        else:
+            self._datos = np.zeros((alto, ancho, 4), np.uint8)
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
         self._antes = RgbaBuffer(self.sesion.rgb, self.sesion.alpha)
-        self.lienzo.set_images(self._vista, self._antes.imagen)
+        if ajustar:
+            self.lienzo.set_images(self._vista, self._antes.imagen)
+        else:
+            self.lienzo.capa.set_images(self._vista, self._antes.imagen)
         if self.accion_comparar.isChecked():
             self.comparador.activar(True)  # vuelve al medio de la imagen nueva
         self.accion_antes.setChecked(False)

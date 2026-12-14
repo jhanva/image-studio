@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -52,7 +51,8 @@ from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.session import EditSession, Pincel
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
-from image_studio.tools.base import Tool
+from image_studio.tools.base import Tool, con_iconos
+from image_studio.ui.tema import BLANCO, icono
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
 from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
 from image_studio.tools.edit.recortar import RecorteInteraccion
@@ -81,11 +81,11 @@ PINCELES = (
     ("borrar", "Borrar", "E", Modo.BORRAR),
     ("refinar", "Refinar borde", "R", Modo.REFINAR),
 )
+ICONOS_PINCEL = {"mover": "hand-move", "conservar": "brush", "borrar": "eraser", "refinar": "sparkles"}
 
 
 def _alfa8(alpha: np.ndarray) -> np.ndarray:
     return np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
-DESTINOS = (("semitonos", "Semitonos"), ("vectorizar", "Vectorizar"))
 
 
 def matiz_de(rgb) -> float:
@@ -191,6 +191,8 @@ class EditTool(Tool):
     id = "editar"
     nombre = "Editar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+    # El documento cambió: abrir, aplicar o moverse en el historial (espacio de trabajo, spec 10.4).
+    documento_cambio = Signal()
 
     def __init__(self, cache: RemoverCache | None = None, presets: PresetStore | None = None, matter=None,
                  parent=None):
@@ -239,7 +241,7 @@ class EditTool(Tool):
             desplazable.setWidget(panel)
             self.pila.addWidget(desplazable)
         self.titulo_modo = QLabel()
-        self.titulo_modo.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self.titulo_modo.setObjectName("tituloModo")
         self.boton_aplicar = QPushButton("Aplicar")
         self.boton_aplicar.setToolTip("Aplicar (Enter)")
         self.boton_aplicar.setDefault(True)
@@ -264,6 +266,7 @@ class EditTool(Tool):
         columna.setContentsMargins(0, 0, 0, 0)
         columna.addWidget(QLabel("Historial"))
         columna.addWidget(self.historial)
+        self._caja_historial = abajo
         lateral = QSplitter(Qt.Orientation.Vertical)
         lateral.addWidget(arriba)
         lateral.addWidget(abajo)
@@ -333,6 +336,7 @@ class EditTool(Tool):
         for nombre, texto, atajo, modo in PINCELES:
             accion = self._accion(texto, [atajo], lambda *_: self._actualizar_estado(), marcable=True)
             accion.setToolTip(f"{texto} ({atajo})")
+            accion.setIcon(icono(ICONOS_PINCEL[nombre], marcado=BLANCO))
             pinceles.addAction(accion)
             self.acciones_pincel[nombre] = accion
             self._modos_pincel[nombre] = modo
@@ -340,6 +344,7 @@ class EditTool(Tool):
         self.panel_fondo.poner_pinceles(list(self.acciones_pincel.values()))
         self.accion_original = self._accion("Ver original", ["B"], lambda *_: None, marcable=True)
         self.accion_original.setToolTip("Ver original (B): la imagen sin la máscara")
+        self.accion_original.setIcon(icono("eye", marcado=BLANCO))
         self.accion_original.toggled.connect(lambda marcado: self.lienzo.capa.set_show_before(marcado))
         self.panel_fondo.fila_pinceles.addSpacing(8)
         boton = QToolButton()
@@ -348,24 +353,11 @@ class EditTool(Tool):
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
 
-        self.menu_abrir_en = QMenu("Abrir en", self)
-        self.acciones_abrir_en: dict[str, QAction] = {}
-        for id_, nombre in DESTINOS:
-            accion = self.menu_abrir_en.addAction(nombre)
-            accion.triggered.connect(lambda *_, i=id_: self.abrir_en(i))
-            self.acciones_abrir_en[id_] = accion
-        self.boton_abrir_en = QToolButton()
-        self.boton_abrir_en.setText("Abrir en")
-        self.boton_abrir_en.setToolTip("Pasa la imagen actual a otra herramienta sin guardarla")
-        self.boton_abrir_en.setMenu(self.menu_abrir_en)
-        self.boton_abrir_en.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-
         barra = self.barra
         barra.setMovable(False)
         barra.addAction(self.accion_abrir)
         barra.addAction(self.accion_pegar)
         barra.addAction(self.accion_exportar)
-        barra.addWidget(self.boton_abrir_en)
         barra.addSeparator()
         barra.addAction(self.accion_deshacer)
         barra.addAction(self.accion_rehacer)
@@ -375,6 +367,44 @@ class EditTool(Tool):
         barra.addSeparator()
         for accion in (self.accion_comparar, self.accion_ajustar, self.accion_100):
             barra.addAction(accion)
+
+    # --- espacio de trabajo (spec 10.3) ---
+
+    def acciones_comunes(self) -> list[QAction]:
+        return [
+            self.accion_abrir, self.accion_pegar, self.accion_exportar, self.accion_deshacer,
+            self.accion_rehacer, *self.acciones_modo.values(),
+        ]
+
+    def barra_integrada(self) -> list[QAction | None]:
+        return con_iconos([
+            (self.accion_comparar, "columns-2"), None,
+            (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
+        ])
+
+    def integrar(self) -> None:
+        """Los modos, el historial y las acciones comunes pasan a la ventana."""
+        super().integrar()
+        self._caja_historial.hide()
+
+    def resolver_pendiente(self) -> bool:
+        """Antes de dejar el modo: si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo.
+
+        Devuelve False si la persona cancela o hay una tarea en curso.
+        """
+        if self.ocupado:
+            self.informar("Espera a que termine la tarea en curso")
+            return False
+        if not self.hay_pendiente:
+            return True
+        respuesta = (self.responder_pendiente or self._preguntar_pendiente)(self.modo)
+        if respuesta == "aplicar":
+            self.aplicar()
+        elif respuesta == "descartar":
+            self.cancelar()
+        else:
+            return False
+        return True
 
     # --- documento ---
 
@@ -428,6 +458,7 @@ class EditTool(Tool):
         self._reiniciar_modos()
         self._llenar_historial()
         self._actualizar_estado()
+        self.documento_cambio.emit()
 
     def _preparar_buffers(self, ajustar: bool) -> None:
         sesion = self.sesion
@@ -487,15 +518,9 @@ class EditTool(Tool):
         if modo == self.modo:
             self.acciones_modo[modo].setChecked(True)
             return True
-        if self.hay_pendiente:
-            respuesta = (self.responder_pendiente or self._preguntar_pendiente)(self.modo)
-            if respuesta == "aplicar":
-                self.aplicar()
-            elif respuesta == "descartar":
-                self.cancelar()
-            else:
-                self.acciones_modo[self.modo].setChecked(True)
-                return False
+        if not self.resolver_pendiente():
+            self.acciones_modo[self.modo].setChecked(True)
+            return False
         self.elegir_modo(modo)
         return True
 
@@ -810,13 +835,6 @@ class EditTool(Tool):
 
     # --- salida ---
 
-    def abrir_en(self, id_: str) -> None:
-        if self.sesion is None:
-            return
-        if self.hay_pendiente:
-            self.informar("Se envía la imagen actual: el ajuste sin aplicar no se incluye")
-        self.pedir_abrir_en.emit(id_, self.sesion.documento())
-
     def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
         if self.sesion is None or self.ocupado:
             return None
@@ -869,7 +887,6 @@ class EditTool(Tool):
         self.accion_abrir.setEnabled(libre)
         self.accion_pegar.setEnabled(libre)
         self.accion_exportar.setEnabled(hay and libre)
-        self.boton_abrir_en.setEnabled(hay and libre)
         trazo = en_fondo and self.fondo is not None and self.fondo.trazo_abierto
         deshacer_fondo = en_fondo and pendiente
         rehacer_fondo = en_fondo and self.fondo is not None and self.fondo.history.puede_rehacer

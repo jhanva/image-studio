@@ -1,5 +1,40 @@
 # Cambios
 
+## 0.12.0 - 2026-12-14
+
+Una sola imagen para toda la suite: los modos de edición y las salidas trabajan sobre el mismo
+documento, con una interfaz oscura y moderna.
+
+### Espacio de trabajo único
+
+Spec: [docs/spec.md](docs/spec.md), sección 10.
+
+- La barra lateral y **Abrir en** desaparecen. Recortar, Tono, Tamaño, Fondo, Semitonos y
+  Vectorizar son modos de la misma imagen, con un solo historial visible en todos.
+- **Semitonos** y **Vectorizar** son salidas: al entrar leen la imagen editada y se recalculan
+  con sus mismos ajustes. Salir de un modo de edición con un ajuste sin aplicar pregunta qué
+  hacer con él.
+- Las marcas de borradores de Semitonos siguen al objeto al recortar, enderezar, cambiar el
+  tamaño o deshacer.
+- **Exportar** (Ctrl+Shift+S) entrega el resultado del modo activo; en Vectorizar, SVG o PNG según
+  el tipo elegido.
+- **Pantalla de inicio** con Abrir, Pegar y hasta ocho archivos recientes con miniatura; Abrir
+  también tiene un menú de recientes.
+- Con la vista ajustada, cambiar el tamaño de la ventana (por ejemplo, maximizarla) la reajusta.
+
+### Aspecto
+
+Spec: [docs/spec.md](docs/spec.md), sección 11.
+
+- Tema oscuro en capas con acento azul para lo activo.
+- Íconos de Tabler Icons 3.58.0 (licencia MIT) en la barra principal, en la barra de cada modo y
+  en los pinceles.
+- Modos en dos bloques con nombres cortos; el consejo da el nombre completo y el atajo.
+- La barra del modo queda sobre la imagen, solo con íconos.
+- Los grupos de controles de todos los paneles son tarjetas plegables.
+
+Modelos: ninguno.
+
 ## 0.11.0 - 2026-12-07
 
 Quitar fondo pasa a ser un modo de Editar: recortar, quitar el fondo y cambiar el tamaño se hacen

@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 from image_studio.engines.warmup import prepare_engines
@@ -17,40 +16,11 @@ from image_studio.tools.edit.panel import EditTool
 from image_studio.tools.halftone.panel import HalftoneTool
 from image_studio.tools.vectorize.panel import VectorizeTool
 from image_studio.ui.main_window import MainWindow
+from image_studio.ui.tema import aplicar_tema
 from image_studio.workers.tasks import ejecutar
 
-FONDO_VENTANA = QColor(53, 53, 57)
-FONDO_CAMPOS = QColor(37, 37, 40)
-TEXTO = QColor(225, 225, 225)
-TEXTO_DESACTIVADO = QColor(120, 120, 120)
-ACENTO = QColor(64, 128, 214)
-
-
-def aplicar_tema(app: QApplication) -> None:
-    app.setStyle("Fusion")
-    paleta = QPalette()
-    rol = QPalette.ColorRole
-    for papel, color in (
-        (rol.Window, FONDO_VENTANA),
-        (rol.WindowText, TEXTO),
-        (rol.Base, FONDO_CAMPOS),
-        (rol.AlternateBase, FONDO_VENTANA),
-        (rol.ToolTipBase, FONDO_VENTANA),
-        (rol.ToolTipText, TEXTO),
-        (rol.Text, TEXTO),
-        (rol.Button, FONDO_VENTANA),
-        (rol.ButtonText, TEXTO),
-        (rol.Highlight, ACENTO),
-        (rol.HighlightedText, QColor(255, 255, 255)),
-        (rol.PlaceholderText, TEXTO_DESACTIVADO),
-    ):
-        paleta.setColor(papel, color)
-    for papel in (rol.Text, rol.ButtonText, rol.WindowText):
-        paleta.setColor(QPalette.ColorGroup.Disabled, papel, TEXTO_DESACTIVADO)
-    app.setPalette(paleta)
-
-
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
+    """Editar (dueño del documento), Semitonos y Vectorizar, en el orden de la barra de modos."""
     presets = presets or PresetStore()
     # Quitar fondo es un modo de Editar (spec-editar 8): Editar recibe el motor y los presets.
     return [EditTool(cache, presets), HalftoneTool(), VectorizeTool()]
@@ -58,8 +28,7 @@ def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) 
 
 def crear_ventana(rutas: list[str]) -> MainWindow:
     cache = RemoverCache()
-    herramientas = crear_herramientas(cache)
-    ventana = MainWindow(herramientas)
+    ventana = MainWindow(*crear_herramientas(cache))
     eleccion = choose("auto", cache.hardware)
     ventana.mostrar_equipo(f"{cache.hardware.describir()} | automático: {eleccion.descripcion}")
     ventana.statusBar().showMessage("Preparando el motor (la primera vez puede tardar un minuto)...")
@@ -69,7 +38,7 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
         al_fallar=lambda mensaje: ventana.statusBar().showMessage(f"Error al preparar el motor: {mensaje}"),
     )
     if rutas:
-        ventana.mostrar("editar").abrir(Path(rutas[0]))
+        ventana.abrir(Path(rutas[0]))
     return ventana
 
 

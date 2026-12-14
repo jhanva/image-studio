@@ -1,81 +1,244 @@
-from PySide6.QtWidgets import QStyle
+"""Espacio de trabajo único (spec 10)."""
 
-from image_studio.tools.base import Tool
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+from PySide6.QtCore import QRectF
+
+from image_studio.core.halftone.render import PROTEGER
+from image_studio.pipeline.halftone_presets import HalftonePresetStore
+from image_studio.pipeline.halftone_session import Borrador, ModoBorrador
+from image_studio.pipeline.recientes import RecentStore
+from image_studio.tools.edit.panel import EditTool
+from image_studio.tools.halftone.panel import HalftoneTool
+from image_studio.tools.vectorize.panel import VectorizeTool
 from image_studio.ui.main_window import MainWindow
 
 
-class Uno(Tool):
-    id = "uno"
-    nombre = "Uno"
+def _png(ruta: Path, ancho: int = 600, alto: int = 400) -> Path:
+    rgb = np.zeros((alto, ancho, 3), np.uint8)
+    rgb[..., 0] = np.linspace(0, 255, ancho).astype(np.uint8)[None, :]
+    rgb[alto // 4 : 3 * alto // 4, ancho // 4 : 3 * ancho // 4] = (240, 200, 40)
+    Image.fromarray(rgb).save(ruta)
+    return ruta
 
 
-class Dos(Tool):
-    id = "dos"
-    nombre = "Dos"
-    icono_estandar = QStyle.StandardPixmap.SP_DirOpenIcon
-
-    def __init__(self):
-        super().__init__()
-        self.detenida = False
-
-    def detener(self):
-        self.detenida = True
+@pytest.fixture
+def ventana(qtbot, tmp_path, removedor_falso):
+    editar = EditTool(removedor_falso)
+    editar.responder_pendiente = lambda modo: "aplicar"
+    v = MainWindow(editar, HalftoneTool(HalftonePresetStore(tmp_path / "presets.json")), VectorizeTool(),
+                   RecentStore(tmp_path / "recientes.json"))
+    qtbot.addWidget(v)
+    v.show()
+    return v
 
 
-def _ventana(qtbot):
-    herramientas = [Uno(), Dos()]
-    ventana = MainWindow(herramientas)
-    qtbot.addWidget(ventana)
-    ventana.show()
-    return ventana, herramientas
+@pytest.fixture
+def abierta(ventana, tmp_path):
+    assert ventana.abrir(_png(tmp_path / "arte ñ.png"))
+    return ventana
 
 
-def test_lista_las_herramientas_y_muestra_la_primera(qtbot):
-    ventana, (uno, _dos) = _ventana(qtbot)
-    assert [ventana.lista.item(i).text() for i in range(ventana.lista.count())] == ["Uno", "Dos"]
-    assert ventana.actual() is uno
+def _al_dia(qtbot, herramienta):
+    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=20000)
 
 
-def test_cambiar_de_herramienta(qtbot):
-    ventana, (_uno, dos) = _ventana(qtbot)
-    assert ventana.mostrar("dos") is dos
-    assert ventana.actual() is dos and ventana.lista.currentRow() == 1
-    ventana.lista.setCurrentRow(0)
-    assert ventana.actual().id == "uno"
+def _recortar(ventana, x0, y0, ancho, alto):
+    assert ventana.elegir_modo("recortar")
+    editar = ventana.editar
+    editar.recorte.set_marco(QRectF(x0, y0, ancho, alto), 0.0)
+    assert editar.aplicar()
 
 
-def test_mensajes_van_a_la_barra_de_estado(qtbot):
-    ventana, (uno, _dos) = _ventana(qtbot)
-    uno.informar("hola")
-    assert ventana.statusBar().currentMessage() == "hola"
+# --- ventana y pantalla de inicio ---
 
 
-def test_cerrar_detiene_las_herramientas(qtbot):
-    ventana, (_uno, dos) = _ventana(qtbot)
-    ventana.close()
-    assert dos.detenida
+def test_sin_imagen_muestra_el_inicio(ventana):
+    assert ventana.actual() is ventana.inicio
+    assert not any(a.isEnabled() for a in ventana.acciones_modo.values())
+    assert not ventana.accion_exportar.isEnabled()
+    assert ventana.columna_historial.isHidden()
+    assert ventana.accion_abrir.isEnabled() and ventana.accion_pegar.isEnabled()
 
 
-def test_muestra_el_equipo_en_la_barra_de_estado(qtbot):
-    ventana, _ = _ventana(qtbot)
+def test_v22_abrir_muestra_recortar_y_agrega_a_recientes(abierta, tmp_path):
+    assert abierta.actual() is abierta.editar and abierta.modo == "recortar"
+    assert abierta.acciones_modo["recortar"].isChecked()
+    assert abierta.recientes.lista() == [(tmp_path / "arte ñ.png").resolve()]
+    assert abierta.windowTitle().startswith("arte ñ.png")
+    assert not abierta.columna_historial.isHidden()
+
+
+def test_el_inicio_lista_los_recientes(qtbot, tmp_path, removedor_falso):
+    recientes = RecentStore(tmp_path / "recientes.json")
+    recientes.agregar(_png(tmp_path / "uno.png", 40, 30))
+    v = MainWindow(EditTool(removedor_falso), HalftoneTool(HalftonePresetStore(tmp_path / "p.json")),
+                   VectorizeTool(), recientes)
+    qtbot.addWidget(v)
+    lista = v.inicio.lista_recientes
+    assert lista.count() == 1 and lista.item(0).text() == "uno.png"
+    qtbot.waitUntil(lambda: not lista.item(0).icon().isNull(), timeout=5000)
+    v.inicio.abrir_ruta.emit(Path(lista.item(0).toolTip()))
+    assert v.editar.sesion is not None and v.actual() is v.editar
+
+
+def test_las_herramientas_quedan_integradas(ventana):
+    editar = ventana.editar
+    assert editar.accion_deshacer.shortcuts() == [] and editar.acciones_modo["recortar"].shortcuts() == []
+    assert editar.accion_abrir not in editar.barra.actions()
+    assert not editar.acceptDrops() and ventana.acceptDrops()
+    assert ventana.historial.parentWidget() is ventana.columna_historial
+
+
+# --- una imagen, salidas al día (V17, V18) ---
+
+
+def test_v17_semitonos_y_vectorizar_reciben_la_imagen(qtbot, abierta):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    assert abierta.actual() is semitonos and semitonos.sesion.doc.size == (600, 400)
+    _al_dia(qtbot, semitonos)
+    assert abierta.elegir_modo("vectorizar")
+    vectorizar = abierta.salidas["vectorizar"]
+    assert vectorizar.sesion is not None and vectorizar.sesion.doc.size == (600, 400)
+    _al_dia(qtbot, vectorizar)
+
+
+def test_v18_la_salida_se_recalcula_con_sus_ajustes(qtbot, abierta):
+    abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    semitonos.control_lpi.setValue(25)
+    _al_dia(qtbot, semitonos)
+    sesion = semitonos.sesion
+    abierta.elegir_modo("tono")
+    abierta.editar.panel_tono.control_saturacion.setValue(-100)
+    assert abierta.elegir_modo("semitonos")  # responde "aplicar" al ajuste pendiente
+    assert [p.nombre for p in abierta.editar.sesion.pasos] == ["Abrir", "Tono y saturación"]
+    assert semitonos.sesion is sesion and semitonos.ajustes_actuales().lpi == 25
+    rgb = semitonos.sesion.rgb
+    assert (rgb[..., 0] == rgb[..., 1]).all()  # gris: lee la imagen editada
+    _al_dia(qtbot, semitonos)
+
+
+def test_cancelar_el_ajuste_pendiente_no_cambia_de_modo(abierta):
+    abierta.elegir_modo("tono")
+    abierta.editar.panel_tono.control_saturacion.setValue(-100)
+    abierta.editar.responder_pendiente = lambda modo: "cancelar"
+    assert not abierta.elegir_modo("semitonos")
+    assert abierta.modo == "tono" and abierta.actual() is abierta.editar
+
+
+# --- marcas e historial (V19, V20) ---
+
+
+def test_v19_las_marcas_siguen_al_recorte_y_al_deshacer(qtbot, abierta):
+    abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    sesion = semitonos.sesion
+    sesion.borrador = Borrador(ModoBorrador.PROTEGER, 8)
+    sesion.begin_stroke(300, 200)
+    sesion.end_stroke()
+    _recortar(abierta, 200, 100, 300, 250)
+    abierta.elegir_modo("semitonos")
+    assert sesion.forma == (250, 300)
+    assert sesion.marcas[100, 100] == PROTEGER and sesion.marcas[0, 0] == 0
+    abierta.deshacer()  # sin trazos que deshacer: vuelve el documento al paso anterior
+    assert abierta.editar.sesion.indice == 0
+    assert sesion.forma == (400, 600) and sesion.marcas[200, 300] == PROTEGER
+    _al_dia(qtbot, semitonos)
+
+
+def test_deshacer_en_semitonos_deshace_primero_el_trazo(abierta):
+    abierta.elegir_modo("tono")
+    abierta.editar.panel_tono.control_saturacion.setValue(-50)
+    abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    semitonos.sesion.begin_stroke(10, 10)
+    semitonos._trazo_fin()
+    assert semitonos.sesion.marcas.any() and abierta.accion_deshacer.isEnabled()
+    abierta.deshacer()
+    assert not semitonos.sesion.marcas.any() and abierta.editar.sesion.indice == 1
+    abierta.deshacer()
+    assert abierta.editar.sesion.indice == 0
+    abierta.rehacer()
+    assert abierta.editar.sesion.indice == 1
+
+
+def test_v20_clic_en_el_historial_desde_semitonos(abierta):
+    _recortar(abierta, 0, 0, 300, 200)
+    abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    assert semitonos.sesion.forma == (200, 300)
+    abierta.historial.itemClicked.emit(abierta.historial.item(0))
+    assert abierta.editar.sesion.indice == 0 and semitonos.sesion.forma == (400, 600)
+    assert abierta.actual() is semitonos
+
+
+def test_una_imagen_nueva_reinicia_las_marcas(abierta, tmp_path):
+    abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    semitonos.sesion.begin_stroke(10, 10)
+    semitonos._trazo_fin()
+    assert abierta.abrir(_png(tmp_path / "otra.png", 300, 200))
+    assert abierta.modo == "semitonos" and semitonos.sesion.forma == (200, 300)
+    assert not semitonos.sesion.marcas.any()
+
+
+# --- exportar (V21) ---
+
+
+def test_v21_exportar_segun_el_modo(abierta, monkeypatch):
+    llamadas = []
+    for nombre, herramienta in (("editar", abierta.editar), *abierta.salidas.items()):
+        monkeypatch.setattr(herramienta, "_exportar_dialogo", lambda n=nombre: llamadas.append(n))
+    abierta.exportar()
+    abierta.elegir_modo("semitonos")
+    abierta.exportar()
+    abierta.elegir_modo("vectorizar")
+    abierta.exportar()
+    assert llamadas == ["editar", "semitonos", "vectorizar"]
+
+
+def test_vectorizar_exporta_svg_o_png_segun_la_extension(qtbot, abierta, tmp_path):
+    abierta.elegir_modo("vectorizar")
+    vectorizar = abierta.salidas["vectorizar"]
+    _al_dia(qtbot, vectorizar)
+    assert vectorizar.exportar_en(tmp_path / "logo.png").suffix == ".png"
+    assert vectorizar.exportar_en(tmp_path / "logo").suffix == ".svg"
+
+
+# --- ventana ---
+
+
+def test_mensajes_van_a_la_barra_de_estado(abierta):
+    abierta.editar.informar("hola")
+    assert abierta.statusBar().currentMessage() == "hola"
+
+
+def test_muestra_el_equipo_en_la_barra_de_estado(ventana):
     ventana.mostrar_equipo("RTX 3050 (8 GB), 16 GB de RAM")
     assert ventana.etiqueta_equipo.text() == "RTX 3050 (8 GB), 16 GB de RAM"
 
 
-def test_una_herramienta_pide_abrir_un_documento_en_otra(qtbot):
-    recibidos = []
+def test_cerrar_detiene_las_herramientas(ventana, monkeypatch):
+    detenidas = []
+    for herramienta in ventana._herramientas:
+        monkeypatch.setattr(herramienta, "detener", lambda h=herramienta: detenidas.append(h.id))
+    ventana.close()
+    assert detenidas == ["editar", "semitonos", "vectorizar"]
 
-    class Receptora(Tool):
-        id = "receptora"
-        nombre = "Receptora"
 
-        def abrir_documento(self, doc):
-            recibidos.append(doc)
-            return True
+def test_v26_barra_sobre_la_imagen_de_solo_iconos(qtbot, abierta):
+    from PySide6.QtCore import Qt
 
-    uno, receptora = Uno(), Receptora()
-    ventana = MainWindow([uno, receptora])
-    qtbot.addWidget(ventana)
-    uno.pedir_abrir_en.emit("receptora", "documento")
-    assert recibidos == ["documento"] and ventana.actual() is receptora
-    assert Uno().abrir_documento("x") is False
+    for herramienta in abierta._herramientas:
+        barra = herramienta.barra
+        assert barra.objectName() == "barraLienzo"
+        assert barra.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        acciones = [a for a in barra.actions() if not a.isSeparator()]
+        assert acciones and all(not a.icon().isNull() for a in acciones)
+    borrar = abierta.salidas["semitonos"].accion_borrar
+    assert borrar.toolTip() == "Borrar (E)"

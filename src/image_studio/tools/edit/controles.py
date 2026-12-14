@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -32,7 +31,7 @@ from image_studio.core.edit.settings import (
     desde_px,
 )
 from image_studio.pipeline.presets_store import config_dir
-from image_studio.ui.widgets import Deslizador
+from image_studio.ui.widgets import Deslizador, GrupoPlegable
 
 # --- Recortar ---
 
@@ -67,8 +66,8 @@ class PanelRecorte(QWidget):
         super().__init__(parent)
         self._cargando = False
         columna = QVBoxLayout(self)
-        grupo = QGroupBox("Proporción")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Proporción")
+        forma = QFormLayout(grupo.contenido())
         self.combo_proporcion = QComboBox()
         self.combo_proporcion.addItems(list(PROPORCIONES))
         self.prop_ancho = _espin(0.1, 1000, 2, paso=1)
@@ -85,8 +84,8 @@ class PanelRecorte(QWidget):
         forma.addRow("Ancho : alto", fila)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Medida de impresión")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Medida de impresión")
+        forma = QFormLayout(grupo.contenido())
         self.casilla_medida = QCheckBox("Recortar a una medida y resolución")
         self.medida_ancho = _espin(0.1, 500, 2, paso=0.5)
         self.medida_alto = _espin(0.1, 500, 2, paso=0.5)
@@ -107,8 +106,8 @@ class PanelRecorte(QWidget):
         forma.addRow("Resolución", self.medida_dpi)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Marco")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Marco")
+        forma = QFormLayout(grupo.contenido())
         self.control_angulo = Deslizador(-45, 45, 0.1, decimales=1, sufijo=" °")
         self.boton_enderezar = QPushButton("Enderezar")
         self.boton_enderezar.setCheckable(True)
@@ -314,8 +313,8 @@ class PanelTono(QWidget):
         self._ajustes = HueSaturationSettings()
         self._cargando = False
         columna = QVBoxLayout(self)
-        grupo = QGroupBox("Tono y saturación")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Tono y saturación")
+        forma = QFormLayout(grupo.contenido())
         self.combo_gama = QComboBox()
         for gama in GAMAS:
             self.combo_gama.addItem(NOMBRES_GAMA[gama], gama.value)
@@ -345,8 +344,8 @@ class PanelTono(QWidget):
         forma.addRow(fila)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Colorear")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Colorear")
+        forma = QFormLayout(grupo.contenido())
         self.casilla_colorear = QCheckBox("Toda la imagen de un solo tono")
         self.control_c_tono = Deslizador(0, 360, 1, sufijo=" °")
         self.control_c_saturacion = Deslizador(0, 100, 1)
@@ -510,8 +509,8 @@ class PanelTamano(QWidget):
         self._dpi_original = 300.0
         self._cargando = False
         columna = QVBoxLayout(self)
-        grupo = QGroupBox("Tamaño")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Tamaño")
+        forma = QFormLayout(grupo.contenido())
         self.combo_unidad = QComboBox()
         for unidad, texto in ((Unidad.PX, "Píxeles"), (Unidad.PORCENTAJE, "Porcentaje"), (Unidad.CM, "Centímetros"), (Unidad.PULGADAS, "Pulgadas")):
             self.combo_unidad.addItem(texto, unidad.value)
@@ -525,8 +524,8 @@ class PanelTamano(QWidget):
         forma.addRow(self.casilla_cadena)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Resolución y remuestreo")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Resolución y remuestreo")
+        forma = QFormLayout(grupo.contenido())
         self.caja_resolucion = _espin(1, 9600, 2)
         self.combo_resolucion = QComboBox()
         self.combo_resolucion.addItem("Píxeles/pulgada", "ppi")
@@ -545,8 +544,8 @@ class PanelTamano(QWidget):
         forma.addRow("Método", self.combo_metodo)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Medidas rápidas (300 DPI)")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Medidas rápidas (300 DPI)")
+        forma = QFormLayout(grupo.contenido())
         self.combo_medidas = QComboBox()
         self.boton_guardar_medida = QPushButton("Guardar la medida actual...")
         forma.addRow(self.combo_medidas)

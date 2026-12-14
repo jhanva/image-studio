@@ -315,5 +315,5 @@ def test_e19_pegar_desde_el_portapapeles(herramienta):
     assert herramienta.sesion is not None and herramienta.sesion.forma == (20, 30)
 
 
-def test_abrir_en_ya_no_ofrece_quitar_fondo(herramienta):
-    assert list(herramienta.acciones_abrir_en) == ["semitonos", "vectorizar"]
+def test_editar_ya_no_ofrece_abrir_en(herramienta):
+    assert not hasattr(herramienta, "acciones_abrir_en")

@@ -254,6 +254,9 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 - Quitar fondo pasa a ser un modo de Editar y deja la barra lateral:
   [spec-editar.md](spec-editar.md), sección 8. El motor, los modelos, el pipeline y los presets de
   este documento siguen vigentes.
+- Espacio de trabajo único: la barra lateral y **Abrir en** dan paso a una sola imagen con modos
+  (sección 10).
+- Aspecto: tema oscuro, íconos y barras agrupadas (sección 11).
 
 ## 9. Ampliación: exportar para DTF
 
@@ -304,3 +307,147 @@ informa en la barra de estado cuántos píxeles semitransparentes se binarizaron
 | V14 | Contraer | Con `contraer_px = n`, ningún píxel opaco de la exportación está a menos de `n` px (distancia en cruz) de un píxel que la binarización dejó transparente |
 | V15 | Motas | Con `motas_mm` 0.25 a 300 DPI, no quedan componentes opacos con caja menor que 2.95 px |
 | V16 | Sin cambio por defecto | Con `alfa_dtf` desactivado, la exportación es idéntica a la de 0.7.0 |
+
+## 10. Ampliación: espacio de trabajo único
+
+Estado: aprobada. Fecha: 2026-12-14. Las decisiones de 10.1 son del autor; 10.3 a 10.6 detallan
+cómo se cumplen.
+
+### 10.1 Decisiones
+
+| Tema | Decisión |
+|---|---|
+| Alcance | Flujo y aspecto, por etapas: primero el flujo (esta sección), después el aspecto |
+| Tecnología | Widgets de Qt con hoja de estilos propia; sin QML ni interfaz web |
+| Organización | Un solo espacio de trabajo: una imagen, una barra de modos y un panel que cambia según el modo |
+| Semitonos y Vectorizar | Son salidas: no modifican la imagen y se recalculan desde la imagen editada al volver a su modo |
+| Marcas de Semitonos | Se ajustan solas cuando la imagen se recorta, cambia de tamaño o se endereza |
+| Inicio | Pantalla de inicio con zona para arrastrar o abrir, pegar y archivos recientes con miniatura |
+| Tema | Oscuro, modernizado (etapa de aspecto) |
+
+### 10.2 Motivo
+
+La suite tenía tres herramientas en una barra lateral, cada una con su propia imagen. Para tramar
+un recorte había que usar **Abrir en**, y si después se corregía el recorte había que volver a
+enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del lienzo y vistas.
+
+### 10.3 Ventana
+
+- **Barra principal**, igual en todos los modos: Abrir (con recientes en su menú), Pegar,
+  Exportar, Deshacer y Rehacer; después los modos **Recortar**, **Tono y saturación**,
+  **Tamaño de imagen**, **Quitar fondo**, **Semitonos** y **Vectorizar**, exclusivos.
+- Debajo, el modo activo: su panel a la izquierda, su barra propia (solo herramientas del lienzo y
+  vistas de ese modo) y el lienzo.
+- **Historial** a la derecha, visible en todos los modos.
+- Sin imagen se muestra la pantalla de inicio (10.6) y los modos están deshabilitados.
+- La barra lateral de herramientas y **Abrir en** desaparecen: todos los modos trabajan sobre la
+  misma imagen.
+- Abrir, pegar o arrastrar una imagen la abre en el espacio de trabajo en el modo activo (Recortar
+  si se venía de la pantalla de inicio).
+- Atajos de la barra principal: Ctrl+O, Ctrl+V, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y y los de los modos de
+  Editar (C, Ctrl+U, Ctrl+Alt+I, Ctrl+R). Los atajos propios de cada modo no cambian.
+
+### 10.4 Documento, historial y salidas
+
+- El documento es el de Editar (`EditDocSession`). Recortar, Tono, Tamaño y Quitar fondo lo
+  modifican y agregan un paso al historial.
+- Salir de un modo de Editar con un ajuste sin aplicar pregunta si aplicarlo o descartarlo, como
+  al cambiar entre modos de Editar.
+- **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
+  desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.
+- **Exportar** entrega el resultado del modo activo: en los modos de Editar, el diálogo de
+  exportación actual; en Semitonos, el PNG a 300 DPI; en Vectorizar, SVG o PNG según el tipo
+  elegido en el diálogo de guardar.
+- **Deshacer y Rehacer**: en Semitonos y Quitar fondo, Deshacer actúa primero sobre los trazos
+  de pincel del modo y, cuando no quedan, sobre el historial del documento. En Semitonos, Rehacer
+  repite en el orden inverso a lo deshecho. Hacer clic en un paso del historial vuelve a ese paso
+  desde cualquier modo.
+- La paleta editada de Vectorizar (reemplazar y fusionar colores) se reinicia cuando cambia la
+  imagen; los demás ajustes se conservan.
+
+### 10.5 Marcas de Semitonos
+
+Cada paso del historial guarda la transformación afín de sus píxeles a los del paso anterior:
+identidad en Tono y Quitar fondo, la del marco (giro y traslación, más la escala a la medida de
+impresión) en Recortar, y la escala en Tamaño de imagen. Al recalcular Semitonos:
+
+1. Se compone la transformación entre el paso en que se pintaron las marcas y el paso actual,
+   hacia adelante o hacia atrás en el historial.
+2. Las marcas, que viven a la resolución de impresión, se llevan a la nueva imagen por vecino más
+   cercano; lo que queda fuera de la imagen se pierde.
+3. El ancho de impresión conserva las pulgadas por píxel de la imagen: sin cambios del usuario,
+   sigue siendo el ancho en píxeles / 300; si el usuario lo cambió, un recorte mantiene el tamaño
+   impreso del objeto.
+4. El historial de trazos de Semitonos se reinicia cuando cambia la geometría. Si el paso de las
+   marcas ya no está en el historial (se descartó al aplicar otra rama o por memoria), las marcas
+   se borran y la barra de estado lo avisa.
+
+### 10.6 Pantalla de inicio
+
+- Zona grande para arrastrar una imagen, con los botones **Abrir...** y **Pegar**.
+- **Recientes**: hasta 8 archivos con miniatura y nombre, el más reciente primero, guardados en
+  `%APPDATA%\ImageStudio\recientes.json`. Un archivo que ya no existe se quita de la lista al
+  mostrarla. Un clic lo abre.
+
+### 10.7 Otros cambios
+
+- El lienzo que está ajustado a la ventana se reajusta cuando cambia el tamaño de la ventana.
+  Antes, abrir una imagen y maximizar dejaba la imagen diminuta.
+
+### 10.8 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| V17 | Una imagen | Abrir una imagen y pasar a Semitonos y a Vectorizar muestra esa imagen sin volver a abrirla |
+| V18 | Salida al día | Quitar el fondo en Editar y volver a Semitonos recalcula con los mismos ajustes de Semitonos |
+| V19 | Marcas | Una marca pintada en Semitonos sigue sobre el mismo objeto después de recortar, de cambiar el tamaño y de deshacer el recorte |
+| V20 | Historial | Clic en un paso del historial desde Semitonos vuelve a ese paso y recalcula |
+| V21 | Exportar | Exportar entrega el PNG de Semitonos, el SVG de Vectorizar y la imagen editada según el modo |
+| V22 | Inicio | Sin imagen se ve la pantalla de inicio; abrir un archivo lo agrega a recientes |
+| V23 | Ajuste | Con la vista ajustada, cambiar el tamaño de la ventana la reajusta |
+
+## 11. Ampliación: aspecto
+
+Fecha: 2026-12-14. Estado: aprobada. Segunda etapa de la mejora de interfaz; la primera es el
+flujo de la sección 10.
+
+### 11.1 Decisiones
+
+| Tema | Decisión |
+|------|----------|
+| Tecnología | Qt Widgets con estilo Fusion, paleta y hoja de estilos; sin QML |
+| Tema | Oscuro, con superficies en capas: barra, panel, tarjetas y lienzo |
+| Acento | Azul `#4c8df6` para lo activo: modo, deslizadores, selección y botón principal |
+| Íconos | Tabler Icons 3.58.0, contorno, licencia MIT; los SVG van en `ui/iconos` con su licencia |
+| Nombres | Cortos en la barra de modos: Recortar, Tono, Tamaño, Fondo, Semitonos, Vectorizar |
+| Agrupación | Modos en dos bloques (edición y salidas), barra de solo íconos sobre la imagen y tarjetas plegables en el panel |
+
+### 11.2 Tema
+
+- `ui/tema.py` reúne los colores, la paleta, la hoja de estilos y los íconos. Las demás piezas
+  de la interfaz no fijan colores propios, salvo los avisos.
+- Los íconos se dibujan desde el SVG con el color del estado: texto normal, gris desactivado y,
+  marcados, acento (barra sobre la imagen) o blanco (botones con fondo de acento).
+
+### 11.3 Barra principal
+
+- Abrir (con recientes), Pegar, Exportar, Deshacer y Rehacer con ícono; Abrir y Exportar
+  también con texto.
+- Los modos son dos bloques que se ven como un interruptor: Recortar, Tono, Tamaño y Fondo;
+  Semitonos y Vectorizar. El consejo de cada modo dice su nombre completo y su atajo.
+
+### 11.4 Modo activo
+
+- La barra propia del modo queda sobre la imagen, solo con íconos; el consejo dice el nombre y
+  el atajo.
+- Cada grupo de controles del panel es una tarjeta plegable. Plegar solo oculta: los controles
+  conservan su valor.
+- Los pinceles de Quitar fondo muestran ícono y nombre; el marcado lleva el fondo de acento.
+
+### 11.5 Criterios de verificación
+
+| # | Área | Criterio |
+|---|------|----------|
+| V24 | Íconos | Todo ícono que usa el código existe en `ui/iconos`, junto a la licencia MIT, y toma el color de su estado |
+| V25 | Modos | La barra muestra los nombres cortos con ícono, en dos bloques; el consejo da el nombre completo y el atajo |
+| V26 | Barra del modo | Sobre la imagen, solo íconos, cada uno con consejo de nombre y atajo |

@@ -94,3 +94,14 @@ def test_fondo_solido_detras_de_la_imagen(qtbot):
     assert vista.viewport().grab().toImage().pixelColor(centro) == QColor(10, 120, 30)
     vista.set_fondo(None)
     assert vista.viewport().grab().toImage().pixelColor(centro) != QColor(10, 120, 30)
+
+
+def test_v23_la_vista_ajustada_se_reajusta_al_cambiar_de_tamano(vista, qtbot):
+    antes = vista.escala
+    vista.resize(800, 600)
+    qtbot.waitUntil(lambda: vista.escala > antes * 1.5)
+    vista.zoom(1.25)  # la persona eligió un zoom: ya no se reajusta
+    elegido = vista.escala
+    vista.resize(400, 300)
+    qtbot.wait(50)
+    assert vista.escala == elegido and not vista.ajustada

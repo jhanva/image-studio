@@ -64,6 +64,13 @@ class Borrador:
     """En píxeles de impresión."""
 
 
+def _doc_a_impresion(forma_impresion: tuple[int, int], forma_doc: tuple[int, int]) -> np.ndarray:
+    """Afín 3x3 de índices de píxel del documento a los de la imagen de impresión remuestreada."""
+    sx = forma_impresion[1] / forma_doc[1]
+    sy = forma_impresion[0] / forma_doc[0]
+    return np.array([[sx, 0.0, 0.5 * sx - 0.5], [0.0, sy, 0.5 * sy - 0.5], [0.0, 0.0, 1.0]])
+
+
 def _clave(ajustes: HalftoneSettings, campos: tuple[str, ...]) -> tuple:
     return tuple(getattr(ajustes, c) for c in campos)
 
@@ -140,6 +147,52 @@ class HalftoneSession(SesionPorEtapas):
             self.nueva_generacion()
         self.ancho_pulgadas = pulgadas
         return limitado
+
+    def cambiar_imagen(self, doc: ImageDoc, matriz: np.ndarray | None) -> bool:
+        """Cambia la imagen conservando ajustes y marcas (espacio de trabajo, spec 10.5).
+
+        `matriz` es la afín 3x3 de índices de píxel de la imagen nueva a los de la anterior, o None
+        si no hay forma de relacionarlas: entonces las marcas se borran. El ancho de impresión
+        conserva las pulgadas por píxel de la imagen. Devuelve True si las marcas se conservaron.
+        """
+        if self.trazo_abierto:
+            self.end_stroke()
+        marcas, historial = self.marcas, self.history
+        forma_vieja = self.forma
+        ancho_doc_viejo, alto_doc_viejo = self.doc.size
+        pulgadas_por_px = self.ancho_pulgadas / ancho_doc_viejo
+        self.doc = doc
+        self._alpha_origen = (
+            doc.alpha.astype(np.float32) if doc.alpha is not None else np.ones(doc.rgb.shape[:2], np.float32)
+        )
+        self.ancho_pulgadas = 0.0  # fuerza el remuestreo aunque la forma de impresión coincida
+        self.set_ancho(doc.size[0] * pulgadas_por_px)
+        alto, ancho = self.forma
+        identidad = matriz is not None and np.allclose(matriz, np.eye(3)) and doc.size == (ancho_doc_viejo, alto_doc_viejo)
+        if identidad and self.forma == forma_vieja:
+            self.marcas, self.history = marcas, historial
+        else:
+            if matriz is None or not marcas.any():
+                self.marcas = np.zeros((alto, ancho), np.uint8)
+            else:
+                # Impresión nueva -> documento nuevo -> documento viejo -> impresión vieja.
+                total = (
+                    _doc_a_impresion(forma_vieja, (alto_doc_viejo, ancho_doc_viejo))
+                    @ matriz
+                    @ np.linalg.inv(_doc_a_impresion((alto, ancho), doc.rgb.shape[:2]))
+                )
+                self.marcas = cv2.warpAffine(
+                    marcas,
+                    total[:2],
+                    (ancho, alto),
+                    flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+                    borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=0,
+                )
+            self.history = MaskHistory(self.marcas)
+        self._version_marcas += 1
+        self.nueva_generacion()
+        return matriz is not None or not marcas.any()
 
     # --- ajustes y generación ---
 
