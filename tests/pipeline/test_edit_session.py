@@ -185,3 +185,19 @@ def test_la_matriz_del_recorte_girado_sigue_al_contenido():
     ys, xs = np.nonzero(s.rgb[..., 0] > 128)
     centro = s.transformacion(abrir, s.actual) @ [xs.mean(), ys.mean(), 1]
     assert np.allclose(centro[:2], [34.5, 24.5], atol=1.0)
+
+
+def test_quitar_tablero_es_un_paso_que_se_deshace():
+    """V29: el tablero dibujado pasa a transparente y Deshacer lo restaura."""
+    from image_studio.core.revision_dtf import detectar_tablero
+
+    ys, xs = np.mgrid[0:120, 0:160]
+    gris = np.where((xs // 10 + ys // 10) % 2 == 0, 255, 204).astype(np.uint8)
+    rgb = np.repeat(gris[..., None], 3, axis=2)
+    rgb[40:80, 50:110] = (200, 30, 40)
+    s = EditDocSession(ImageDoc(Path("ia.png"), rgb, None, None, None))
+    s.quitar_tablero(detectar_tablero(s.rgb, s.alpha))
+    assert [p.nombre for p in s.pasos] == ["Abrir", "Quitar tablero"]
+    assert s.alpha[0, 0] == 0.0 and s.alpha[60, 80] == 1.0
+    s.deshacer()
+    assert s.alpha is None

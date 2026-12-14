@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 from PIL import Image
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from image_studio.core.edit.crop import straighten_angle
-from image_studio.core.edit.settings import Gama, Unidad
+from image_studio.core.edit.settings import Gama, ResizeSettings, Unidad
 from image_studio.core.image_io import ImageDoc
 from image_studio.tools.edit.panel import EditTool, TonoInteraccion, matiz_de
 from image_studio.tools.edit.recortar import RecorteInteraccion
@@ -432,3 +432,108 @@ def test_exportar_y_documento(tool, tmp_path):
     with Image.open(destino) as imagen:
         assert imagen.size == (100, 160) and round(imagen.info["dpi"][0]) == 300
     assert tool.sesion.documento().size == (100, 160)
+
+
+# --- tablero dibujado (spec 12.3) ---
+
+
+def _con_tablero(ancho=240, alto=160, celda=10):
+    ys, xs = np.mgrid[0:alto, 0:ancho]
+    gris = np.where((xs // celda + ys // celda) % 2 == 0, 255, 204).astype(np.uint8)
+    rgb = np.repeat(gris[..., None], 3, axis=2)
+    rgb[50:110, 70:170] = (200, 30, 40)
+    return ImageDoc(Path("ia.png"), rgb, None, None, None)
+
+
+@pytest.fixture
+def vacia(qtbot):
+    herramienta = EditTool()
+    qtbot.addWidget(herramienta)
+    herramienta.resize(1200, 760)
+    herramienta.show()
+    return herramienta
+
+
+def test_v29_abrir_con_tablero_pregunta_y_lo_quita(vacia):
+    preguntas = []
+    vacia.responder_tablero = lambda: preguntas.append(1) or True
+    assert vacia.abrir_documento(_con_tablero())
+    assert preguntas == [1]
+    assert _nombres(vacia) == ["Abrir", "Quitar tablero"]
+    assert vacia.sesion.alpha[0, 0] == 0.0 and vacia.sesion.alpha[80, 120] == 1.0
+    assert "Tablero quitado" in vacia.ultimo_mensaje
+    vacia.deshacer()
+    assert vacia.sesion.alpha is None
+
+
+def test_dejar_asi_no_cambia_nada(vacia):
+    vacia.responder_tablero = lambda: False
+    assert vacia.abrir_documento(_con_tablero())
+    assert _nombres(vacia) == ["Abrir"]
+
+
+def test_pegar_con_tablero_tambien_pregunta(vacia):
+    from image_studio.ui.qt_image import RgbaBuffer
+
+    doc = _con_tablero()
+    imagen = QImage(RgbaBuffer(doc.rgb, np.ones(doc.rgb.shape[:2], np.float32)).datos.data, 240, 160, 240 * 4,
+                    QImage.Format.Format_RGBA8888).copy()
+    QApplication.clipboard().setImage(imagen)
+    preguntas = []
+    vacia.responder_tablero = lambda: preguntas.append(1) or False
+    assert vacia.pegar()
+    assert preguntas == [1]
+
+
+def test_v30_sin_tablero_no_pregunta(vacia):
+    vacia.responder_tablero = lambda: pytest.fail("no debía preguntar")
+    assert vacia.abrir_documento(_doc())
+    blanco = ImageDoc(Path("blanco.png"), np.full((160, 240, 3), 255, np.uint8), None, None, None)
+    assert vacia.abrir_documento(blanco)
+
+
+# --- revisiones de halo y líneas finas (spec 12.4 y 12.5) ---
+
+
+def _con_borde_suave():
+    alpha = np.zeros((160, 240), np.float32)
+    alpha[40:120, 60:180] = 1.0
+    alpha[39, 60:180] = 0.5  # 120 píxeles semitransparentes
+    return ImageDoc(Path("logo.png"), _rgb(240, 160), alpha, (300.0, 300.0), None)
+
+
+def test_v31_halo_en_editar_y_en_fondo(vacia):
+    assert vacia.abrir_documento(_con_borde_suave())
+    vacia.revision.accion_halo.setChecked(True)
+    assert vacia.revision.cantidad_halo == 120
+    assert "120 píxeles semitransparentes" in vacia.ultimo_mensaje
+    vacia.elegir_modo("quitar_fondo")
+    assert vacia.revision.cantidad_halo == 120
+    vacia.fondo.alpha[0, 0] = 0.3  # la máscara en edición, sin aplicar
+    vacia._refrescar_fondo([])
+    assert vacia.revision.cantidad_halo == 121
+    assert vacia.sesion.alpha[0, 0] == 0.0  # el documento no cambió
+    vacia.elegir_modo("recortar")
+    assert vacia.revision.cantidad_halo == 120
+
+
+def test_finos_usan_los_dpi_del_documento(vacia):
+    doc = _con_borde_suave()
+    doc.alpha[:, 20:26] = 1.0  # trazo de 6 px
+    assert vacia.abrir_documento(doc)
+    vacia.revision.accion_finos.setChecked(True)
+    assert vacia.revision.finos.trazos[80, 20:26].all()  # 0,5 mm a 300 DPI
+    vacia.sesion.tamano(ResizeSettings(ancho_px=240, alto_px=160, dpi=150, remuestrear=False))
+    vacia._documento_cambiado()
+    assert not vacia.revision.finos.trazos.any()  # 1 mm a 150 DPI
+
+
+def test_botones_de_revision_en_la_barra_del_lienzo(vacia):
+    from PySide6.QtWidgets import QToolButton
+
+    vacia.integrar()
+    acciones = vacia.barra.actions()
+    assert vacia.revision.accion_halo in acciones and vacia.revision.accion_finos in acciones
+    boton = vacia.barra.widgetForAction(vacia.revision.accion_finos)
+    assert boton.popupMode() is QToolButton.ToolButtonPopupMode.MenuButtonPopup
+    assert "(H)" in vacia.revision.accion_halo.toolTip() and "(F)" in vacia.revision.accion_finos.toolTip()

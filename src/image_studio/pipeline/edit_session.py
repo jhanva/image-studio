@@ -18,6 +18,7 @@ from image_studio.core.edit.resize import resize, scale_matrix
 from image_studio.core.edit.settings import CropSettings, HueSaturationSettings, ResizeSettings
 from image_studio.core.export import FORMATOS_SALIDA, ExportSettings, compose, save
 from image_studio.core.image_io import ImageDoc
+from image_studio.core.revision_dtf import Tablero, quitar_tablero
 
 DPI_POR_DEFECTO = 300.0
 MAX_PASOS = 21  # Abrir más 20 pasos
@@ -97,6 +98,11 @@ class EditDocSession:
         if rgb.shape[:2] != self.forma or alpha.shape != self.forma:
             raise ValueError("El resultado de quitar fondo no tiene el tamaño de la imagen actual")
         self._agregar(Paso("Quitar fondo", rgb, alpha.astype(np.float32, copy=False), self.dpi))
+
+    def quitar_tablero(self, tablero: Tablero) -> None:
+        """Vuelve transparente el tablero dibujado en la imagen (spec 12.3)."""
+        alpha = quitar_tablero(self.rgb, self.alpha, tablero)
+        self._agregar(Paso("Quitar tablero", self.rgb, alpha, self.dpi))
 
     def vista_previa_tono(
         self, ajustes: HueSaturationSettings, rect: tuple[int, int, int, int] | None = None

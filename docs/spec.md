@@ -487,20 +487,25 @@ partida, no normas.
 
 - **Detección** (al abrir y al pegar): la imagen no tiene transparencia útil (sin canal alfa, o
   alfa 255 en todo el borde) y el borde está cubierto en su mayoría por dos tonos claros
-  (blanco y gris) que alternan en celdas cuadradas regulares. Pendiente de calibrar con
-  ejemplos sintéticos: tamaño de celda admitido y fracción mínima del borde.
+  (blanco y gris) que alternan en celdas cuadradas regulares. Calibrado con ejemplos sintéticos:
+  cada tono con todos sus canales en 140 o más y no más de 24 de diferencia entre canales; los
+  dos tonos con al menos 12 de diferencia de brillo; celdas de 3 px o más, con al menos cuatro
+  por lado (admite tamaños no enteros, como las imágenes escaladas); y al menos el 60 % de una
+  franja del ancho de una celda junto al borde siguiendo el patrón, con tolerancia de color 24.
 - **Pregunta**: "El fondo parece un tablero de transparencia dibujado en la imagen, no
   transparencia real. Se imprimiría." con **Quitar tablero** y **Dejar así**.
-- **Quitar**: vuelve transparentes los píxeles del tablero conectados al borde (relleno desde el
-  borde con los dos tonos detectados y una tolerancia pequeña). Queda como el paso **Quitar
-  tablero** del historial y se deshace como cualquier otro.
+- **Quitar**: vuelve transparentes los píxeles del tablero conectados al borde: los que tienen
+  el tono que el patrón espera en su sitio o, junto a una arista de celda, una mezcla de los dos
+  tonos. Queda como el paso **Quitar tablero** del historial y se deshace como cualquier otro.
+- Los píxeles del borde del arte que mezclan su color con el tablero quedan opacos y claros:
+  se ven con la revisión de halo (fondo oscuro) y **Contraer borde** los quita al exportar.
 - Los cuadros del tablero que el arte rodea por completo (por ejemplo, dentro de una letra) no
   se tocan en esta versión.
 
 ### 12.4 Revisión de halo
 
-- Botón con ícono en la barra sobre la imagen, en los modos de Editar. Mientras está activo, la
-  vista muestra la imagen sobre fondo oscuro y resalta en un color de aviso los píxeles con
+- Botón con ícono en la barra sobre la imagen, en los modos de Editar (atajo H). Mientras está
+  activo, la vista muestra la imagen sobre fondo oscuro y resalta en ámbar los píxeles con
   alfa entre 1 y 254.
 - La barra de estado dice cuántos píxeles semitransparentes hay y recuerda que **Preparar para
   DTF**, en Exportar, los deja en opaco o transparente.
@@ -509,14 +514,17 @@ partida, no normas.
 
 ### 12.5 Líneas y huecos finos
 
-- Botón con ícono junto al de halo, en los modos de Editar y en Vectorizar; su flecha abre un
-  menú con el **mínimo en mm** (0,8 al empezar, recordado entre sesiones).
+- Botón con ícono junto al de halo, en los modos de Editar y en Vectorizar (atajo F); su flecha
+  abre un menú con el **mínimo en mm** (0,8 al empezar, recordado entre sesiones).
 - **Trazos finos**: partes del arte (alfa de 128 o más) cuyo grosor local es menor que el
   mínimo al tamaño de impresión. **Huecos finos**: espacios entre partes del arte más
   estrechos que el mínimo. Se miden con la distancia al borde del arte; el mínimo en píxeles
-  sale de los DPI reales.
-- La vista resalta trazos y huecos con dos colores distintos; la barra de estado dice si hay
-  trazos o huecos bajo el mínimo y su tamaño más fino en mm.
+  sale de los DPI reales. Lo que no cubren los discos del mínimo se marca solo si alguna parte
+  queda a más de medio mínimo de lo cubierto: así no cuentan las esquinas en ángulo recto o más
+  abiertas, que solo pierden una punta corta, y sí las puntas agudas (de unos 60 grados o menos),
+  que también se rompen.
+- La vista resalta los trazos en rojo y los huecos en cian; la barra de estado dice si hay
+  trazos o huecos bajo el mínimo y su tamaño más fino en mm (con medio píxel de error).
 - En Vectorizar se revisa el resultado vectorizado, dibujado al ancho de impresión elegido.
 - Solo cambia la vista: no modifica la imagen ni el historial.
 

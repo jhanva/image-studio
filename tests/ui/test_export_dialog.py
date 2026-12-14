@@ -74,3 +74,21 @@ def test_controles_dtf_solo_con_la_casilla_y_transparente(qtbot):
     assert not dialogo.check_dtf.isEnabled()
     dialogo.combo_fondo.setCurrentText("transparente")
     assert dialogo.check_dtf.isEnabled() and dialogo.spin_umbral.isEnabled()
+
+
+def test_v27_aviso_de_baja_resolucion(qtbot):
+    """V27: bajo 150 DPI reales el diálogo avisa; fijar más DPI (menor tamaño) lo quita."""
+    dialogo = ExportDialog(tamano_px=(1000, 500), dpi_documento=100.0)
+    qtbot.addWidget(dialogo)
+    assert not dialogo.aviso_resolucion.isHidden()
+    assert "100 DPI" in dialogo.aviso_resolucion.text()
+    dialogo.spin_dpi.setValue(150)
+    assert dialogo.aviso_resolucion.isHidden()
+    dialogo.spin_dpi.setValue(72)
+    assert "72 DPI" in dialogo.aviso_resolucion.text()
+
+
+def test_sin_aviso_con_resolucion_suficiente(qtbot):
+    for dialogo in (ExportDialog(tamano_px=(1000, 500), dpi_documento=150.0), ExportDialog()):
+        qtbot.addWidget(dialogo)
+        assert dialogo.aviso_resolucion.isHidden()

@@ -33,9 +33,11 @@ from PySide6.QtWidgets import (
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
+from image_studio.pipeline.preferencias import Preferencias
 from image_studio.pipeline.vector_session import VectorSession
 from image_studio.tools.base import Tool, con_iconos
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
+from image_studio.ui.canvas.revision import RevisionDtf
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
 from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
@@ -52,7 +54,7 @@ class VectorizeTool(Tool):
     nombre = "Vectorizar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, preferencias: Preferencias | None = None):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self.sesion: VectorSession | None = None
@@ -69,6 +71,10 @@ class VectorizeTool(Tool):
 
         self.barra = QToolBar("Vectorizar")
         self.lienzo = CanvasView(self)
+        # Revisión de líneas finas sobre el resultado vectorizado (spec 12.5); sin halo: el alfa es binario.
+        self.revision = RevisionDtf(self.lienzo, preferencias, con_halo=False, parent=self)
+        self.revision.fuente_finos = self._datos_finos
+        self.revision.cambio.connect(lambda texto: texto and self.informar(texto))
         self.controles = self._crear_controles()
         desplazable = QScrollArea()
         desplazable.setWidgetResizable(True)
@@ -172,6 +178,7 @@ class VectorizeTool(Tool):
         self.casilla_ancho.setSuffix(" in")
         self.casilla_ancho.setValue(ANCHO_POR_DEFECTO)
         self.casilla_ancho.valueChanged.connect(lambda *_: self._actualizar_pixeles())
+        self.casilla_ancho.valueChanged.connect(lambda *_: self._refrescar_revision())
         self.etiqueta_pixeles = QLabel()
         forma.addRow("Ancho a 300 DPI", self.casilla_ancho)
         forma.addRow("Píxeles del PNG", self.etiqueta_pixeles)
@@ -376,6 +383,7 @@ class VectorizeTool(Tool):
                 f"Vista actualizada en {tiempo_ms:.0f} ms: {len(resultado.capas)} capas, {curvas} curvas"
             )
             self._actualizar_estado()
+            self._refrescar_revision()
         self._vivo.terminado()
 
     def _calculo_fallido(self, mensaje: str) -> None:
@@ -389,6 +397,22 @@ class VectorizeTool(Tool):
         return self.sesion is not None and self.generacion_vista == self.sesion.generacion
 
     # Vista
+
+    def _datos_finos(self):
+        """El resultado dibujado al ancho de impresión elegido, a 300 DPI (spec 12.5)."""
+        if self.sesion is None or self.generacion_vista < 0:
+            return None
+        resultado = self.sesion.calcular()
+        if resultado is None:
+            return None
+        ancho_px, alto_px = self.sesion.tamano_impresion(self.casilla_ancho.value())
+        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.sesion.forma[1])
+        dpi = ancho_px / self.casilla_ancho.value()
+        return imagen[..., 3].astype(np.float32) / 255.0, (alto_px, ancho_px), dpi
+
+    def _refrescar_revision(self) -> None:
+        if self.revision.activa:
+            self.revision.refrescar()
 
     def _elegir_fondo(self) -> None:
         inicial = QColor(*(self._fondo_vista or (255, 255, 255)))
@@ -414,7 +438,7 @@ class VectorizeTool(Tool):
         return destino
 
     def _exportar_svg_dialogo(self) -> None:
-        if self.sesion is None:
+        if self.sesion is None or not self._resolucion_ok():
             return
         sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar SVG", sugerido, "SVG (*.svg)")
@@ -422,12 +446,16 @@ class VectorizeTool(Tool):
             self.exportar_svg_en(Path(ruta))
 
     def _exportar_png_dialogo(self) -> None:
-        if self.sesion is None:
+        if self.sesion is None or not self._resolucion_ok():
             return
         sugerido = str(self.sesion.doc.path.with_name(self.sesion.doc.path.stem + "-vector.png"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
         if ruta:
             self.exportar_png_en(Path(ruta))
+
+    def _resolucion_ok(self) -> bool:
+        """Aviso de baja resolución con la imagen editada al ancho de impresión (spec 12.2)."""
+        return self.confirmar_resolucion(self.sesion.doc.size, self.casilla_ancho.value())
 
     def exportar_en(self, ruta: Path) -> Path | None:
         """SVG o PNG según la extensión (espacio de trabajo, spec 10.4)."""
@@ -436,7 +464,7 @@ class VectorizeTool(Tool):
         return self.exportar_svg_en(Path(ruta).with_suffix(".svg"))
 
     def _exportar_dialogo(self) -> None:
-        if self.sesion is None:
+        if self.sesion is None or not self._resolucion_ok():
             return
         sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
         ruta, filtro = QFileDialog.getSaveFileName(
@@ -457,6 +485,7 @@ class VectorizeTool(Tool):
     def barra_integrada(self) -> list[QAction | None]:
         return con_iconos([
             (self.accion_antes, "eye"), (self.accion_fondo, "background"), None,
+            (self.revision.accion_finos, "ruler-measure"), None,
             (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
         ])
 
