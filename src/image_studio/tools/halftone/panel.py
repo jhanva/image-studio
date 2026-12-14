@@ -43,7 +43,7 @@ from image_studio.core.halftone.settings import (
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
-from image_studio.tools.base import Tool
+from image_studio.tools.base import Tool, con_iconos
 from image_studio.tools.halftone.controles import ControlesSemitonos
 from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
@@ -206,12 +206,17 @@ class HalftoneTool(ControlesSemitonos, Tool):
         return [self.accion_abrir, self.accion_exportar, self.accion_deshacer, self.accion_rehacer]
 
     def barra_integrada(self) -> list[QAction | None]:
-        return [
-            *(accion for accion, _ in self._herramientas), self.accion_trama, self.accion_tono,
-            None, self.accion_lupa, self.accion_comparar, self.accion_limpiar,
-            None, self.accion_camiseta, self.accion_color_camiseta, self.accion_antes,
-            self.accion_distancia, None, self.accion_ajustar, self.accion_100, None, self.accion_carta,
-        ]
+        return con_iconos([
+            (self.accion_mover, "hand-move"), (self.accion_borrar, "eraser"),
+            (self.accion_proteger, "shield"), (self.accion_quitar_marca, "eraser-off"),
+            (self.accion_trama, "grid-dots"), (self.accion_tono, "brightness-half"),
+            None, (self.accion_lupa, "zoom-in"), (self.accion_comparar, "columns-2"),
+            (self.accion_limpiar, "trash"),
+            None, (self.accion_camiseta, "shirt"), (self.accion_color_camiseta, "palette"),
+            (self.accion_antes, "eye"), (self.accion_distancia, "binoculars"),
+            None, (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
+            None, (self.accion_carta, "chart-grid-dots"),
+        ])
 
     # Ajustes
 

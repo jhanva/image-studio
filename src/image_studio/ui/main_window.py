@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtCore import QSize, Qt, QThreadPool
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -28,10 +28,21 @@ from image_studio.pipeline.recientes import RecentStore
 from image_studio.tools.base import Tool
 from image_studio.tools.edit.panel import ATAJOS_MODO, MODOS, NOMBRES_MODO, EditTool
 from image_studio.ui.inicio import PantallaInicio
+from image_studio.ui.tema import BLANCO, icono
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 SALIDAS = ("semitonos", "vectorizar")
 NOMBRES_SALIDA = {"semitonos": "Semitonos", "vectorizar": "Vectorizar"}
+# Barra de modos (spec 11.3): nombre corto e ícono; el nombre completo va en el consejo.
+NOMBRES_CORTOS = {
+    "recortar": "Recortar", "tono": "Tono", "tamano": "Tamaño", "quitar_fondo": "Fondo",
+    "semitonos": "Semitonos", "vectorizar": "Vectorizar",
+}
+ICONOS_MODO = {
+    "recortar": "crop", "tono": "adjustments-horizontal", "tamano": "dimensions", "quitar_fondo": "wand",
+    "semitonos": "grain", "vectorizar": "vector-bezier",
+}
+LADO_ICONO = 18
 ANCHO_HISTORIAL = 200
 
 
@@ -66,7 +77,9 @@ class MainWindow(QMainWindow):
         self.columna_historial = QWidget()
         columna = QVBoxLayout(self.columna_historial)
         columna.setContentsMargins(6, 6, 6, 6)
-        columna.addWidget(QLabel("Historial"))
+        titulo_historial = QLabel("Historial")
+        titulo_historial.setObjectName("tituloColumna")
+        columna.addWidget(titulo_historial)
         columna.addWidget(self.historial)
         self.columna_historial.setFixedWidth(ANCHO_HISTORIAL)
 
@@ -94,26 +107,46 @@ class MainWindow(QMainWindow):
 
     # --- barra principal (spec 10.3) ---
 
-    def _accion(self, texto: str, atajos: list[str], funcion, consejo: str = "") -> QAction:
+    def _accion(self, texto: str, atajos: list[str], funcion, consejo: str = "", icono_: str = "") -> QAction:
         accion = QAction(texto, self)
+        if icono_:
+            accion.setIcon(icono(icono_))
         accion.setShortcuts([QKeySequence(a) for a in atajos])
         accion.setToolTip(consejo or texto)
         accion.triggered.connect(funcion)
         self.addAction(accion)
         return accion
 
+    def _boton(self, accion: QAction, con_texto: bool) -> QToolButton:
+        boton = QToolButton()
+        boton.setDefaultAction(accion)
+        boton.setIconSize(QSize(LADO_ICONO, LADO_ICONO))
+        estilo = Qt.ToolButtonStyle
+        boton.setToolButtonStyle(estilo.ToolButtonTextBesideIcon if con_texto else estilo.ToolButtonIconOnly)
+        return boton
+
+    def _segmento(self, modos: tuple[str, ...]) -> QWidget:
+        """Bloque de modos que se ven como un interruptor de varias posiciones."""
+        segmento = QWidget()
+        segmento.setObjectName("segmento")
+        fila = QHBoxLayout(segmento)
+        fila.setContentsMargins(3, 3, 3, 3)
+        fila.setSpacing(2)
+        for modo in modos:
+            fila.addWidget(self._boton(self.acciones_modo[modo], con_texto=True))
+        return segmento
+
     def _crear_barra(self) -> None:
-        self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo(), "Abrir una imagen (Ctrl+O)")
+        self.accion_abrir = self._accion("Abrir", ["Ctrl+O"], lambda *_: self._abrir_dialogo(), "Abrir una imagen (Ctrl+O)", "folder-open")
         self.menu_recientes = QMenu("Recientes", self)
         self.menu_recientes.aboutToShow.connect(self._llenar_menu_recientes)
-        self.boton_abrir = QToolButton()
-        self.boton_abrir.setDefaultAction(self.accion_abrir)
+        self.boton_abrir = self._boton(self.accion_abrir, con_texto=True)
         self.boton_abrir.setMenu(self.menu_recientes)
         self.boton_abrir.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar(), "Pegar una imagen del portapapeles (Ctrl+V)")
-        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self.exportar(), "Exportar el resultado del modo actual (Ctrl+Shift+S)")
-        self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer(), "Deshacer (Ctrl+Z)")
-        self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer(), "Rehacer (Ctrl+Y)")
+        self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar(), "Pegar una imagen del portapapeles (Ctrl+V)", "clipboard")
+        self.accion_exportar = self._accion("Exportar", ["Ctrl+Shift+S"], lambda *_: self.exportar(), "Exportar el resultado del modo actual (Ctrl+Shift+S)", "download")
+        self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer(), "Deshacer (Ctrl+Z)", "arrow-back-up")
+        self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer(), "Rehacer (Ctrl+Y)", "arrow-forward-up")
 
         self.grupo_modos = QActionGroup(self)
         self.acciones_modo: dict[str, QAction] = {}
@@ -121,27 +154,29 @@ class MainWindow(QMainWindow):
             nombre = NOMBRES_MODO.get(modo) or NOMBRES_SALIDA[modo]
             atajo = ATAJOS_MODO.get(modo)
             accion = self._accion(
-                nombre, [atajo] if atajo else [], lambda *_, m=modo: self._accion_modo(m),
+                NOMBRES_CORTOS[modo], [atajo] if atajo else [], lambda *_, m=modo: self._accion_modo(m),
                 f"{nombre} ({atajo})" if atajo else nombre,
             )
+            accion.setIcon(icono(ICONOS_MODO[modo], marcado=BLANCO))
             accion.setCheckable(True)
             self.grupo_modos.addAction(accion)
             self.acciones_modo[modo] = accion
 
         self.barra = QToolBar("Principal")
+        self.barra.setObjectName("barraPrincipal")
         self.barra.setMovable(False)
+        self.barra.setFloatable(False)
+        self.barra.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.barra.addWidget(self.boton_abrir)
-        self.barra.addAction(self.accion_pegar)
-        self.barra.addAction(self.accion_exportar)
+        self.barra.addWidget(self._boton(self.accion_pegar, con_texto=False))
+        self.barra.addWidget(self._boton(self.accion_exportar, con_texto=True))
         self.barra.addSeparator()
-        self.barra.addAction(self.accion_deshacer)
-        self.barra.addAction(self.accion_rehacer)
+        self.barra.addWidget(self._boton(self.accion_deshacer, con_texto=False))
+        self.barra.addWidget(self._boton(self.accion_rehacer, con_texto=False))
         self.barra.addSeparator()
-        for modo in MODOS:
-            self.barra.addAction(self.acciones_modo[modo])
+        self.barra.addWidget(self._segmento(MODOS))
         self.barra.addSeparator()
-        for modo in SALIDAS:
-            self.barra.addAction(self.acciones_modo[modo])
+        self.barra.addWidget(self._segmento(SALIDAS))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.barra)
 
     def _llenar_menu_recientes(self) -> None:

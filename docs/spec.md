@@ -256,6 +256,7 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
   este documento siguen vigentes.
 - Espacio de trabajo único: la barra lateral y **Abrir en** dan paso a una sola imagen con modos
   (sección 10).
+- Aspecto: tema oscuro, íconos y barras agrupadas (sección 11).
 
 ## 9. Ampliación: exportar para DTF
 
@@ -404,3 +405,49 @@ impresión) en Recortar, y la escala en Tamaño de imagen. Al recalcular Semiton
 | V21 | Exportar | Exportar entrega el PNG de Semitonos, el SVG de Vectorizar y la imagen editada según el modo |
 | V22 | Inicio | Sin imagen se ve la pantalla de inicio; abrir un archivo lo agrega a recientes |
 | V23 | Ajuste | Con la vista ajustada, cambiar el tamaño de la ventana la reajusta |
+
+## 11. Ampliación: aspecto
+
+Fecha: 2026-12-14. Estado: aprobada. Segunda etapa de la mejora de interfaz; la primera es el
+flujo de la sección 10.
+
+### 11.1 Decisiones
+
+| Tema | Decisión |
+|------|----------|
+| Tecnología | Qt Widgets con estilo Fusion, paleta y hoja de estilos; sin QML |
+| Tema | Oscuro, con superficies en capas: barra, panel, tarjetas y lienzo |
+| Acento | Azul `#4c8df6` para lo activo: modo, deslizadores, selección y botón principal |
+| Íconos | Tabler Icons 3.58.0, contorno, licencia MIT; los SVG van en `ui/iconos` con su licencia |
+| Nombres | Cortos en la barra de modos: Recortar, Tono, Tamaño, Fondo, Semitonos, Vectorizar |
+| Agrupación | Modos en dos bloques (edición y salidas), barra de solo íconos sobre la imagen y tarjetas plegables en el panel |
+
+### 11.2 Tema
+
+- `ui/tema.py` reúne los colores, la paleta, la hoja de estilos y los íconos. Las demás piezas
+  de la interfaz no fijan colores propios, salvo los avisos.
+- Los íconos se dibujan desde el SVG con el color del estado: texto normal, gris desactivado y,
+  marcados, acento (barra sobre la imagen) o blanco (botones con fondo de acento).
+
+### 11.3 Barra principal
+
+- Abrir (con recientes), Pegar, Exportar, Deshacer y Rehacer con ícono; Abrir y Exportar
+  también con texto.
+- Los modos son dos bloques que se ven como un interruptor: Recortar, Tono, Tamaño y Fondo;
+  Semitonos y Vectorizar. El consejo de cada modo dice su nombre completo y su atajo.
+
+### 11.4 Modo activo
+
+- La barra propia del modo queda sobre la imagen, solo con íconos; el consejo dice el nombre y
+  el atajo.
+- Cada grupo de controles del panel es una tarjeta plegable. Plegar solo oculta: los controles
+  conservan su valor.
+- Los pinceles de Quitar fondo muestran ícono y nombre; el marcado lleva el fondo de acento.
+
+### 11.5 Criterios de verificación
+
+| # | Área | Criterio |
+|---|------|----------|
+| V24 | Íconos | Todo ícono que usa el código existe en `ui/iconos`, junto a la licencia MIT, y toma el color de su estado |
+| V25 | Modos | La barra muestra los nombres cortos con ícono, en dos bloques; el consejo da el nombre completo y el atajo |
+| V26 | Barra del modo | Sobre la imagen, solo íconos, cada uno con consejo de nombre y atajo |

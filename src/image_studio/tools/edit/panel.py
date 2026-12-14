@@ -51,7 +51,8 @@ from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.session import EditSession, Pincel
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
-from image_studio.tools.base import Tool
+from image_studio.tools.base import Tool, con_iconos
+from image_studio.ui.tema import BLANCO, icono
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
 from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
 from image_studio.tools.edit.recortar import RecorteInteraccion
@@ -80,6 +81,7 @@ PINCELES = (
     ("borrar", "Borrar", "E", Modo.BORRAR),
     ("refinar", "Refinar borde", "R", Modo.REFINAR),
 )
+ICONOS_PINCEL = {"mover": "hand-move", "conservar": "brush", "borrar": "eraser", "refinar": "sparkles"}
 
 
 def _alfa8(alpha: np.ndarray) -> np.ndarray:
@@ -239,7 +241,7 @@ class EditTool(Tool):
             desplazable.setWidget(panel)
             self.pila.addWidget(desplazable)
         self.titulo_modo = QLabel()
-        self.titulo_modo.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self.titulo_modo.setObjectName("tituloModo")
         self.boton_aplicar = QPushButton("Aplicar")
         self.boton_aplicar.setToolTip("Aplicar (Enter)")
         self.boton_aplicar.setDefault(True)
@@ -334,6 +336,7 @@ class EditTool(Tool):
         for nombre, texto, atajo, modo in PINCELES:
             accion = self._accion(texto, [atajo], lambda *_: self._actualizar_estado(), marcable=True)
             accion.setToolTip(f"{texto} ({atajo})")
+            accion.setIcon(icono(ICONOS_PINCEL[nombre], marcado=BLANCO))
             pinceles.addAction(accion)
             self.acciones_pincel[nombre] = accion
             self._modos_pincel[nombre] = modo
@@ -341,6 +344,7 @@ class EditTool(Tool):
         self.panel_fondo.poner_pinceles(list(self.acciones_pincel.values()))
         self.accion_original = self._accion("Ver original", ["B"], lambda *_: None, marcable=True)
         self.accion_original.setToolTip("Ver original (B): la imagen sin la máscara")
+        self.accion_original.setIcon(icono("eye", marcado=BLANCO))
         self.accion_original.toggled.connect(lambda marcado: self.lienzo.capa.set_show_before(marcado))
         self.panel_fondo.fila_pinceles.addSpacing(8)
         boton = QToolButton()
@@ -373,7 +377,10 @@ class EditTool(Tool):
         ]
 
     def barra_integrada(self) -> list[QAction | None]:
-        return [self.accion_comparar, None, self.accion_ajustar, self.accion_100]
+        return con_iconos([
+            (self.accion_comparar, "columns-2"), None,
+            (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
+        ])
 
     def integrar(self) -> None:
         """Los modos, el historial y las acciones comunes pasan a la ventana."""

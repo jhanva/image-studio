@@ -2,9 +2,34 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QStyle, QWidget
+
+from image_studio.ui.tema import icono
+
+LADO_ICONO_BARRA = 18
+
+
+def con_iconos(entradas: list[tuple[QAction, str] | None]) -> list[QAction | None]:
+    """Pone a cada acción su ícono del tema y devuelve la lista para `barra_integrada`."""
+    resultado: list[QAction | None] = []
+    for entrada in entradas:
+        if entrada is None:
+            resultado.append(None)
+            continue
+        accion, nombre = entrada
+        accion.setIcon(icono(nombre))
+        resultado.append(accion)
+    return resultado
+
+
+def consejo_con_atajo(accion: QAction) -> None:
+    """En una barra de solo íconos, el consejo dice el nombre y el atajo si no los decía."""
+    texto = accion.text().rstrip(".")
+    atajo = accion.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+    if accion.toolTip() in (accion.text(), texto):
+        accion.setToolTip(f"{texto} ({atajo})" if atajo else texto)
 
 
 class Tool(QWidget):
@@ -51,10 +76,16 @@ class Tool(QWidget):
         if barra is None:
             return
         barra.clear()
+        # Barra de solo íconos sobre la imagen (spec 11.4).
+        barra.setObjectName("barraLienzo")
+        barra.setMovable(False)
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        barra.setIconSize(QSize(LADO_ICONO_BARRA, LADO_ICONO_BARRA))
         for accion in self.barra_integrada():
             if accion is None:
                 barra.addSeparator()
             else:
+                consejo_con_atajo(accion)
                 barra.addAction(accion)
 
     def detener(self) -> None:

@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from image_studio.ui.tema import icono
+
 
 class Deslizador(QWidget):
     """Barra y casilla numérica sincronizadas; el valor oficial es el de la casilla.
@@ -60,7 +62,7 @@ class Deslizador(QWidget):
 
 
 class GrupoPlegable(QFrame):
-    """Grupo de controles con un título que pliega o despliega su contenido.
+    """Tarjeta de controles con un título que pliega o despliega su contenido (spec 11.4).
 
     Plegar solo oculta: los controles conservan su valor. `set_marca` muestra un punto junto al
     título, para avisar de un ajuste modificado dentro de un grupo plegado.
@@ -70,7 +72,9 @@ class GrupoPlegable(QFrame):
 
     def __init__(self, titulo: str, plegado: bool = False, parent=None):
         super().__init__(parent)
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("tarjeta")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.flecha = ""
         self.boton_titulo = QToolButton()
         self.boton_titulo.setText(titulo)
         self.boton_titulo.setAutoRaise(True)
@@ -91,7 +95,7 @@ class GrupoPlegable(QFrame):
         cabecera.addStretch(1)
         self._contenido = QWidget()
         diseno = QVBoxLayout(self)
-        diseno.setContentsMargins(4, 2, 4, 4)
+        diseno.setContentsMargins(6, 4, 6, 6)
         diseno.setSpacing(2)
         diseno.addLayout(cabecera)
         diseno.addWidget(self._contenido)
@@ -113,7 +117,8 @@ class GrupoPlegable(QFrame):
             return
         self._plegado = plegado
         self._contenido.setHidden(plegado)
-        self.boton_titulo.setArrowType(Qt.ArrowType.RightArrow if plegado else Qt.ArrowType.DownArrow)
+        self.flecha = "chevron-right" if plegado else "chevron-down"
+        self.boton_titulo.setIcon(icono(self.flecha))
         self.plegado_cambio.emit(plegado)
 
     def tiene_marca(self) -> bool:
