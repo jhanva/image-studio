@@ -81,7 +81,7 @@ def test_sin_imagen_no_hay_nada_que_aplicar(qtbot):
     herramienta = EditTool()
     qtbot.addWidget(herramienta)
     assert not herramienta.aplicar()
-    assert not herramienta.accion_exportar.isEnabled() and not herramienta.boton_abrir_en.isEnabled()
+    assert not herramienta.accion_exportar.isEnabled()
 
 
 # --- recortar ---
@@ -425,13 +425,10 @@ def test_deshacer_rehacer_e_historial(tool):
     assert tool.panel_tamano.px == (100, 160)
 
 
-def test_exportar_y_abrir_en(tool, tmp_path, qtbot):
+def test_exportar_y_documento(tool, tmp_path):
     tool.panel_recorte.caja_ancho.setValue(100)
     tool.aplicar()
     destino = tool.exportar_en(tmp_path / "salida ñ.png")
     with Image.open(destino) as imagen:
         assert imagen.size == (100, 160) and round(imagen.info["dpi"][0]) == 300
-    with qtbot.waitSignal(tool.pedir_abrir_en) as senal:
-        tool.acciones_abrir_en["semitonos"].trigger()
-    id_, doc = senal.args
-    assert id_ == "semitonos" and doc.size == (100, 160)
+    assert tool.sesion.documento().size == (100, 160)

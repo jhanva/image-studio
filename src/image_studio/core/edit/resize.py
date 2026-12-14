@@ -50,3 +50,10 @@ def resize(
     with np.errstate(divide="ignore", invalid="ignore"):
         rgb_r = np.where(alfa_r[..., None] > 1e-4, color / alfa_r[..., None], 0.0)
     return np.clip(rgb_r + 0.5, 0, 255).astype(np.uint8), alfa_r
+
+
+def scale_matrix(origen: tuple[int, int], destino: tuple[int, int]) -> np.ndarray:
+    """Afín 3x3 de índices de píxel de una imagen de tamaño `destino` (ancho, alto) a los de la
+    imagen `origen` de la que se remuestreó: el centro del píxel i está en i + 0.5."""
+    sx, sy = origen[0] / destino[0], origen[1] / destino[1]
+    return np.array([[sx, 0.0, 0.5 * sx - 0.5], [0.0, sy, 0.5 * sy - 0.5], [0.0, 0.0, 1.0]])

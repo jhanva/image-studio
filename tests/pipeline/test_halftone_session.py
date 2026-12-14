@@ -260,3 +260,53 @@ def test_s33_la_sonda_coincide_con_la_salida_completa(ajustes):
         assert s.tinta == (salida[y, x, 3] > 0), (x, y)
         assert s.cobertura == pytest.approx(float(cov[y, x]), abs=1e-6), (x, y)
     assert sesion.sondear(-1, 0) is None and sesion.sondear(ancho, 0) is None
+
+
+# --- cambiar la imagen desde el espacio de trabajo (spec 10.5) ---
+
+
+def _trazo(sesion, x, y, radio=10):
+    sesion.borrador.radio = radio
+    sesion.begin_stroke(x, y)
+    sesion.end_stroke()
+
+
+def test_cambiar_imagen_lleva_las_marcas_con_el_recorte():
+    sesion = HalftoneSession(_doc(900, 600), HalftoneSettings(lpi=20))
+    _trazo(sesion, 450, 300)
+    recorte = _doc(450, 300)
+    traslacion = np.array([[1.0, 0, 300], [0, 1.0, 200], [0, 0, 1]])
+    assert sesion.cambiar_imagen(recorte, traslacion)
+    assert sesion.forma == (300, 450) and sesion.ancho_pulgadas == 1.5
+    assert sesion.marcas[100, 150] == PROTEGER and sesion.marcas[0, 0] == 0
+    assert sesion.ajustes.lpi == 20 and sesion.rgb is recorte.rgb
+    assert not sesion.history.puede_deshacer
+
+
+def test_cambiar_imagen_conserva_la_escala_de_impresion_elegida():
+    sesion = HalftoneSession(_doc(600, 400))
+    sesion.set_ancho(4.0)  # 1200 px de impresión para 600 de imagen
+    _trazo(sesion, 300, 200)  # en píxeles de impresión: centro de la imagen 600x400 a 2x
+    traslacion = np.array([[1.0, 0, 150], [0, 1.0, 100], [0, 0, 1]])
+    sesion.cambiar_imagen(_doc(300, 200), traslacion)
+    assert sesion.ancho_pulgadas == 2.0 and sesion.forma == (400, 600)
+    # El punto (300, 200) de impresión vieja es (149.75, 99.75) en la imagen vieja.
+    assert sesion.marcas[0, 0] == PROTEGER
+
+
+def test_cambiar_imagen_sin_mover_pixeles_conserva_marcas_e_historial():
+    sesion = HalftoneSession(_doc())
+    _trazo(sesion, 150, 100)
+    marcas = sesion.marcas.copy()
+    otra = _doc()
+    otra.rgb[...] = 128
+    assert sesion.cambiar_imagen(otra, np.eye(3))
+    assert np.array_equal(sesion.marcas, marcas) and sesion.history.puede_deshacer
+    assert sesion.rgb is otra.rgb
+
+
+def test_cambiar_imagen_sin_transformacion_borra_las_marcas():
+    sesion = HalftoneSession(_doc())
+    _trazo(sesion, 150, 100)
+    assert not sesion.cambiar_imagen(_doc(), None)
+    assert not sesion.marcas.any()

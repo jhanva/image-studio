@@ -239,7 +239,9 @@ def test_s34_arrastrar_desde_el_cuentagotas_fija_la_tolerancia(abierta, qtbot):
     modo = abierta.lienzo.interaccion
     assert modo.rotulo.texto == "Tolerancia 12%"
     rect, mascara = modo.ultimo_resaltado
-    color = tuple(int(v) for v in abierta.sesion.rgb[160, 200])
+    # El píxel que queda bajo el clic: con la vista ajustada puede ser el vecino del pedido.
+    bajo = abierta.lienzo.mapToScene(c.toPoint())
+    color = tuple(int(v) for v in abierta.sesion.rgb[int(bajo.y()), int(bajo.x())])
     x0, y0, x1, y1 = rect
     esperado = similar(abierta.sesion.rgb[y0:y1, x0:x1], color, 12 * 255 / 100)
     np.testing.assert_array_equal(mascara, esperado)

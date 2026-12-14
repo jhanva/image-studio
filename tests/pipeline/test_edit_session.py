@@ -139,3 +139,49 @@ def test_exportar_con_ajustes_para_dtf(tmp_path):
     assert s.ultimo_conteo_dtf == 100
     s.exportar(tmp_path / "normal.png")
     assert s.ultimo_conteo_dtf is None
+
+
+# --- transformación entre pasos (spec 10.5) ---
+
+
+def test_transformacion_entre_pasos_hacia_adelante_y_hacia_atras():
+    s = EditDocSession(_doc())
+    abrir = s.actual
+    s.recortar(CropSettings(cx=60, cy=40, ancho=100, alto=60))  # esquina en (10, 10)
+    s.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, saturacion=-50))
+    s.tamano(ResizeSettings(ancho_px=50, alto_px=30, dpi=150))  # mitad
+    final = s.actual
+    adelante = s.transformacion(abrir, final)
+    # El píxel 0 del final cubre los píxeles 0 y 1 del recorte: su centro está en 0.5.
+    assert np.allclose(adelante @ [0, 0, 1], [10.5, 10.5, 1])
+    atras = s.transformacion(final, abrir)
+    assert np.allclose(atras @ [10.5, 10.5, 1], [0, 0, 1])
+    assert np.allclose(s.transformacion(final, final), np.eye(3))
+
+
+def test_tono_no_mueve_pixeles():
+    s = EditDocSession(_doc())
+    abrir = s.actual
+    s.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, saturacion=-50))
+    assert s.actual.matriz is None
+    assert np.allclose(s.transformacion(abrir, s.actual), np.eye(3))
+
+
+def test_transformacion_de_un_paso_descartado_es_none():
+    s = EditDocSession(_doc())
+    s.recortar(CropSettings(cx=60, cy=40, ancho=100, alto=60))
+    descartado = s.actual
+    s.deshacer()
+    s.tamano(ResizeSettings(ancho_px=60, alto_px=40, dpi=72))  # otra rama
+    assert s.transformacion(descartado, s.actual) is None
+
+
+def test_la_matriz_del_recorte_girado_sigue_al_contenido():
+    rgb = np.zeros((80, 120, 3), np.uint8)
+    rgb[20:30, 30:40] = 255
+    s = EditDocSession(ImageDoc(Path("a.png"), rgb, None, None, None))
+    abrir = s.actual
+    s.recortar(CropSettings(cx=60, cy=40, ancho=120, alto=80, angulo=30.0))
+    ys, xs = np.nonzero(s.rgb[..., 0] > 128)
+    centro = s.transformacion(abrir, s.actual) @ [xs.mean(), ys.mean(), 1]
+    assert np.allclose(centro[:2], [34.5, 24.5], atol=1.0)

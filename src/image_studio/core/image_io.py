@@ -76,3 +76,19 @@ def _dpi(valor) -> tuple[float, float] | None:
     if not valor:
         return None
     return float(valor[0]), float(valor[1])
+
+
+def load_thumbnail(path: str | Path, lado: int) -> np.ndarray:
+    """Miniatura RGBA uint8 que cabe en un cuadrado de `lado` px, para la lista de recientes.
+
+    Lanza ImageLoadError si el archivo no se puede leer.
+    """
+    path = Path(path)
+    try:
+        with Image.open(path) as imagen:
+            imagen.draft("RGB", (lado, lado))  # JPG: decodifica reducido, mucho más rápido
+            orientada = ImageOps.exif_transpose(imagen)
+            orientada.thumbnail((lado, lado))
+            return np.array(orientada.convert("RGBA"))
+    except (OSError, UnidentifiedImageError, ValueError) as exc:
+        raise ImageLoadError(f"No se pudo leer {path.name}: {exc}") from exc
