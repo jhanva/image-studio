@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.12.1-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.13.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -496,6 +496,7 @@ versión vive solo en `pyproject.toml`.
 | 0.11.0 | Quitar fondo pasa a ser un modo de Editar |
 | 0.12.0 | Espacio de trabajo único con modos, pantalla de inicio y tema oscuro con íconos |
 | 0.12.1 | Ícono propio de la app |
+| 0.13.0 | Revisiones para DTF: baja resolución, tablero dibujado, halo y líneas finas |
 
 Pendiente:
 
