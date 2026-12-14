@@ -62,6 +62,8 @@ class CanvasView(QGraphicsView):
         self._paneo: QPointF | None = None
         self._ajedrez = _patron_ajedrez()
         self._fondo: QColor | None = None
+        # La vista sigue ajustada a la ventana hasta que la persona cambia el zoom (spec 10.7).
+        self.ajustada = False
 
     @property
     def interaccion(self) -> InteraccionLienzo | None:
@@ -109,13 +111,21 @@ class CanvasView(QGraphicsView):
         self.ajustar()
 
     def ajustar(self) -> None:
+        self.ajustada = True
         if not self.capa.boundingRect().isEmpty():
             self.fitInView(self.capa, Qt.AspectRatioMode.KeepAspectRatio)
 
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        if self.ajustada:
+            self.ajustar()
+
     def zoom_real(self) -> None:
+        self.ajustada = False
         self.resetTransform()
 
     def zoom(self, factor: float) -> None:
+        self.ajustada = False
         objetivo = min(max(self.escala * factor, self.ESCALA_MIN), self.ESCALA_MAX)
         relativo = objetivo / self.escala
         self.scale(relativo, relativo)

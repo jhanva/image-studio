@@ -430,6 +430,34 @@ class VectorizeTool(Tool):
         if ruta:
             self.exportar_png_en(Path(ruta))
 
+    def exportar_en(self, ruta: Path) -> Path | None:
+        """SVG o PNG según la extensión (espacio de trabajo, spec 10.4)."""
+        if Path(ruta).suffix.lower() == ".png":
+            return self.exportar_png_en(Path(ruta))
+        return self.exportar_svg_en(Path(ruta).with_suffix(".svg"))
+
+    def _exportar_dialogo(self) -> None:
+        if self.sesion is None:
+            return
+        sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
+        ruta, filtro = QFileDialog.getSaveFileName(
+            self, "Exportar", sugerido, "SVG (*.svg);;PNG a 300 DPI (*.png)"
+        )
+        if not ruta:
+            return
+        ruta = Path(ruta)
+        if filtro.startswith("PNG") and ruta.suffix.lower() != ".png":
+            ruta = ruta.with_suffix(".png")
+        self.exportar_en(ruta)
+
+    # Espacio de trabajo (spec 10.3)
+
+    def acciones_comunes(self) -> list[QAction]:
+        return [self.accion_abrir, self.accion_exportar_svg, self.accion_exportar_png]
+
+    def barra_integrada(self) -> list[QAction | None]:
+        return [self.accion_antes, self.accion_fondo, None, self.accion_ajustar, self.accion_100]
+
     # Estado
 
     def _actualizar_pixeles(self) -> None:

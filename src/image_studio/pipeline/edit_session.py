@@ -12,9 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from image_studio.core.edit.crop import crop
+from image_studio.core.edit.crop import crop, crop_matrix
 from image_studio.core.edit.hue_saturation import hue_saturation
-from image_studio.core.edit.resize import resize
+from image_studio.core.edit.resize import resize, scale_matrix
 from image_studio.core.edit.settings import CropSettings, HueSaturationSettings, ResizeSettings
 from image_studio.core.export import FORMATOS_SALIDA, ExportSettings, compose, save
 from image_studio.core.image_io import ImageDoc
@@ -30,6 +30,8 @@ class Paso:
     rgb: np.ndarray
     alpha: np.ndarray | None
     dpi: float
+    matriz: np.ndarray | None = None
+    """Afín 3x3 de índices de píxel de este paso a los del anterior; None si no mueve píxeles."""
 
     @property
     def bytes(self) -> int:
@@ -75,17 +77,20 @@ class EditDocSession:
     def recortar(self, ajustes: CropSettings) -> None:
         rgb, alpha = crop(self.rgb, self.alpha, ajustes)
         dpi = ajustes.medida[3] if ajustes.medida is not None else self.dpi
-        self._agregar(Paso("Recortar", rgb, alpha, dpi))
+        self._agregar(Paso("Recortar", rgb, alpha, dpi, crop_matrix(ajustes)))
 
     def tono_saturacion(self, ajustes: HueSaturationSettings) -> None:
         self._agregar(Paso("Tono y saturación", hue_saturation(self.rgb, ajustes), self.alpha, self.dpi))
 
     def tamano(self, ajustes: ResizeSettings) -> None:
+        matriz = None
         if ajustes.remuestrear:
+            alto, ancho = self.forma
             rgb, alpha = resize(self.rgb, self.alpha, ajustes.ancho_px, ajustes.alto_px, ajustes.metodo)
+            matriz = scale_matrix((ancho, alto), (ajustes.ancho_px, ajustes.alto_px))
         else:
             rgb, alpha = self.rgb, self.alpha  # solo cambia la resolución
-        self._agregar(Paso("Tamaño de imagen", rgb, alpha, float(ajustes.dpi)))
+        self._agregar(Paso("Tamaño de imagen", rgb, alpha, float(ajustes.dpi), matriz))
 
     def quitar_fondo(self, rgb: np.ndarray, alpha: np.ndarray) -> None:
         """Agrega el resultado del modo Quitar fondo (spec-editar 8.3) con la resolución actual."""
@@ -133,6 +138,24 @@ class EditDocSession:
     def ir_a(self, indice: int) -> None:
         if 0 <= indice < len(self.pasos):
             self.indice = indice
+
+    def transformacion(self, desde: Paso, hasta: Paso) -> np.ndarray | None:
+        """Afín 3x3 de índices de píxel de `hasta` a los de `desde` (espacio de trabajo, spec 10.5).
+
+        Recorre el historial hacia adelante o hacia atrás. None si alguno de los dos pasos ya no
+        está en el historial (se descartó al aplicar otra rama o por memoria).
+        """
+        try:
+            i_desde = next(i for i, p in enumerate(self.pasos) if p is desde)
+            i_hasta = next(i for i, p in enumerate(self.pasos) if p is hasta)
+        except StopIteration:
+            return None
+        matriz = np.eye(3)
+        for paso in self.pasos[min(i_desde, i_hasta) + 1 : max(i_desde, i_hasta) + 1]:
+            if paso.matriz is not None:
+                matriz = matriz @ paso.matriz
+        # matriz lleva del paso más nuevo al más viejo; hacia atrás se invierte.
+        return matriz if i_hasta >= i_desde else np.linalg.inv(matriz)
 
     # --- salida ---
 

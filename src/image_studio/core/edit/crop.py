@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from image_studio.core.edit.paralelo import por_franjas
-from image_studio.core.edit.resize import resize
+from image_studio.core.edit.resize import resize, scale_matrix
 from image_studio.core.edit.settings import CropSettings
 
 
@@ -113,3 +113,15 @@ def rect_for_aspect(ancho: float, alto: float, proporcion: float) -> tuple[float
         w, h = ancho, ancho / proporcion
     x0, y0 = (ancho - w) / 2, (alto - h) / 2
     return x0, y0, x0 + w, y0 + h
+
+
+def crop_matrix(ajustes: CropSettings) -> np.ndarray:
+    """Afín 3x3 de índices de píxel del resultado de `crop` a índices de la imagen recortada.
+
+    Incluye el giro y, si hay medida de impresión, el remuestreo final a esa medida.
+    """
+    ancho, alto = round(ajustes.ancho), round(ajustes.alto)
+    matriz = np.vstack([_matriz(ajustes, ancho, alto), [0.0, 0.0, 1.0]])
+    if ajustes.medida_px is not None:
+        matriz = matriz @ scale_matrix((ancho, alto), ajustes.medida_px)
+    return matriz

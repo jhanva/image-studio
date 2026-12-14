@@ -51,6 +51,7 @@ def aplicar_tema(app: QApplication) -> None:
 
 
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
+    """Editar (dueño del documento), Semitonos y Vectorizar, en el orden de la barra de modos."""
     presets = presets or PresetStore()
     # Quitar fondo es un modo de Editar (spec-editar 8): Editar recibe el motor y los presets.
     return [EditTool(cache, presets), HalftoneTool(), VectorizeTool()]
@@ -58,8 +59,7 @@ def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) 
 
 def crear_ventana(rutas: list[str]) -> MainWindow:
     cache = RemoverCache()
-    herramientas = crear_herramientas(cache)
-    ventana = MainWindow(herramientas)
+    ventana = MainWindow(*crear_herramientas(cache))
     eleccion = choose("auto", cache.hardware)
     ventana.mostrar_equipo(f"{cache.hardware.describir()} | automático: {eleccion.descripcion}")
     ventana.statusBar().showMessage("Preparando el motor (la primera vez puede tardar un minuto)...")
@@ -69,7 +69,7 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
         al_fallar=lambda mensaje: ventana.statusBar().showMessage(f"Error al preparar el motor: {mensaje}"),
     )
     if rutas:
-        ventana.mostrar("editar").abrir(Path(rutas[0]))
+        ventana.abrir(Path(rutas[0]))
     return ventana
 
 

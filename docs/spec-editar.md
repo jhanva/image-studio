@@ -124,6 +124,9 @@ la rotación deja fuera de la imagen original queda transparente.
 
 ### 3.6 Exportar y enviar
 
+Desde la sección 10 de [spec.md](spec.md) no hay **Abrir en**: todos los modos trabajan sobre la
+misma imagen.
+
 - **Exportar**: PNG, JPG o WebP con la resolución del documento (reutiliza `core.export`).
 - **Abrir en Quitar fondo, Semitonos o Vectorizar**: botón que pasa la imagen actual a esa
   herramienta sin guardar un archivo intermedio. Requiere agregar a `Tool` un método
