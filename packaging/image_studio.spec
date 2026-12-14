@@ -17,7 +17,8 @@ a = Analysis(
     binaries=DLLS_NVIDIA,
     # Íconos de la interfaz (Tabler Icons, MIT) junto a su licencia.
     datas=copy_metadata("pymatting") + copy_metadata("image-studio")
-    + [(str(RAIZ / "src" / "image_studio" / "ui" / "iconos"), "image_studio/ui/iconos")],
+    + [(str(RAIZ / "src" / "image_studio" / "ui" / "iconos"), "image_studio/ui/iconos")]
+    + [(str(RAIZ / "src" / "image_studio" / "ui" / "icono_app.png"), "image_studio/ui")],
     hiddenimports=["image_studio.ui.app"],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyInstaller"],
     # pymatting se carga desde sus .py en disco: dentro del PYZ la ruta del código es relativa, numba la
@@ -29,6 +30,8 @@ a.binaries = [b for b in a.binaries if "tensorrt" not in b[0].lower()]
 pyz = PYZ(a.pure)
 # Equivale a python -X utf8, como exige AGENTS.md.
 OPCIONES = [("X utf8", None, "OPTION")]
-interfaz = EXE(pyz, a.scripts, OPCIONES, exclude_binaries=True, name="ImageStudio", console=False)
-consola = EXE(pyz, a.scripts, OPCIONES, exclude_binaries=True, name="image-studio-cli", console=True)
+# Ícono de la app (packaging/icono_app.ico, generado desde src/image_studio/ui/icono_app.png).
+ICONO = str(RAIZ / "packaging" / "icono_app.ico")
+interfaz = EXE(pyz, a.scripts, OPCIONES, exclude_binaries=True, name="ImageStudio", console=False, icon=ICONO)
+consola = EXE(pyz, a.scripts, OPCIONES, exclude_binaries=True, name="image-studio-cli", console=True, icon=ICONO)
 COLLECT(interfaz, consola, a.binaries, a.datas, name="ImageStudio")

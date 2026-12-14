@@ -10,6 +10,7 @@ def test_tema_oscuro(qapp):
     try:
         aplicar_tema(qapp)
         assert qapp.palette().color(QPalette.ColorRole.Window) == PANEL
+        assert not qapp.windowIcon().isNull()
         assert "QWidget#segmento" in qapp.styleSheet() and "QFrame#tarjeta" in qapp.styleSheet()
     finally:
         qapp.setStyleSheet(hoja)

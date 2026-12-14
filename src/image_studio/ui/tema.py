@@ -15,6 +15,8 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 CARPETA_ICONOS = Path(__file__).parent / "iconos"
+# Ícono de la app: ventana y barra de tareas. El .ico del ejecutable se genera desde este PNG.
+ICONO_APP = Path(__file__).parent / "icono_app.png"
 
 FONDO = QColor("#1b1c1f")
 PANEL = QColor("#202125")
@@ -188,3 +190,4 @@ def aplicar_tema(app: QApplication) -> None:
         paleta.setColor(QPalette.ColorGroup.Disabled, papel, DESACTIVADO)
     app.setPalette(paleta)
     app.setStyleSheet(_hoja())
+    app.setWindowIcon(QIcon(str(ICONO_APP)))

@@ -42,7 +42,16 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
     return ventana
 
 
+def _identidad_windows() -> None:
+    """Desde el código fuente, la barra de tareas agruparía la ventana con python.exe y su ícono."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ImageStudio.App")
+
+
 def run(argv: list[str]) -> int:
+    _identidad_windows()
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Image Studio")
     aplicar_tema(app)

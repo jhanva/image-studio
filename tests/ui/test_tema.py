@@ -39,3 +39,17 @@ def test_v24_el_icono_toma_el_color_del_estado(qapp):
     assert TEXTO.name() in _color_central(ic)
     assert DESACTIVADO.name() in _color_central(ic, QIcon.Mode.Disabled)
     assert ACENTO.name() in _color_central(ic, estado=QIcon.State.On)
+
+
+def test_icono_de_la_app(qapp):
+    from PySide6.QtGui import QIcon
+
+    from image_studio.ui.tema import ICONO_APP
+
+    assert ICONO_APP.exists()
+    icono_app = QIcon(str(ICONO_APP))
+    assert not icono_app.isNull() and not icono_app.pixmap(32, 32).isNull()
+    ico = RAIZ_SRC.parents[1] / "packaging" / "icono_app.ico"
+    from PIL import Image
+
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= set(Image.open(ico).info["sizes"])

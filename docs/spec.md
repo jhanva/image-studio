@@ -421,6 +421,7 @@ flujo de la sección 10.
 | Íconos | Tabler Icons 3.58.0, contorno, licencia MIT; los SVG van en `ui/iconos` con su licencia |
 | Nombres | Cortos en la barra de modos: Recortar, Tono, Tamaño, Fondo, Semitonos, Vectorizar |
 | Agrupación | Modos en dos bloques (edición y salidas), barra de solo íconos sobre la imagen y tarjetas plegables en el panel |
+| Ícono de la app | Esfera de puntos azules en semitono sobre fondo oscuro. Maestro en `ui/icono_app.png` (1024 px) para la ventana; `packaging/icono_app.ico` (16 a 256 px) para los ejecutables y el instalador |
 
 ### 11.2 Tema
 
