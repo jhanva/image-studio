@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.11.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.12.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -87,7 +87,7 @@ fronteras estrictas:
 |---|---|---|---|
 | **Semitonos** | Diseños para DTF y sublimación sobre camisetas | Knockout del color de la camiseta, degradado con diez patrones de trama (uno estocástico), punto y hueco mínimos en mm, carta de calibración, vista a distancia, ajuste de tono, tinta única, desgaste, limpieza de fondo, borradores, presets, ajuste en vivo sobre la imagen (trama, tono, lupa, comparador, sonda) y PNG con alfa binario a 300 DPI | Publicada (0.5.0); tono y tinta única en 0.7.0; impresión DTF en 0.8.0; interacción en pantalla en 0.9.0; flujo rápido en 0.10.0 |
 | **Vectorizar** | Logos y arte plano pixelados o en JPG que hay que imprimir grandes | Limpieza de artefactos, quitar fondo, paleta editable (reemplazar y fusionar), trazado propio con esquinas y curvas Bézier, SVG y PNG a 300 DPI con alfa binario | Publicada (0.8.0) |
-| **Editar** | Preparar la imagen: recortar, corregir el color, llevarla a la medida y quitar el fondo | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), **quitar fondo** (segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, presets), historial, comparador, exportación PNG, JPG o WebP con opción para DTF y Abrir en otra herramienta | Publicada (0.9.0); quitar fondo publicado en 0.3.0 como herramienta propia y como modo de Editar en 0.11.0 |
+| **Editar** | Preparar la imagen: recortar, corregir el color, llevarla a la medida y quitar el fondo | Recortar (proporciones, medida de impresión, girar, enderezar), tono y saturación por gamas (con ajuste sobre la imagen y colorear), tamaño de imagen (unidades, resolución, remuestreo y medidas rápidas), **quitar fondo** (segmentación con IA, matting de bordes, limpieza de color, pinceles Conservar, Borrar y Refinar borde, presets), historial, comparador, exportación PNG, JPG o WebP con opción para DTF | Publicada (0.9.0); quitar fondo publicado en 0.3.0 como herramienta propia y como modo de Editar en 0.11.0 |
 
 ## Instalación
 
@@ -158,8 +158,17 @@ pruebas y exportación de modelos.
 .\.venv\Scripts\python.exe -X utf8 -m image_studio D:\fotos\termo.jpg
 ```
 
-Abrir la app con una ruta carga esa imagen en **Editar**. La barra lateral cambia de
-herramienta.
+Abrir la app con una ruta carga esa imagen; sin ruta, se ve la pantalla de inicio con Abrir,
+Pegar y los archivos recientes con miniatura.
+
+Todo es un solo espacio de trabajo sobre una imagen. La barra superior tiene Abrir (Ctrl+O, con
+el menú de recientes), Pegar (Ctrl+V), Exportar (Ctrl+Shift+S), Deshacer y Rehacer, y los modos
+en dos bloques: **Recortar**, **Tono**, **Tamaño** y **Fondo** editan la imagen; **Semitonos** y
+**Vectorizar** son salidas que se recalculan desde la imagen editada con sus propios ajustes.
+El historial de la derecha se ve en todos los modos, y un clic en un paso vuelve a él desde
+cualquiera. Las marcas de borradores de Semitonos siguen al objeto si después se recorta, se
+cambia el tamaño o se deshace. Exportar entrega el resultado del modo activo. Sobre la imagen va
+la barra del modo, con íconos; el consejo de cada uno dice su nombre y su atajo.
 
 ### Editar
 
@@ -178,8 +187,7 @@ Cambiar de modo con un ajuste sin aplicar pregunta qué hacer con él.
 
 La barra de estado muestra el tamaño en píxeles, el de impresión y los megapíxeles. **Exportar**
 (Ctrl+Shift+S) guarda PNG, JPG o WebP con la resolución del documento, con fondo transparente,
-blanco o de color, recorte al contenido y **Preparar para DTF**. **Abrir en** pasa la imagen
-actual a Semitonos o Vectorizar sin guardar un archivo intermedio.
+blanco o de color, recorte al contenido y **Preparar para DTF**.
 
 #### Quitar fondo
 
@@ -219,7 +227,7 @@ de borde claro.
 
 Prepara diseños para DTF o sublimación: elimina el color de la camiseta y convierte en puntos de
 semitono los colores cercanos a él, para un tacto más suave y menos tinta. Para usar un recorte,
-se quita el fondo en Editar y se pasa con **Abrir en**.
+se quita el fondo en el modo Fondo y se pasa a **Semitonos**: trama la imagen editada.
 
 Se abre un diseño, se ajusta con las barras del panel o directamente sobre la imagen, y se
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
@@ -308,9 +316,9 @@ Pedir más colores de los que tiene el logo no ensucia el resultado: los píxele
 (mezclas entre colores vecinos o con el fondo) se reparten entre los colores reales. Con texto
 muy pequeño conviene bajar Suavizado y Quitar manchas.
 
-**Exportar SVG** (Ctrl+Shift+S) guarda el vector con su tamaño físico en pulgadas, para corte,
-bordado u otros programas. **Exportar PNG** (Ctrl+Shift+P) lo dibuja al ancho elegido a 300 DPI
-con alfa binario, listo para DTF o para abrir en Semitonos.
+**Exportar** (Ctrl+Shift+S) en Vectorizar guarda un SVG o un PNG, según el tipo elegido en el
+diálogo. El SVG lleva el tamaño físico en pulgadas, para corte, bordado u otros programas; el PNG
+se dibuja al ancho elegido a 300 DPI con alfa binario, listo para DTF.
 
 El trazado es propio (OpenCV y numpy), sin dependencias nuevas: se evaluó VTracer y se descartó
 porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vectorizar.md`).
@@ -463,6 +471,7 @@ versión vive solo en `pyproject.toml`.
 | 0.9.0 | Herramienta Editar (recortar, tono y saturación, tamaño de imagen) e interacción en pantalla en Semitonos |
 | 0.10.0 | Semitonos: preset de fondo automático, botones de frecuencia y grupos plegables |
 | 0.11.0 | Quitar fondo pasa a ser un modo de Editar |
+| 0.12.0 | Espacio de trabajo único con modos, pantalla de inicio y tema oscuro con íconos |
 
 Pendiente:
 
