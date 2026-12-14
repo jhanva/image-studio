@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.12.1 - 2026-12-14
+
+### Ícono de la app
+
+Spec: [docs/spec.md](docs/spec.md), sección 11.1.
+
+- Ícono propio, una esfera de puntos azules en semitono sobre fondo oscuro, en la ventana, la
+  barra de tareas, los ejecutables y el instalador.
+- Al abrir la app desde el código fuente, la barra de tareas ya no la agrupa con Python.
+
+Modelos: ninguno.
+
 ## 0.12.0 - 2026-12-14
 
 Una sola imagen para toda la suite: los modos de edición y las salidas trabajan sobre el mismo
