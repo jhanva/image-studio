@@ -456,7 +456,7 @@ flujo de la sección 10.
 
 ## 12. Ampliación: revisiones para DTF
 
-Fecha: 2026-12-14. Estado: borrador para aprobar. Nace de una revisión de los problemas más
+Fecha: 2026-12-14. Estado: aprobada. Nace de una revisión de los problemas más
 comunes al preparar diseños para DTF; las cifras de los proveedores consultados son puntos de
 partida, no normas.
 
