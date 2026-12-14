@@ -257,6 +257,7 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
 - Espacio de trabajo único: la barra lateral y **Abrir en** dan paso a una sola imagen con modos
   (sección 10).
 - Aspecto: tema oscuro, íconos y barras agrupadas (sección 11).
+- Revisiones para DTF: baja resolución, tablero falso, halo y líneas finas (sección 12).
 
 ## 9. Ampliación: exportar para DTF
 
@@ -452,3 +453,81 @@ flujo de la sección 10.
 | V24 | Íconos | Todo ícono que usa el código existe en `ui/iconos`, junto a la licencia MIT, y toma el color de su estado |
 | V25 | Modos | La barra muestra los nombres cortos con ícono, en dos bloques; el consejo da el nombre completo y el atajo |
 | V26 | Barra del modo | Sobre la imagen, solo íconos, cada uno con consejo de nombre y atajo |
+
+## 12. Ampliación: revisiones para DTF
+
+Fecha: 2026-12-14. Estado: borrador para aprobar. Nace de una revisión de los problemas más
+comunes al preparar diseños para DTF; las cifras de los proveedores consultados son puntos de
+partida, no normas.
+
+### 12.1 Decisiones
+
+| Tema | Decisión |
+|------|----------|
+| Alcance | Cuatro revisiones: baja resolución, tablero de cuadros dibujado, halo y líneas finas |
+| Fuera de alcance | Ampliar con IA (exigiría un modelo nuevo) y aviso de colores fuera de gama (sin el perfil de la impresora sería aproximado) |
+| Baja resolución | Un solo umbral: menos de 150 DPI reales al tamaño de impresión; avisa solo al exportar, en todos los modos |
+| Tablero falso | Al abrir o pegar, si se detecta, pregunta si quitarlo; quitarlo es un paso del historial |
+| Halo | Botón sobre la imagen en los modos de Editar (Recortar, Tono, Tamaño y Fondo) |
+| Líneas finas | Botón junto al de halo, en los modos de Editar y en Vectorizar; mínimo ajustable desde el menú del botón, 0,8 mm al empezar y recordado entre sesiones |
+
+### 12.2 Baja resolución
+
+- **DPI reales**: píxeles de la imagen editada divididos por las pulgadas de impresión. En
+  Editar, la resolución del documento; en Semitonos y Vectorizar, el ancho en píxeles de la
+  imagen editada dividido por el ancho de impresión elegido. Que la salida se dibuje a 300 DPI
+  no agrega detalle: cuenta la imagen de origen.
+- **Editar**: el diálogo de exportar muestra el aviso en su propia línea, sin impedir exportar.
+- **Semitonos y Vectorizar**: antes del diálogo de archivo, una pregunta con los DPI reales y el
+  tamaño de impresión: **Exportar igual** o **Cancelar**.
+- Texto del aviso: los DPI reales, el tamaño de impresión y que a ese tamaño la imagen se verá
+  borrosa o pixelada; sugiere reducir el tamaño de impresión.
+
+### 12.3 Tablero de cuadros dibujado
+
+- **Detección** (al abrir y al pegar): la imagen no tiene transparencia útil (sin canal alfa, o
+  alfa 255 en todo el borde) y el borde está cubierto en su mayoría por dos tonos claros
+  (blanco y gris) que alternan en celdas cuadradas regulares. Pendiente de calibrar con
+  ejemplos sintéticos: tamaño de celda admitido y fracción mínima del borde.
+- **Pregunta**: "El fondo parece un tablero de transparencia dibujado en la imagen, no
+  transparencia real. Se imprimiría." con **Quitar tablero** y **Dejar así**.
+- **Quitar**: vuelve transparentes los píxeles del tablero conectados al borde (relleno desde el
+  borde con los dos tonos detectados y una tolerancia pequeña). Queda como el paso **Quitar
+  tablero** del historial y se deshace como cualquier otro.
+- Los cuadros del tablero que el arte rodea por completo (por ejemplo, dentro de una letra) no
+  se tocan en esta versión.
+
+### 12.4 Revisión de halo
+
+- Botón con ícono en la barra sobre la imagen, en los modos de Editar. Mientras está activo, la
+  vista muestra la imagen sobre fondo oscuro y resalta en un color de aviso los píxeles con
+  alfa entre 1 y 254.
+- La barra de estado dice cuántos píxeles semitransparentes hay y recuerda que **Preparar para
+  DTF**, en Exportar, los deja en opaco o transparente.
+- En Fondo, la revisión usa la máscara en edición, sin aplicar.
+- Solo cambia la vista: no modifica la imagen ni el historial.
+
+### 12.5 Líneas y huecos finos
+
+- Botón con ícono junto al de halo, en los modos de Editar y en Vectorizar; su flecha abre un
+  menú con el **mínimo en mm** (0,8 al empezar, recordado entre sesiones).
+- **Trazos finos**: partes del arte (alfa de 128 o más) cuyo grosor local es menor que el
+  mínimo al tamaño de impresión. **Huecos finos**: espacios entre partes del arte más
+  estrechos que el mínimo. Se miden con la distancia al borde del arte; el mínimo en píxeles
+  sale de los DPI reales.
+- La vista resalta trazos y huecos con dos colores distintos; la barra de estado dice si hay
+  trazos o huecos bajo el mínimo y su tamaño más fino en mm.
+- En Vectorizar se revisa el resultado vectorizado, dibujado al ancho de impresión elegido.
+- Solo cambia la vista: no modifica la imagen ni el historial.
+
+### 12.6 Criterios de verificación
+
+| # | Área | Criterio |
+|---|------|----------|
+| V27 | Resolución | Exportar una imagen de 100 DPI reales muestra el aviso en Editar, Semitonos y Vectorizar; con 150 DPI o más no aparece |
+| V28 | Resolución | En Semitonos y Vectorizar, Cancelar en el aviso no abre el diálogo de archivo |
+| V29 | Tablero | Un PNG sintético con un tablero gris y blanco dibujado alrededor del arte provoca la pregunta; Quitar tablero deja el fondo transparente y el arte intacto, y Deshacer lo restaura |
+| V30 | Tablero | Una imagen con fondo blanco liso o con transparencia real no provoca la pregunta |
+| V31 | Halo | Con la revisión activa, los píxeles semitransparentes se resaltan y la barra de estado da su número; al desactivarla, la imagen no cambió |
+| V32 | Líneas finas | En una imagen sintética con trazos de 0,5 y 1,5 mm a su tamaño de impresión, con mínimo 0,8 mm, solo se resalta el de 0,5 mm; lo mismo con huecos |
+| V33 | Líneas finas | El mínimo elegido en el menú se conserva al cerrar y abrir la app |
