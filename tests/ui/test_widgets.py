@@ -42,9 +42,9 @@ def test_grupo_plegable_alterna_el_contenido(qtbot):
         grupo.boton_titulo.click()
     assert senal.args == [True]
     assert grupo.plegado() and grupo.contenido().isHidden()
-    assert grupo.boton_titulo.arrowType() == Qt.ArrowType.RightArrow
+    assert grupo.flecha == "chevron-right"
     grupo.boton_titulo.click()
-    assert not grupo.plegado() and grupo.boton_titulo.arrowType() == Qt.ArrowType.DownArrow
+    assert not grupo.plegado() and grupo.flecha == "chevron-down"
 
 
 def test_grupo_plegable_inicial_y_marca(qtbot):

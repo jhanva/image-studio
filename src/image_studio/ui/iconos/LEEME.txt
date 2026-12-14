@@ -1,0 +1,3 @@
+Íconos de Tabler Icons 3.58.0 (contorno), licencia MIT (ver LICENSE).
+Origen: paquete npm @tabler/icons 3.58.0, https://tabler.io/icons
+Se copian sin cambios; la app sustituye currentColor por el color del tema al dibujarlos.

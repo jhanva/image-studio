@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
+from image_studio.ui.widgets import GrupoPlegable
 
 PRESET_INICIAL = "producto"
 
@@ -35,8 +35,8 @@ class PanelQuitarFondo(QWidget):
         super().__init__(parent)
         columna = QVBoxLayout(self)
 
-        grupo = QGroupBox("Quitar fondo")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Quitar fondo")
+        forma = QFormLayout(grupo.contenido())
         self.combo_preset = QComboBox()
         self.combo_preset.currentTextChanged.connect(lambda *_: self._actualizar_borrar())
         self.boton_guardar_preset = QPushButton("Guardar...")
@@ -54,8 +54,8 @@ class PanelQuitarFondo(QWidget):
         forma.addRow(self.boton_quitar)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Pinceles")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Pinceles")
+        forma = QFormLayout(grupo.contenido())
         self.fila_pinceles = QHBoxLayout()
         self.fila_pinceles.setSpacing(2)
         forma.addRow(self.fila_pinceles)
@@ -82,6 +82,7 @@ class PanelQuitarFondo(QWidget):
         for accion in acciones:
             boton = QToolButton()
             boton.setDefaultAction(accion)
+            boton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             boton.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self.fila_pinceles.addWidget(boton)
 

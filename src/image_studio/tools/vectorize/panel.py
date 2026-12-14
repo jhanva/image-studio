@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -35,11 +34,11 @@ from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadErro
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.vector_session import VectorSession
-from image_studio.tools.base import Tool
+from image_studio.tools.base import Tool, con_iconos
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.qt_image import RgbaBuffer
-from image_studio.ui.widgets import Deslizador, muestra_color
+from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
@@ -114,8 +113,8 @@ class VectorizeTool(Tool):
         panel = QWidget()
         columna = QVBoxLayout(panel)
 
-        grupo = QGroupBox("Limpieza")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Limpieza")
+        forma = QFormLayout(grupo.contenido())
         self.casilla_limpiar = self._casilla("Quitar artefactos de compresión", base.limpiar)
         self.casilla_fondo = self._casilla("Quitar el fondo sólido alrededor del arte", base.quitar_fondo)
         self.casilla_interior = self._casilla("Quitar también ese color dentro del arte", base.fondo_interior)
@@ -126,8 +125,8 @@ class VectorizeTool(Tool):
         forma.addRow("Tolerancia", self.control_tolerancia)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Colores")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Colores")
+        forma = QFormLayout(grupo.contenido())
         self.control_colores = self._deslizador(2, 16, 1)
         self.lista_paleta = QListWidget()
         self.lista_paleta.setMaximumHeight(150)
@@ -150,8 +149,8 @@ class VectorizeTool(Tool):
         forma.addRow(self.aviso)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Trazado")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Trazado")
+        forma = QFormLayout(grupo.contenido())
         self.control_suavizado = self._deslizador(0.3, 3, 0.1, decimales=1, sufijo=" px")
         self.control_manchas = self._deslizador(0, 400, 1, sufijo=" px²")
         self.control_esquinas = self._deslizador(0, 180, 1, sufijo=" °")
@@ -165,8 +164,8 @@ class VectorizeTool(Tool):
         forma.addRow(ayuda)
         columna.addWidget(grupo)
 
-        grupo = QGroupBox("Impresión")
-        forma = QFormLayout(grupo)
+        grupo = GrupoPlegable("Impresión")
+        forma = QFormLayout(grupo.contenido())
         self.casilla_ancho = QDoubleSpinBox()
         self.casilla_ancho.setRange(1.0, 30.0)
         self.casilla_ancho.setDecimals(2)
@@ -456,7 +455,10 @@ class VectorizeTool(Tool):
         return [self.accion_abrir, self.accion_exportar_svg, self.accion_exportar_png]
 
     def barra_integrada(self) -> list[QAction | None]:
-        return [self.accion_antes, self.accion_fondo, None, self.accion_ajustar, self.accion_100]
+        return con_iconos([
+            (self.accion_antes, "eye"), (self.accion_fondo, "background"), None,
+            (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
+        ])
 
     # Estado
 

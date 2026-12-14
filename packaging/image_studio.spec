@@ -15,7 +15,9 @@ a = Analysis(
     [str(RAIZ / "packaging" / "lanzador.py")],
     pathex=[str(RAIZ / "src")],
     binaries=DLLS_NVIDIA,
-    datas=copy_metadata("pymatting") + copy_metadata("image-studio"),
+    # Íconos de la interfaz (Tabler Icons, MIT) junto a su licencia.
+    datas=copy_metadata("pymatting") + copy_metadata("image-studio")
+    + [(str(RAIZ / "src" / "image_studio" / "ui" / "iconos"), "image_studio/ui/iconos")],
     hiddenimports=["image_studio.ui.app"],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyInstaller"],
     # pymatting se carga desde sus .py en disco: dentro del PYZ la ruta del código es relativa, numba la

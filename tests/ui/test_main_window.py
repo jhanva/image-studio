@@ -229,3 +229,16 @@ def test_cerrar_detiene_las_herramientas(ventana, monkeypatch):
         monkeypatch.setattr(herramienta, "detener", lambda h=herramienta: detenidas.append(h.id))
     ventana.close()
     assert detenidas == ["editar", "semitonos", "vectorizar"]
+
+
+def test_v26_barra_sobre_la_imagen_de_solo_iconos(qtbot, abierta):
+    from PySide6.QtCore import Qt
+
+    for herramienta in abierta._herramientas:
+        barra = herramienta.barra
+        assert barra.objectName() == "barraLienzo"
+        assert barra.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        acciones = [a for a in barra.actions() if not a.isSeparator()]
+        assert acciones and all(not a.icon().isNull() for a in acciones)
+    borrar = abierta.salidas["semitonos"].accion_borrar
+    assert borrar.toolTip() == "Borrar (E)"

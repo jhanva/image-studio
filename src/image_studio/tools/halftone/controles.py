@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -99,8 +98,8 @@ class ControlesSemitonos:
         panel = QWidget()
         columna = QVBoxLayout(panel)
 
-        grupo = QGroupBox("Preset")
-        fila = QHBoxLayout(grupo)
+        grupo = GrupoPlegable("Preset")
+        fila = QHBoxLayout(grupo.contenido())
         self.combo_preset = QComboBox()
         self.combo_preset.activated.connect(lambda *_: self.aplicar_preset(self.combo_preset.currentText()))
         self.boton_guardar_preset = QPushButton("Guardar...")

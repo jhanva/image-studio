@@ -10,10 +10,11 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem
 
+from image_studio.ui.tema import ACENTO
+
 Z_SUPERPOSICION = 20
 FONDO_ROTULO = QColor(20, 20, 22, 215)
 TEXTO_ROTULO = QColor(240, 240, 240)
-ACENTO = QColor(64, 160, 255)
 
 
 class Rotulo(QGraphicsItem):

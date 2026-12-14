@@ -486,3 +486,6 @@ Detalle por versión en [CHANGELOG.md](CHANGELOG.md).
 ## Licencia
 
 Uso personal.
+
+Los íconos de la interfaz son de [Tabler Icons](https://tabler.io/icons) 3.58.0, con licencia
+MIT; el texto de la licencia va en `src/image_studio/ui/iconos/LICENSE`.

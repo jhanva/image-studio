@@ -10,7 +10,7 @@ from image_studio.core.brush import Rect
 from image_studio.ui.canvas.interaccion import InteraccionLienzo, PincelInteraccion
 from image_studio.ui.canvas.layer import ImageLayer
 
-FONDO_VISTA = QColor(45, 45, 48)
+FONDO_VISTA = QColor(21, 22, 25)
 
 
 def _patron_ajedrez(lado: int = 8) -> QBrush:
