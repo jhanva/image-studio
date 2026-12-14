@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import QStyle, QWidget
+from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
 
+from image_studio.core.revision_dtf import aviso_resolucion, dpi_reales
 from image_studio.ui.tema import icono
 
 LADO_ICONO_BARRA = 18
@@ -43,6 +46,8 @@ class Tool(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.ultimo_mensaje = ""
+        # Respuesta al aviso de baja resolución: True exporta igual. Las pruebas la fijan.
+        self.responder_resolucion: Callable[[str], bool] | None = None
 
     def icono(self) -> QIcon:
         return self.style().standardIcon(self.icono_estandar)
@@ -50,6 +55,19 @@ class Tool(QWidget):
     def informar(self, texto: str) -> None:
         self.ultimo_mensaje = texto
         self.mensaje.emit(texto)
+
+    def confirmar_resolucion(self, tamano_px: tuple[int, int], ancho_pulgadas: float) -> bool:
+        """Antes de exportar: si la imagen queda bajo 150 DPI reales, pregunta (spec 12.2)."""
+        texto = aviso_resolucion(dpi_reales(tamano_px[0], ancho_pulgadas), tamano_px)
+        if texto is None:
+            return True
+        if self.responder_resolucion is not None:
+            return self.responder_resolucion(texto)
+        caja = QMessageBox(QMessageBox.Icon.Warning, "Exportar", texto, parent=self)
+        exportar = caja.addButton("Exportar igual", QMessageBox.ButtonRole.AcceptRole)
+        caja.setDefaultButton(caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
+        caja.exec()
+        return caja.clickedButton() is exportar
 
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""

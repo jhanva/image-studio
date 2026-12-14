@@ -380,3 +380,35 @@ def test_los_botones_de_frecuencia_no_ensanchan_el_panel(herramienta):
     anchos = {nombre: grupo.minimumSizeHint().width() for nombre, grupo in herramienta.grupos.items()}
     trama = anchos.pop("Trama")
     assert trama <= max(anchos.values())
+
+
+def _dialogo_de_archivo(monkeypatch) -> list:
+    from image_studio.tools.halftone import panel
+
+    llamadas = []
+    monkeypatch.setattr(panel.QFileDialog, "getSaveFileName", lambda *a, **k: llamadas.append(a) or ("", ""))
+    return llamadas
+
+
+def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch, qtbot):
+    """V27 y V28: 480 px a 5 in son 96 DPI reales; Cancelar no abre el diálogo de archivo."""
+    llamadas = _dialogo_de_archivo(monkeypatch)
+    avisos = []
+    abierta.casilla_ancho.setValue(5.0)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
+    abierta._exportar_dialogo()
+    assert len(avisos) == 1 and "96 DPI" in avisos[0]
+    assert llamadas == []
+    abierta.responder_resolucion = lambda texto: True
+    abierta._exportar_dialogo()
+    assert len(llamadas) == 1
+
+
+def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch, qtbot):
+    llamadas = _dialogo_de_archivo(monkeypatch)
+    abierta.casilla_ancho.setValue(2.0)  # 240 DPI reales
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
+    abierta._exportar_dialogo()
+    assert len(llamadas) == 1

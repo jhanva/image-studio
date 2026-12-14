@@ -102,3 +102,56 @@ def test_quitar_el_fondo_dentro_del_arte(abierta, qtbot):
     assert not abierta.casilla_interior.isChecked()
     abierta.casilla_interior.setChecked(True)
     qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.sesion.ajustes.fondo_interior, timeout=15000)
+
+
+def _dialogo_de_archivo(monkeypatch) -> list:
+    from image_studio.tools.vectorize import panel
+
+    llamadas = []
+    monkeypatch.setattr(panel.QFileDialog, "getSaveFileName", lambda *a, **k: llamadas.append(a) or ("", ""))
+    return llamadas
+
+
+def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch):
+    """V27 y V28: 300 px a 10 in son 30 DPI reales; Cancelar no abre el diálogo de archivo."""
+    llamadas = _dialogo_de_archivo(monkeypatch)
+    avisos = []
+    abierta.casilla_ancho.setValue(10.0)
+    abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
+    for dialogo in (abierta._exportar_dialogo, abierta._exportar_svg_dialogo, abierta._exportar_png_dialogo):
+        dialogo()
+    assert len(avisos) == 3 and "30 DPI" in avisos[0]
+    assert llamadas == []
+    abierta.responder_resolucion = lambda texto: True
+    abierta._exportar_dialogo()
+    assert len(llamadas) == 1
+
+
+def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch):
+    llamadas = _dialogo_de_archivo(monkeypatch)
+    abierta.casilla_ancho.setValue(1.5)  # 200 DPI reales
+    abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
+    abierta._exportar_dialogo()
+    assert len(llamadas) == 1
+
+
+def test_v32_lineas_finas_sobre_el_resultado(qtbot, tmp_path):
+    """La revisión mira el vector dibujado al ancho de impresión, a 300 DPI."""
+    rgb = np.full((300, 300, 3), FONDO, np.uint8)
+    rgb[40:260, 60:64] = (20, 20, 20)  # 4 px de 300 a 1 in: 0,34 mm
+    rgb[40:260, 150:250] = (20, 20, 20)
+    Image.fromarray(rgb).save(tmp_path / "trazo.png")
+    tool = VectorizeTool()
+    qtbot.addWidget(tool)
+    tool.show()
+    assert tool.abrir(tmp_path / "trazo.png")
+    tool.casilla_ancho.setValue(1.0)
+    qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
+    assert not tool.revision.accion_halo.isVisible()
+    tool.revision.accion_finos.setChecked(True)
+    assert tool.revision.finos is not None and tool.revision.finos.trazos.shape == (300, 300)
+    assert tool.revision.finos.trazos[150, 60:64].any()
+    assert not tool.revision.finos.trazos[150, 160:240].any()
+    tool.casilla_ancho.setValue(4.0)  # el trazo pasa a 1,4 mm
+    assert tool.revision.finos.trazos.shape == (1200, 1200)
+    assert not tool.revision.finos.trazos.any()

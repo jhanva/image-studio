@@ -134,6 +134,11 @@ class CanvasView(QGraphicsView):
         x0, y0, x1, y1 = rect
         self.capa.update(QRectF(x0, y0, x1 - x0, y1 - y0))
 
+    @property
+    def fondo(self) -> QColor | None:
+        """Color detrás de la imagen; None es el tablero."""
+        return None if self._fondo is None else QColor(self._fondo)
+
     def set_fondo(self, color: QColor | None) -> None:
         """Color sólido detrás de la imagen (vista sobre camiseta); None vuelve al tablero."""
         self._fondo = QColor(color) if color is not None else None
