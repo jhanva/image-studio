@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.13.0 - 2026-12-14
+
+La app avisa de los problemas que más arruinan una impresión DTF antes de que lleguen al film.
+
+### Revisiones para DTF
+
+Spec: [docs/spec.md](docs/spec.md), sección 12.
+
+- **Baja resolución**: con menos de 150 DPI reales al tamaño de impresión, Exportar lo avisa; en
+  Semitonos y Vectorizar pregunta antes de guardar.
+- **Tablero dibujado**: al abrir o pegar una imagen con el tablero de transparencia pintado, la
+  app ofrece quitarlo; **Quitar tablero** queda en el historial y se deshace.
+- **Halo** (H): en los modos de Editar, la imagen sobre fondo oscuro con los píxeles
+  semitransparentes resaltados y su número en la barra de estado.
+- **Líneas finas** (F): en Editar y Vectorizar, resalta trazos y huecos más finos que el mínimo
+  al tamaño de impresión (0.8 mm al empezar, ajustable y recordado).
+
+Modelos: ninguno.
+
 ## 0.12.1 - 2026-12-14
 
 ### Ícono de la app
