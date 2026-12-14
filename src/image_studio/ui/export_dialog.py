@@ -1,4 +1,7 @@
-"""Diálogo de exportación: formato, fondo, color, recorte, margen, DPI y preparar para DTF."""
+"""Diálogo de exportación: formato, fondo, color, recorte, margen, DPI y preparar para DTF.
+
+Con el tamaño y los DPI del documento avisa de baja resolución (spec 12.2).
+"""
 
 from __future__ import annotations
 
@@ -18,11 +21,15 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.core.export import FORMATOS_SALIDA, ExportSettings, Fondo
+from image_studio.core.revision_dtf import aviso_resolucion
 
 
 class ExportDialog(QDialog):
-    def __init__(self, ajustes: ExportSettings | None = None, parent=None):
+    def __init__(self, ajustes: ExportSettings | None = None, parent=None,
+                 tamano_px: tuple[int, int] | None = None, dpi_documento: float | None = None):
         super().__init__(parent)
+        self._tamano_px = tamano_px
+        self._dpi_documento = dpi_documento
         self.setWindowTitle("Exportar")
         ajustes = ajustes or ExportSettings()
         self._color = ajustes.color
@@ -66,6 +73,9 @@ class ExportDialog(QDialog):
         self.spin_motas.setValue(ajustes.motas_mm)
         self.aviso = QLabel("JPG no admite transparencia: se exporta con fondo blanco.")
         self.aviso.setWordWrap(True)
+        self.aviso_resolucion = QLabel()
+        self.aviso_resolucion.setObjectName("aviso")
+        self.aviso_resolucion.setWordWrap(True)
 
         formulario = QFormLayout()
         formulario.addRow("Formato", self.combo_formato)
@@ -84,12 +94,14 @@ class ExportDialog(QDialog):
         diseno = QVBoxLayout(self)
         diseno.addLayout(formulario)
         diseno.addWidget(self.aviso)
+        diseno.addWidget(self.aviso_resolucion)
         diseno.addWidget(botones)
 
         for senal in (self.combo_formato.currentTextChanged, self.combo_fondo.currentTextChanged):
             senal.connect(self._actualizar)
         self.check_recortar.toggled.connect(self._actualizar)
         self.check_dtf.toggled.connect(self._actualizar)
+        self.spin_dpi.valueChanged.connect(self._actualizar)
         self._actualizar()
 
     def ajustes(self) -> ExportSettings:
@@ -133,3 +145,9 @@ class ExportDialog(QDialog):
         self.check_dtf.setEnabled(admite_dtf)
         for control in (self.spin_umbral, self.spin_contraer, self.spin_motas):
             control.setEnabled(admite_dtf and self.check_dtf.isChecked())
+        texto = None
+        if self._tamano_px is not None and self._dpi_documento:
+            # Fijar los DPI al exportar cambia el tamaño de impresión, no los píxeles.
+            texto = aviso_resolucion(float(self.spin_dpi.value() or self._dpi_documento), self._tamano_px)
+        self.aviso_resolucion.setText(texto or "")
+        self.aviso_resolucion.setHidden(texto is None)

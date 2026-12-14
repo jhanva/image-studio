@@ -45,8 +45,10 @@ from image_studio.core.edit.settings import (
 )
 from image_studio.core.export import ExportSettings
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
+from image_studio.pipeline.preferencias import Preferencias
 from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.session import EditSession, Pincel
@@ -59,6 +61,7 @@ from image_studio.tools.edit.recortar import RecorteInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.interaccion import InteraccionLienzo
+from image_studio.ui.canvas.revision import RevisionDtf
 from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.export_dialog import ExportDialog
@@ -195,7 +198,7 @@ class EditTool(Tool):
     documento_cambio = Signal()
 
     def __init__(self, cache: RemoverCache | None = None, presets: PresetStore | None = None, matter=None,
-                 parent=None):
+                 parent=None, preferencias: Preferencias | None = None):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._cache = cache if cache is not None else RemoverCache()
@@ -216,6 +219,8 @@ class EditTool(Tool):
         self.ultimo_tiempo_ms = 0.0
         # Respuesta a "hay un ajuste sin aplicar": "aplicar", "descartar" o "cancelar". Las pruebas la fijan.
         self.responder_pendiente: Callable[[str], str] | None = None
+        # Respuesta a "el fondo parece un tablero dibujado": True lo quita (spec 12.3). Las pruebas la fijan.
+        self.responder_tablero: Callable[[], bool] | None = None
         self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
 
         self.barra = QToolBar("Editar")
@@ -227,6 +232,11 @@ class EditTool(Tool):
         self.recorte.al_terminar_enderezar = lambda: self.panel_recorte.boton_enderezar.setChecked(False)
         self.tono = TonoInteraccion(self)
         self.comparador = Comparador(self.lienzo)
+        # Revisiones de halo y de líneas finas (spec 12.4 y 12.5).
+        self.revision = RevisionDtf(self.lienzo, preferencias, con_halo=True, parent=self)
+        self.revision.fuente_halo = self._datos_revision
+        self.revision.fuente_finos = self._datos_finos
+        self.revision.cambio.connect(lambda texto: texto and self.informar(texto))
 
         self.panel_recorte = PanelRecorte()
         self.panel_tono = PanelTono()
@@ -379,6 +389,7 @@ class EditTool(Tool):
     def barra_integrada(self) -> list[QAction | None]:
         return con_iconos([
             (self.accion_comparar, "columns-2"), None,
+            (self.revision.accion_halo, "blur"), (self.revision.accion_finos, "ruler-measure"), None,
             (self.accion_ajustar, "maximize"), (self.accion_100, "zoom-reset"),
         ])
 
@@ -427,7 +438,34 @@ class EditTool(Tool):
         self.sesion = EditDocSession(doc)
         self._documento_cambiado(nuevo=True)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
+        self._revisar_tablero()
         return True
+
+    def _revisar_tablero(self) -> None:
+        """Al abrir o pegar: si el fondo es un tablero dibujado, ofrece quitarlo (spec 12.3)."""
+        tablero = detectar_tablero(self.sesion.rgb, self.sesion.alpha)
+        if tablero is None or not (self.responder_tablero or self._preguntar_tablero)():
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.sesion.quitar_tablero(tablero)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._documento_cambiado()
+        self.informar("Tablero quitado: el fondo ahora es transparente. Deshacer (Ctrl+Z) lo restaura")
+
+    def _preguntar_tablero(self) -> bool:
+        caja = QMessageBox(
+            QMessageBox.Icon.Question, "Tablero dibujado",
+            "El fondo parece un tablero de transparencia dibujado en la imagen, no transparencia real. "
+            "Se imprimiría.",
+            parent=self,
+        )
+        quitar = caja.addButton("Quitar tablero", QMessageBox.ButtonRole.AcceptRole)
+        caja.addButton("Dejar así", QMessageBox.ButtonRole.RejectRole)
+        caja.setDefaultButton(quitar)
+        caja.exec()
+        return caja.clickedButton() is quitar
 
     def pegar(self) -> bool:
         imagen = QApplication.clipboard().image()
@@ -458,6 +496,7 @@ class EditTool(Tool):
         self._reiniciar_modos()
         self._llenar_historial()
         self._actualizar_estado()
+        self._refrescar_revision()
         self.documento_cambio.emit()
 
     def _preparar_buffers(self, ajustar: bool) -> None:
@@ -551,6 +590,7 @@ class EditTool(Tool):
                 boton.setChecked(False)
         self._mostrar_actual()
         self._actualizar_estado()
+        self._refrescar_revision()
 
     @property
     def hay_pendiente(self) -> bool:
@@ -637,6 +677,7 @@ class EditTool(Tool):
         self._reiniciar_modos()
         self._mostrar_actual()
         self._actualizar_estado()
+        self._refrescar_revision()
 
     def _escape(self) -> None:
         if self.lienzo.cancelar_gesto():
@@ -850,7 +891,8 @@ class EditTool(Tool):
         """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
         if self.sesion is None:
             return
-        dialogo = ExportDialog(self._exportacion, self)
+        alto, ancho = self.sesion.forma
+        dialogo = ExportDialog(self._exportacion, self, tamano_px=(ancho, alto), dpi_documento=self.sesion.dpi)
         if not dialogo.exec():
             return
         self._exportacion = dialogo.ajustes()
@@ -927,6 +969,25 @@ class EditTool(Tool):
     def _refrescar_fondo(self, rects) -> None:
         for rect in rects:
             self._pintar_fondo(rect)
+        self._refrescar_revision()
+
+    # --- revisiones para DTF (spec 12.4 y 12.5) ---
+
+    def _datos_revision(self):
+        """Alfa y forma que se revisan: en Fondo, la máscara en edición sin aplicar."""
+        if self.sesion is None:
+            return None
+        if self.modo == "quitar_fondo" and self.fondo is not None:
+            return self.fondo.alpha, self.fondo.alpha.shape
+        return self.sesion.alpha, self.sesion.forma
+
+    def _datos_finos(self):
+        datos = self._datos_revision()
+        return None if datos is None else (*datos, self.sesion.dpi)
+
+    def _refrescar_revision(self) -> None:
+        if self.revision.activa:
+            self.revision.refrescar()
 
     def _ocupar(self, mensaje: str) -> None:
         self.ocupado = True
@@ -955,6 +1016,7 @@ class EditTool(Tool):
             return
         self._pintar_fondo(self.fondo.apply_result(resultado))
         self._liberar()
+        self._refrescar_revision()
         total = sum(resultado.tiempos.values())
         aviso = f" Revisar: {resultado.motivo_confianza}." if resultado.baja_confianza else ""
         self.informar(f"Fondo quitado en {total:.1f} s con {resultado.dispositivo}.{aviso}")
@@ -999,6 +1061,7 @@ class EditTool(Tool):
             )
             return
         self._actualizar_estado()
+        self._refrescar_revision()
 
     def _borde_refinado(self, rect: Rect | None) -> None:
         if not isValid(self.lienzo):
@@ -1007,6 +1070,7 @@ class EditTool(Tool):
         self._pintar_fondo(rect)
         self._liberar()
         self.informar("Borde refinado")
+        self._refrescar_revision()
 
     def guardar_preset(self, nombre: str, ajustes: PipelineSettings) -> None:
         nombre = self._presets.guardar(nombre, ajustes)

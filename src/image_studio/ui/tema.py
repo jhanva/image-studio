@@ -30,6 +30,10 @@ TEXTO_SECUNDARIO = QColor("#9a9ba1")
 DESACTIVADO = QColor("#5f6066")
 ACENTO = QColor("#4c8df6")
 BLANCO = QColor("#ffffff")
+# Revisiones para DTF (spec 12): aviso, halo, trazos y huecos finos.
+AVISO = QColor("#f5a524")
+TRAZO_FINO = QColor("#ff4d6d")
+HUECO_FINO = QColor("#22d3ee")
 
 
 @cache
@@ -154,6 +158,7 @@ QLabel#tituloModo {{ font-size: 15px; font-weight: 600; padding: 4px 2px; }}
 QLabel#tituloColumna {{ color: {secundario}; padding: 2px 4px; }}
 QLabel#tituloInicio {{ font-size: 30px; font-weight: 600; }}
 QLabel#guiaInicio {{ color: {secundario}; font-size: 14px; }}
+QLabel#aviso {{ color: #f5a524; }}
 QListWidget#listaRecientes {{ background: transparent; }}
 QListWidget#listaRecientes::item {{ padding: 0px; border-radius: 8px; color: {texto}; }}
 QListWidget#listaRecientes::item:selected {{ background: {tarjeta}; }}

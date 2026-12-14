@@ -727,6 +727,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def _exportar_dialogo(self) -> None:
         if self.sesion is None:
             return
+        if not self.confirmar_resolucion(self.sesion.doc.size, self.sesion.ancho_pulgadas):
+            return
         sugerido = str(self.sesion.doc.path.with_name(self.sesion.doc.path.stem + "-semitonos.png"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
         if ruta:

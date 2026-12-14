@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.12.1-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.13.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -210,6 +210,7 @@ volver a quitarlo. Si el preset tiene limpieza de color, se aplica al pulsar Apl
 | Ctrl+Z / Ctrl+Y | Deshacer / rehacer | E | Pincel Borrar |
 | Ctrl+Shift+S | Exportar | R | Pincel Refinar borde |
 | Ctrl+0 / Ctrl+1 | Ajustar / 100% | B | Ver original |
+| H | Revisar halo | F | Revisar líneas finas |
 
 Rueda del ratón: zoom. Botón central: desplazar.
 
@@ -222,6 +223,27 @@ defecto) para que el blanco no asome, y quita las motas sueltas menores que **Qu
 cuántos píxeles semitransparentes se binarizaron. Con pelo fino, contraer 1 px borra los mechones
 de un píxel: bajar el umbral (por ejemplo, 30%) y contraer 0 conserva más pelo a cambio de algo
 de borde claro.
+
+**Revisiones para DTF.** Antes de imprimir conviene revisar lo que el film no perdona:
+
+- **Baja resolución.** Si la imagen queda con menos de 150 DPI reales al tamaño de impresión
+  (los píxeles divididos por las pulgadas), Exportar lo avisa: en Editar dentro del diálogo y en
+  Semitonos y Vectorizar con una pregunta antes de guardar. Ampliar la imagen después no agrega
+  detalle; la salida es reducir el tamaño de impresión o conseguir una imagen más grande.
+- **Tablero dibujado.** Muchas imágenes de internet o de IA traen el tablero gris y blanco de
+  "transparencia" pintado en la imagen: se imprimiría. Al abrir o pegar una así, la app pregunta
+  si quitarlo; **Quitar tablero** queda en el historial y se deshace con Ctrl+Z. Los píxeles del
+  borde que mezclan el arte con el tablero quedan opacos y claros: se ven con la revisión de halo
+  y **Contraer borde**, al exportar, los quita.
+- **Halo** (H, en la barra sobre la imagen). Muestra la imagen sobre fondo oscuro y resalta en
+  ámbar los píxeles semitransparentes, los que dejan el halo blanco. En Fondo revisa la máscara
+  que se está editando.
+- **Líneas finas** (F, también en Vectorizar). Resalta en rojo los trazos y en cian los huecos más
+  finos que el mínimo, 0.8 mm al empezar, a su tamaño de impresión: los trazos finos se rompen al
+  despegar el film y los huecos angostos se llenan de polvo. La flecha del botón cambia el mínimo,
+  que se recuerda. En Vectorizar revisa el resultado dibujado al ancho elegido.
+
+Las revisiones solo cambian la vista: la imagen y el historial quedan igual.
 
 ### Semitonos
 
@@ -376,6 +398,7 @@ En equipos con menos núcleos los tiempos de CPU suben.
 | Presets de Quitar fondo | `%APPDATA%\ImageStudio\presets.json` |
 | Presets de Semitonos | `%APPDATA%\ImageStudio\halftone_presets.json` |
 | Medidas guardadas de Editar | `%APPDATA%\ImageStudio\medidas.json` |
+| Mínimo de la revisión de líneas finas | `%APPDATA%\ImageStudio\preferencias.json` |
 | Modelos descargados | `%LOCALAPPDATA%\ImageStudio\models` |
 | App instalada | `%LOCALAPPDATA%\Programs\Image Studio` |
 
@@ -473,6 +496,7 @@ versión vive solo en `pyproject.toml`.
 | 0.11.0 | Quitar fondo pasa a ser un modo de Editar |
 | 0.12.0 | Espacio de trabajo único con modos, pantalla de inicio y tema oscuro con íconos |
 | 0.12.1 | Ícono propio de la app |
+| 0.13.0 | Revisiones para DTF: baja resolución, tablero dibujado, halo y líneas finas |
 
 Pendiente:
 
