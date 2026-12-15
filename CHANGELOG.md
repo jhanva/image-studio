@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.15.7 - 2026-12-15
+
+### Sin techo de tamaño
+
+- Se abren imágenes de cualquier tamaño. Antes se rechazaban las de más de 178 MP, como un diseño
+  DTF de 12500x15625 px. Si al equipo no le alcanza la memoria, la app lo avisa.
+- Editar > Tamaño ya no limita a 60 MP.
+- Semitonos ya no limita el ancho de impresión a 30 pulgadas (76 cm). Una imagen más ancha se
+  abre a 30 pulgadas, pero se puede agrandar.
+- Vectorizar ya no reduce en silencio el PNG de impresión a 60 MP.
+
+Modelos: ninguno.
+
 ## 0.15.6 - 2026-12-15
 
 ### Menos memoria
