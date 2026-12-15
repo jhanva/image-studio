@@ -221,6 +221,10 @@ class EditTool(Tool):
         self.responder_pendiente: Callable[[str], str] | None = None
         # Respuesta a "el fondo parece un tablero dibujado": True lo quita (spec 12.3). Las pruebas la fijan.
         self.responder_tablero: Callable[[], bool] | None = None
+        # Respuesta a "hay cambios sin exportar": True los descarta. Las pruebas la fijan.
+        self.responder_descartar: Callable[[str], bool] | None = None
+        # Paso del historial que coincide con lo último exportado (o con lo abierto).
+        self._paso_exportado: object | None = None
         self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
 
         self.barra = QToolBar("Editar")
@@ -423,6 +427,8 @@ class EditTool(Tool):
         if self.ocupado:
             self.informar("Espera a que termine la tarea en curso")
             return False
+        if not self.confirmar_descarte():
+            return False
         try:
             doc = load_image(ruta)
         except ImageLoadError as exc:
@@ -436,6 +442,7 @@ class EditTool(Tool):
             return False
         self._vivo.detener()
         self.sesion = EditDocSession(doc)
+        self._paso_exportado = self.sesion.actual
         self._documento_cambiado(nuevo=True)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         self._revisar_tablero()
@@ -471,6 +478,11 @@ class EditTool(Tool):
         imagen = QApplication.clipboard().image()
         if imagen.isNull():
             self.informar("El portapapeles no tiene una imagen")
+            return False
+        if self.ocupado:
+            self.informar("Espera a que termine la tarea en curso")
+            return False
+        if not self.confirmar_descarte():
             return False
         rgb, alfa = qimage_to_arrays(imagen)
         return self.abrir_documento(ImageDoc(Path("portapapeles.png"), rgb, alfa, None, None))
@@ -562,6 +574,37 @@ class EditTool(Tool):
             return False
         self.elegir_modo(modo)
         return True
+
+    @property
+    def hay_sin_exportar(self) -> bool:
+        """Un ajuste sin aplicar o un historial distinto de lo último exportado (o abierto).
+
+        Deshacer hasta lo exportado cuenta como sin cambios.
+        """
+        if self.sesion is None:
+            return False
+        return self.hay_pendiente or self.sesion.actual is not self._paso_exportado
+
+    def confirmar_descarte(self) -> bool:
+        """Antes de reemplazar o cerrar el documento: si hay cambios sin exportar, pregunta.
+
+        Devuelve True si se puede seguir (no hay cambios o la persona los descarta).
+        """
+        if not self.hay_sin_exportar:
+            return True
+        nombre = self.sesion.doc.path.name
+        return (self.responder_descartar or self._preguntar_descartar)(nombre)
+
+    def _preguntar_descartar(self, nombre: str) -> bool:
+        caja = QMessageBox(
+            QMessageBox.Icon.Warning, "Cambios sin exportar",
+            f"{nombre} tiene cambios sin exportar. Si continúas se pierden.",
+            parent=self,
+        )
+        descartar = caja.addButton("Descartar cambios", QMessageBox.ButtonRole.DestructiveRole)
+        caja.setDefaultButton(caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
+        caja.exec()
+        return caja.clickedButton() is descartar
 
     def _preguntar_pendiente(self, modo: str) -> str:
         caja = QMessageBox(self)
@@ -879,7 +922,10 @@ class EditTool(Tool):
     def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
         if self.sesion is None or self.ocupado:
             return None
-        destino = self.sesion.exportar(ruta, ajustes)
+        destino = self.escribir_archivo(ruta, lambda: self.sesion.exportar(ruta, ajustes))
+        if destino is None:
+            return None
+        self._paso_exportado = self.sesion.actual
         alto, ancho = self.sesion.forma
         texto = f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)"
         if self.sesion.ultimo_conteo_dtf is not None:

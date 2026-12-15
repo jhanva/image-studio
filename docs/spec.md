@@ -148,6 +148,8 @@ herramienta nueva no requiere modificar `core` ni las demás herramientas.
 Una imagen:
 
 1. **Cargar**: aplicar orientación EXIF, convertir a RGB 8-bit, conservar el alfa original si existe.
+   Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
+   perfil RGB viaja hasta la exportación. Más de 178 MP se rechaza con un mensaje (límite de Pillow).
 2. **Segmentar**: BiRefNet a 1024x1024 y máscara escalada a la resolución original.
 3. **Trimap**: franja de incertidumbre alrededor del borde (ancho configurable) marcada como desconocido.
 4. **Matting** (si el preset lo activa): a resolución completa, solo sobre la franja desconocida,
@@ -354,6 +356,10 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   modifican y agregan un paso al historial.
 - Salir de un modo de Editar con un ajuste sin aplicar pregunta si aplicarlo o descartarlo, como
   al cambiar entre modos de Editar.
+- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar (un ajuste sin aplicar o
+  un paso distinto del último exportado) pide confirmar antes de descartarlos.
+- Si el sistema rechaza el archivo de salida (solo lectura, abierto en otro programa, disco
+  lleno), la barra de estado lo dice y nada se da por exportado.
 - **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
   desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.
 - **Exportar** entrega el resultado del modo activo: en los modos de Editar, el diálogo de

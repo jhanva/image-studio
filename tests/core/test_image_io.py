@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
 from image_studio.core.image_io import ImageLoadError, load_image
 
@@ -65,3 +67,40 @@ def test_archivo_corrupto(tmp_path):
 def test_formato_no_soportado(tmp_path):
     with pytest.raises(ImageLoadError, match="Formato no soportado"):
         load_image(tmp_path / "animacion.gif")
+
+
+_PERFIL_CMYK = Path(r"C:\Windows\System32\spool\drivers\color\RSWOP.icm")
+
+
+@pytest.mark.skipif(not _PERFIL_CMYK.exists(), reason="sin el perfil CMYK de Windows")
+def test_cmyk_con_perfil_se_convierte_con_el_y_no_lo_arrastra(tmp_path):
+    ruta = tmp_path / "cmyk_perfil.jpg"
+    Image.new("CMYK", (8, 8), (0, 255, 255, 0)).save(ruta, icc_profile=_PERFIL_CMYK.read_bytes())
+    doc = load_image(ruta)
+    # El perfil CMYK no puede acompañar a píxeles RGB: se convierte a sRGB y se descarta.
+    assert doc.icc_profile is None
+    r, g, b = (int(c) for c in doc.rgb[0, 0])
+    assert r > 180 and g < 80 and b < 80  # rojo de imprenta, no el rosa de la conversión ingenua
+
+
+def test_conserva_un_perfil_rgb(tmp_path):
+    ruta = tmp_path / "srgb.png"
+    perfil = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new("RGB", (4, 4), (10, 20, 30)).save(ruta, icc_profile=perfil)
+    doc = load_image(ruta)
+    assert doc.icc_profile == perfil
+    assert tuple(doc.rgb[0, 0]) == (10, 20, 30)
+
+
+def test_descarta_un_perfil_ilegible(tmp_path):
+    ruta = tmp_path / "perfil_roto.png"
+    Image.new("RGB", (4, 4)).save(ruta, icc_profile=b"no es un perfil")
+    assert load_image(ruta).icc_profile is None
+
+
+def test_imagen_demasiado_grande_da_un_error_claro(tmp_path, monkeypatch):
+    ruta = tmp_path / "enorme.png"
+    Image.new("RGB", (100, 100)).save(ruta)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # el límite de Pillow es el doble: 2000 px
+    with pytest.raises(ImageLoadError, match="demasiado grande"):
+        load_image(ruta)

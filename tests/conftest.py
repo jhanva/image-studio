@@ -1,4 +1,5 @@
 import os
+import stat
 
 # Los tests de interfaz corren sin ventana visible; debe fijarse antes de crear la QApplication.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -39,6 +40,25 @@ def removedor_falso():
 
 
 @pytest.fixture(autouse=True)
+def sin_dialogo_de_descarte(monkeypatch):
+    """El aviso de cambios sin exportar es modal y bloquearía la prueba (o el cierre de la
+    ventana al terminar). Por defecto se descartan; las pruebas del aviso fijan responder_descartar."""
+    monkeypatch.setattr(
+        "image_studio.tools.edit.panel.EditTool._preguntar_descartar", lambda self, nombre: True
+    )
+
+
+@pytest.fixture(autouse=True)
 def config_temporal(tmp_path, monkeypatch):
     """Ningún test escribe en el %APPDATA% real."""
     monkeypatch.setenv("IMAGE_STUDIO_CONFIG_DIR", str(tmp_path / "config"))
+
+
+@pytest.fixture
+def archivo_bloqueado(tmp_path):
+    """Un PNG de solo lectura: exportar encima falla como si estuviera abierto en otro programa."""
+    ruta = tmp_path / "bloqueado.png"
+    ruta.write_bytes(b"x")
+    ruta.chmod(stat.S_IREAD)
+    yield ruta
+    ruta.chmod(stat.S_IREAD | stat.S_IWRITE)
