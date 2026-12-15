@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.15.1 - 2026-12-15
+
+### Semitonos: aviso de sujeto protegido
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 12.2.
+
+- El aviso "Sujeto protegido" de **Proteger sujeto con IA** se mantiene en la barra de estado
+  hasta el siguiente cambio. Con la imagen entera a la vista, un segundo cálculo de la vista
+  previa lo reemplazaba casi de inmediato.
+
+Modelos: ninguno.
+
 ## 0.15.0 - 2026-12-15
 
 En imágenes aplanadas, los personajes salen sólidos y el resplandor o el humo de alrededor en

@@ -481,6 +481,12 @@ def test_s55_proteger_sujeto_con_ia(qtbot, tmp_path):
     assert (tool._datos[:30, :, 3] == 0).all()
     assert (tool.sesion.marcas[40:280, 40:440] == PROTEGER).all()
     assert "Sujeto protegido" in tool.ultimo_mensaje and "falso en CPU" in tool.ultimo_mensaje
+    # Con la imagen entera a la vista llega un segundo cálculo completo: el aviso sigue.
+    generacion = tool.sesion.generacion
+    with qtbot.waitSignal(tool.mensaje, timeout=15000):
+        tool._lanzar_completo()
+    assert tool.sesion.generacion == generacion
+    assert "Sujeto protegido" in tool.ultimo_mensaje
     assert tool.accion_deshacer.isEnabled()
     tool.deshacer()
     assert not tool.sesion.marcas.any()

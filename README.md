@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.1-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -513,6 +513,7 @@ versión vive solo en `pyproject.toml`.
 | 0.13.0 | Revisiones para DTF: baja resolución, tablero dibujado, halo y líneas finas |
 | 0.14.0 | Semitonos: solo transparencias para humo, luces y sombras difusas |
 | 0.15.0 | Semitonos: proteger el sujeto con IA en imágenes aplanadas |
+| 0.15.1 | Semitonos: el aviso de sujeto protegido ya no se borra |
 
 Pendiente:
 
