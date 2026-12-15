@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.15.8 - 2026-12-15
+
+### Centímetros
+
+- Semitonos muestra el ancho de impresión y el tamaño del pincel en centímetros en lugar de
+  pulgadas. Las teclas `[` y `]` cambian el pincel de 0,1 en 0,1 cm.
+- Vectorizar muestra el ancho de impresión en centímetros (25 cm por defecto).
+- Los archivos exportados no cambian: siguen a 300 DPI.
+
+Modelos: ninguno.
+
 ## 0.15.7 - 2026-12-15
 
 ### Sin techo de tamaño
