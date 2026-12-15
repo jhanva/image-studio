@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.15.3 - 2026-12-15
+
+### Arranque más rápido tras instalar
+
+- La primera vez que se abría la app después de instalarla, un núcleo de la CPU quedaba unos
+  45 s al 100% preparando el motor de recorte, aunque el instalador ya lo había preparado. La
+  caché del motor (numba) quedaba atada al ejecutable de consola. Ahora cada ejecutable tiene su
+  propia caché y el instalador prepara la de la app. Medido en una RTX 3050: de 43 s a 3,5 s de
+  CPU en el primer arranque.
+- Usar `diagnostico` o `preparar` desde la consola ya no hace que la app vuelva a compilar el
+  motor.
+
+Modelos: ninguno.
+
 ## 0.15.2 - 2026-12-15
 
 ### Barra de estado: motor listo
