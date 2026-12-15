@@ -358,6 +358,9 @@ class MainWindow(QMainWindow):
         self.etiqueta_equipo.setText(texto)
 
     def closeEvent(self, evento) -> None:
+        if not self.editar.confirmar_descarte():
+            evento.ignore()
+            return
         for herramienta in self._herramientas:
             herramienta.detener()
         # Un hilo de trabajo vivo al cerrar Python puede terminar el proceso con error.

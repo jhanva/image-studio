@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
@@ -33,6 +35,15 @@ def consejo_con_atajo(accion: QAction) -> None:
     atajo = accion.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
     if accion.toolTip() in (accion.text(), texto):
         accion.setToolTip(f"{texto} ({atajo})" if atajo else texto)
+
+
+def _motivo(exc: OSError) -> str:
+    """El texto del sistema llega en inglés; los casos habituales se dicen en español."""
+    if isinstance(exc, PermissionError):
+        return "no hay permiso o el archivo está abierto en otro programa"
+    if exc.errno == errno.ENOSPC:
+        return "no queda espacio en el disco"
+    return str(exc.strerror or exc)
 
 
 class Tool(QWidget):
@@ -68,6 +79,19 @@ class Tool(QWidget):
         caja.setDefaultButton(caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
         caja.exec()
         return caja.clickedButton() is exportar
+
+    def escribir_archivo(self, ruta: str | Path, escribir: Callable[[], Path]) -> Path | None:
+        """Ejecuta `escribir`; si el sistema rechaza el archivo lo avisa y devuelve None.
+
+        Sin esto, un archivo de solo lectura, abierto en otro programa o un disco lleno lanzan
+        OSError en el hilo de la interfaz y, en el ejecutable sin consola, el error se pierde: la
+        persona creería que se exportó.
+        """
+        try:
+            return escribir()
+        except OSError as exc:
+            self.informar(f"No se pudo guardar {Path(ruta).name}: {_motivo(exc)}")
+            return None
 
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""

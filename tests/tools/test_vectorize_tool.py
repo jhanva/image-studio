@@ -155,3 +155,15 @@ def test_v32_lineas_finas_sobre_el_resultado(qtbot, tmp_path):
     tool.casilla_ancho.setValue(4.0)  # el trazo pasa a 1,4 mm
     assert tool.revision.finos.trazos.shape == (1200, 1200)
     assert not tool.revision.finos.trazos.any()
+
+
+def test_exportar_a_un_archivo_bloqueado_avisa(abierta, archivo_bloqueado):
+    assert abierta.exportar_png_en(archivo_bloqueado) is None
+    assert abierta.ultimo_mensaje.startswith("No se pudo guardar bloqueado.png")
+    svg = archivo_bloqueado.with_suffix(".svg")
+    svg.write_text("x", encoding="utf-8")
+    svg.chmod(0o444)
+    try:
+        assert abierta.exportar_svg_en(svg) is None
+    finally:
+        svg.chmod(0o666)

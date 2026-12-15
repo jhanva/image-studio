@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pillow_heif
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 pillow_heif.register_heif_opener()
+
+_SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 
 FORMATOS_ENTRADA = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
@@ -46,7 +49,14 @@ def load_image(path: str | Path) -> ImageDoc:
             imagen.load()
             info = dict(imagen.info)
             orientada = ImageOps.exif_transpose(imagen)
+            orientada, perfil = _a_perfil_rgb(orientada, info.get("icc_profile"))
             rgb, alpha = _a_rgb8(orientada)
+    except Image.DecompressionBombError as exc:
+        raise ImageLoadError(
+            f"{path.name} es demasiado grande: el máximo es de {Image.MAX_IMAGE_PIXELS * 2 // 1_000_000} MP"
+        ) from exc
+    except MemoryError as exc:
+        raise ImageLoadError(f"No hay memoria suficiente para abrir {path.name}") from exc
     except (OSError, UnidentifiedImageError, ValueError) as exc:
         raise ImageLoadError(f"No se pudo leer {path.name}: {exc}") from exc
     return ImageDoc(
@@ -54,8 +64,32 @@ def load_image(path: str | Path) -> ImageDoc:
         rgb=rgb,
         alpha=alpha,
         dpi=_dpi(info.get("dpi")),
-        icc_profile=info.get("icc_profile"),
+        icc_profile=perfil,
     )
+
+
+def _a_perfil_rgb(imagen: Image.Image, icc: bytes | None) -> tuple[Image.Image, bytes | None]:
+    """Si el perfil incrustado no es RGB (CMYK, gris), convierte los píxeles a sRGB con él.
+
+    El documento siempre es RGB y el perfil viaja hasta el archivo exportado: un perfil CMYK
+    pegado a píxeles RGB hace que los visores muestren colores equivocados. Tras convertir, el
+    documento queda sin perfil, que equivale a sRGB. Un perfil RGB (sRGB, Adobe RGB) se conserva.
+    """
+    if not icc:
+        return imagen, None
+    try:
+        origen = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+    except (OSError, ImageCms.PyCMSError):
+        return imagen, None  # perfil ilegible: mejor ninguno que uno corrupto en la salida
+    if origen.profile.xcolor_space.strip() == "RGB":
+        return imagen, icc
+    if imagen.mode not in ("CMYK", "L", "RGB"):
+        return imagen, None  # 16 bits o con alfa: conversión directa, sin el perfil ajeno
+    try:
+        convertida = ImageCms.profileToProfile(imagen, origen, _SRGB, outputMode="RGB")
+    except (OSError, ImageCms.PyCMSError):
+        return imagen, None
+    return convertida, None
 
 
 def _a_rgb8(imagen: Image.Image) -> tuple[np.ndarray, np.ndarray | None]:

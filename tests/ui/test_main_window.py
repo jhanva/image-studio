@@ -242,3 +242,12 @@ def test_v26_barra_sobre_la_imagen_de_solo_iconos(qtbot, abierta):
         assert acciones and all(not a.icon().isNull() for a in acciones)
     borrar = abierta.salidas["semitonos"].accion_borrar
     assert borrar.toolTip() == "Borrar (E)"
+
+
+@pytest.mark.parametrize("descartar", [True, False])
+def test_cerrar_con_cambios_sin_exportar_pregunta(abierta, descartar):
+    _recortar(abierta, 0, 0, 300, 200)
+    preguntas = []
+    abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
+    assert abierta.close() is descartar
+    assert preguntas == ["arte ñ.png"]

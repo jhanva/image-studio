@@ -537,3 +537,58 @@ def test_botones_de_revision_en_la_barra_del_lienzo(vacia):
     boton = vacia.barra.widgetForAction(vacia.revision.accion_finos)
     assert boton.popupMode() is QToolButton.ToolButtonPopupMode.MenuButtonPopup
     assert "(H)" in vacia.revision.accion_halo.toolTip() and "(F)" in vacia.revision.accion_finos.toolTip()
+
+
+# --- cambios sin exportar ---
+
+
+def _con_cambio(tool):
+    tool.panel_recorte.caja_ancho.setValue(100)
+    assert tool.aplicar()
+
+
+@pytest.mark.parametrize("descartar", [True, False])
+def test_abrir_otra_imagen_con_cambios_pregunta(tool, escribir_png, tmp_path, descartar):
+    _con_cambio(tool)
+    preguntas = []
+    tool.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
+    abrio = tool.abrir(escribir_png(tmp_path / "otra.png"))
+    assert preguntas == ["foto.png"]
+    assert abrio is descartar
+    assert len(tool.sesion.pasos) == (1 if descartar else 2)
+
+
+def test_un_ajuste_sin_aplicar_tambien_cuenta(tool):
+    _modo_tono(tool)
+    tool.panel_tono.control_tono.setValue(30)
+    assert tool.hay_sin_exportar
+
+
+def test_sin_cambios_tras_exportar_o_deshacer_no_pregunta(tool, escribir_png, tmp_path):
+    tool.responder_descartar = lambda nombre: pytest.fail("no debía preguntar")
+    assert not tool.hay_sin_exportar
+    _con_cambio(tool)
+    tool.exportar_en(tmp_path / "salida.png")
+    assert not tool.hay_sin_exportar
+    tool.accion_deshacer.trigger()
+    assert tool.hay_sin_exportar  # deshacer se aleja de lo exportado
+    tool.accion_rehacer.trigger()
+    assert tool.abrir(escribir_png(tmp_path / "otra.png"))
+
+
+def test_pegar_con_cambios_pregunta(tool):
+    _con_cambio(tool)
+    QApplication.clipboard().setImage(QImage(10, 10, QImage.Format.Format_RGB32))
+    preguntas = []
+    tool.responder_descartar = lambda nombre: preguntas.append(nombre) or False
+    assert not tool.pegar()
+    assert preguntas == ["foto.png"] and tool.sesion.forma == (160, 100)
+
+
+def test_exportar_a_un_archivo_bloqueado_avisa(tool, archivo_bloqueado):
+    _con_cambio(tool)
+    assert tool.exportar_en(archivo_bloqueado) is None
+    assert tool.ultimo_mensaje == (
+        "No se pudo guardar bloqueado.png: no hay permiso o el archivo está abierto en otro programa"
+    )
+    assert tool.hay_sin_exportar  # no se exportó: el cambio sigue pendiente
