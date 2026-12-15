@@ -37,9 +37,11 @@ from image_studio.core.image_io import ImageDoc
 from image_studio.pipeline.etapas import SesionPorEtapas
 from image_studio.pipeline.settings import PipelineSettings
 
-MAX_PIXELES = 60_000_000
 ANCHO_MIN_PULGADAS = 1.0
-ANCHO_MAX_PULGADAS = 30.0
+ANCHO_INICIAL_MAX_PULGADAS = 30.0
+"""Ancho con que se abre una imagen más grande. Es solo el valor inicial: no hay techo."""
+ANCHO_MAX_CASILLA = 2000.0
+"""Máximo de la casilla de ancho (50 m): Qt exige uno; en la práctica no limita."""
 
 _LIMPIEZA = ("quitar_fondo", "fondo_interior", "colores_borrar", "tolerancia", "encoger_px")
 _COBERTURA = (
@@ -122,7 +124,7 @@ class HalftoneSession(SesionPorEtapas):
         self.alpha = self._alpha_origen
         self.marcas = np.zeros(self.alpha.shape, np.uint8)
         self.history = MaskHistory(self.marcas)
-        self.set_ancho(doc.size[0] / DPI_IMPRESION)
+        self.set_ancho(min(doc.size[0] / DPI_IMPRESION, ANCHO_INICIAL_MAX_PULGADAS))
 
     @property
     def hay_semitransparencias(self) -> bool:
@@ -147,18 +149,11 @@ class HalftoneSession(SesionPorEtapas):
         alto, ancho = self.forma
         return 0, 0, ancho, alto
 
-    def ancho_maximo(self) -> float:
-        ancho, alto = self.doc.size
-        por_pixeles = math.sqrt(MAX_PIXELES * ancho / alto) / DPI_IMPRESION
-        return min(ANCHO_MAX_PULGADAS, math.floor(por_pixeles * 100) / 100)
-
-    def set_ancho(self, pulgadas: float) -> bool:
-        """Remuestrea a la resolución de impresión. Devuelve True si hubo que limitar el ancho."""
+    def set_ancho(self, pulgadas: float) -> None:
+        """Remuestrea a la resolución de impresión (sin máximo; el mínimo es ANCHO_MIN_PULGADAS)."""
         if self.trazo_abierto:
             raise RuntimeError("Hay un trazo en curso")
-        limite = self.ancho_maximo()
-        limitado = pulgadas > limite
-        pulgadas = min(max(pulgadas, ANCHO_MIN_PULGADAS), limite)
+        pulgadas = max(pulgadas, ANCHO_MIN_PULGADAS)
         ancho_src, alto_src = self.doc.size
         ancho = max(1, round(pulgadas * DPI_IMPRESION))
         alto = max(1, round(ancho * alto_src / ancho_src))
@@ -177,7 +172,6 @@ class HalftoneSession(SesionPorEtapas):
             self.contadores["imagen"] += 1
             self.nueva_generacion()
         self.ancho_pulgadas = pulgadas
-        return limitado
 
     def cambiar_imagen(self, doc: ImageDoc, matriz: np.ndarray | None) -> bool:
         """Cambia la imagen conservando ajustes y marcas (espacio de trabajo, spec 10.5).

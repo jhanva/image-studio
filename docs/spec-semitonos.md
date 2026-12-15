@@ -145,7 +145,7 @@ Valores por defecto de `HalftoneSettings`:
 | Semitransparencia | tramar | ver `AlphaMode` |
 | Bordes limpios | 2 px | 0 a 10 px |
 | Restaurar color de tinta | 50% | 0 a 100% |
-| Ancho de impresión | ancho en px / 300 (los píxeles del archivo, sin remuestrear; muchos JPG declaran 72 DPI y tomarlo multiplicaría el tamaño) | 1 a 30 pulgadas |
+| Ancho de impresión | ancho en px / 300 (los píxeles del archivo, sin remuestrear; muchos JPG declaran 72 DPI y tomarlo multiplicaría el tamaño) | Desde 1 pulgada, sin máximo. Una imagen de más de 30 pulgadas se abre a 30; es solo el valor inicial |
 | DPI de impresión | 300 | fijo |
 
 ### 3.5 Componentes
@@ -212,7 +212,6 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 | Foto recortada con bordes semitransparentes | Modo Tramar degrada el borde; modo Corte al 50% lo deja nítido |
 | Texto pequeño o caras que no deben tramarse | Borrador Proteger |
 | Color de camiseta igual a todo el arte | La salida queda sin tinta y la exportación lo avisa |
-| Imagen de impresión de más de 60 MP | Se limita el ancho de impresión al máximo que da 60 MP y se informa en la barra de estado |
 | Cambiar el ancho después de pintar | La `EraseMask` se remuestrea; el historial se reinicia con aviso |
 | Imagen sin fondo sólido en el borde | Quitar fondo sólido no elimina nada y lo informa |
 | Rutas con tildes y ñ | Se cargan y exportan correctamente (como V12 de la spec principal) |
@@ -262,7 +261,7 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 |---|---|---|
 | R1 | El recálculo completo con numpy supera el objetivo de S1 en imágenes grandes | Etapas con caché, cálculo del rectángulo visible primero y `float32`; si aun así no alcanza, campo de umbral con `numba` como cambio aislado en `screen.py` |
 | R2 | Moiré en la vista previa con zoom de ajuste | La vista reduce con suavizado; la exportación es a resolución completa. Se recomienda revisar al 100% |
-| R3 | Memoria con imágenes grandes (varias matrices HxW) | Límite de 60 MP y tipos compactos (`uint8`, `uint16`, `float32`) |
+| R3 | Memoria con imágenes grandes (varias matrices HxW) | Tipos compactos (`uint8`, `uint16`, `float32`); sin techo de tamaño (195 MP a 30 pulgadas usa unos 7 GB de RAM) |
 
 ## 6. Criterios de verificación
 

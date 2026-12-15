@@ -323,7 +323,6 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._vivo.detener()
         self.sesion = HalftoneSession(doc, self.ajustes_actuales())
         self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
         self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
         self.casilla_ancho.blockSignals(False)
         self._datos = None  # una imagen nueva no muestra el resultado de la anterior
@@ -347,7 +346,6 @@ class HalftoneTool(ControlesSemitonos, Tool):
         forma = self.sesion.forma
         conservadas = self.sesion.cambiar_imagen(doc, matriz)
         self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setMaximum(self.sesion.ancho_maximo())
         self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
         self.casilla_ancho.blockSignals(False)
         self._preparar_buffers(ajustar=self.sesion.forma != forma)
@@ -387,8 +385,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
             return
         historial = self.sesion.history.puede_deshacer or self.sesion.history.puede_rehacer
         forma = self.sesion.forma
-        if self.sesion.set_ancho(pulgadas):
-            self.informar(f"El ancho se limitó a {self.sesion.ancho_pulgadas:.2f} in (máximo 60 MP)")
+        self.sesion.set_ancho(pulgadas)
         self.casilla_ancho.blockSignals(True)
         self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
         self.casilla_ancho.blockSignals(False)

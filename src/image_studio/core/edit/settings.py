@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import Enum
 
-MAX_PIXELES = 60_000_000
 CM_POR_PULGADA = 2.54
 
 
@@ -181,8 +180,6 @@ class ResizeSettings:
     def __post_init__(self) -> None:
         if self.ancho_px < 1 or self.alto_px < 1:
             raise ValueError("El tamaño debe ser de al menos 1 x 1 px")
-        if self.ancho_px * self.alto_px > MAX_PIXELES:
-            raise ValueError("El tamaño supera el máximo de 60 MP")
         if self.dpi <= 0:
             raise ValueError("La resolución debe ser positiva")
         object.__setattr__(self, "metodo", ResampleMethod(self.metodo))

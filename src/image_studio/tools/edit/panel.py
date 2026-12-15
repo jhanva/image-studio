@@ -34,7 +34,6 @@ from shiboken6 import isValid
 from image_studio.core.brush import Modo, Rect
 from image_studio.core.edit.hue_saturation import gama_de, hue_saturation
 from image_studio.core.edit.settings import (
-    MAX_PIXELES,
     TRANSICION,
     CropSettings,
     Gama,
@@ -1069,9 +1068,6 @@ class EditTool(Tool):
             accion.setEnabled(en_fondo and libre)
         if en_fondo:
             self.lienzo.set_brush_radius(float(self.panel_fondo.spin_radio.value()))
-        if hay and self.modo == "tamano":
-            ancho, alto = self.panel_tamano.px
-            self.boton_aplicar.setEnabled(pendiente and ancho * alto <= MAX_PIXELES)
         self.lienzo.set_interaccion(self._interaccion())
         self.etiqueta_estado.setText(self.texto_estado())
 

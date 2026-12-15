@@ -45,6 +45,7 @@ from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ANCHO_POR_DEFECTO = 10.0
+ANCHO_MAX_CASILLA = 2000.0  # Qt exige un máximo; en la práctica no limita
 MAX_PIXELES_VISTA = 4_000_000
 ESCALA_VISTA_MAX = 4.0
 
@@ -173,7 +174,7 @@ class VectorizeTool(Tool):
         grupo = GrupoPlegable("Impresión")
         forma = QFormLayout(grupo.contenido())
         self.casilla_ancho = QDoubleSpinBox()
-        self.casilla_ancho.setRange(1.0, 30.0)
+        self.casilla_ancho.setRange(1.0, ANCHO_MAX_CASILLA)
         self.casilla_ancho.setDecimals(2)
         self.casilla_ancho.setSuffix(" in")
         self.casilla_ancho.setValue(ANCHO_POR_DEFECTO)

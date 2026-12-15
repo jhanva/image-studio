@@ -98,9 +98,19 @@ def test_descarta_un_perfil_ilegible(tmp_path):
     assert load_image(ruta).icc_profile is None
 
 
-def test_imagen_demasiado_grande_da_un_error_claro(tmp_path, monkeypatch):
+def test_no_hay_techo_de_tamano():
+    # El límite de Pillow (178 MP) rechazaba diseños de DTF reales de 195 MP.
+    assert Image.MAX_IMAGE_PIXELS is None
+
+
+def test_sin_memoria_da_un_error_claro(tmp_path, monkeypatch):
     ruta = tmp_path / "enorme.png"
-    Image.new("RGB", (100, 100)).save(ruta)
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # el límite de Pillow es el doble: 2000 px
-    with pytest.raises(ImageLoadError, match="demasiado grande"):
+    Image.new("RGB", (10, 10)).save(ruta)
+
+    def sin_memoria(self):
+        raise MemoryError
+
+    monkeypatch.setattr(Image.Image, "load", sin_memoria)
+    monkeypatch.setattr("PIL.ImageFile.ImageFile.load", sin_memoria)
+    with pytest.raises(ImageLoadError, match="memoria"):
         load_image(ruta)

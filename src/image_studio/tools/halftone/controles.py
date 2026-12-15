@@ -34,7 +34,7 @@ from image_studio.core.halftone.settings import (
     Pattern,
     TintMode,
 )
-from image_studio.pipeline.halftone_session import ANCHO_MAX_PULGADAS, ANCHO_MIN_PULGADAS, MARGEN_SUJETO_MM
+from image_studio.pipeline.halftone_session import ANCHO_MAX_CASILLA, ANCHO_MIN_PULGADAS, MARGEN_SUJETO_MM
 from image_studio.ui.widgets import Deslizador, GrupoPlegable
 
 
@@ -217,7 +217,7 @@ class ControlesSemitonos:
 
         forma = self._grupo(columna, "Impresión")
         self.casilla_ancho = QDoubleSpinBox()
-        self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS, ANCHO_MAX_PULGADAS)
+        self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS, ANCHO_MAX_CASILLA)
         self.casilla_ancho.setDecimals(2)
         self.casilla_ancho.setSuffix(" in")
         self.casilla_ancho.setKeyboardTracking(False)

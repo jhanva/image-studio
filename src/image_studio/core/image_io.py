@@ -12,6 +12,10 @@ from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 pillow_heif.register_heif_opener()
 
+# Sin techo de tamaño: el límite de Pillow (178 MP) protege a servidores de archivos hostiles, no
+# a una app de escritorio que abre lo que elige la persona. Si no hay memoria, se avisa.
+Image.MAX_IMAGE_PIXELS = None
+
 _SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 
 FORMATOS_ENTRADA = frozenset(
@@ -51,10 +55,6 @@ def load_image(path: str | Path) -> ImageDoc:
             orientada = ImageOps.exif_transpose(imagen)
             orientada, perfil = _a_perfil_rgb(orientada, info.get("icc_profile"))
             rgb, alpha = _a_rgb8(orientada)
-    except Image.DecompressionBombError as exc:
-        raise ImageLoadError(
-            f"{path.name} es demasiado grande: el máximo es de {Image.MAX_IMAGE_PIXELS * 2 // 1_000_000} MP"
-        ) from exc
     except MemoryError as exc:
         raise ImageLoadError(f"No hay memoria suficiente para abrir {path.name}") from exc
     except (OSError, UnidentifiedImageError, ValueError) as exc:
