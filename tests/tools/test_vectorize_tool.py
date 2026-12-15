@@ -73,7 +73,7 @@ def test_reemplazar_y_fusionar(abierta, qtbot):
 
 
 def test_exportar_svg_y_png(abierta, tmp_path):
-    abierta.casilla_ancho.setValue(2.0)
+    abierta.casilla_ancho.setValue(5.08)  # 2 in
     svg = abierta.exportar_svg_en(tmp_path / "salida ñ.svg")
     raiz = ET.fromstring(svg.read_text(encoding="utf-8"))
     assert raiz.get("width") == "2.000in" and len(raiz) == 3
@@ -116,7 +116,7 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch):
     """V27 y V28: 300 px a 10 in son 30 DPI reales; Cancelar no abre el diálogo de archivo."""
     llamadas = _dialogo_de_archivo(monkeypatch)
     avisos = []
-    abierta.casilla_ancho.setValue(10.0)
+    abierta.casilla_ancho.setValue(25.4)  # 10 in
     abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
     for dialogo in (abierta._exportar_dialogo, abierta._exportar_svg_dialogo, abierta._exportar_png_dialogo):
         dialogo()
@@ -129,7 +129,7 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch):
 
 def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch):
     llamadas = _dialogo_de_archivo(monkeypatch)
-    abierta.casilla_ancho.setValue(1.5)  # 200 DPI reales
+    abierta.casilla_ancho.setValue(3.81)  # 1,5 in: 200 DPI reales
     abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
     abierta._exportar_dialogo()
     assert len(llamadas) == 1
@@ -145,14 +145,14 @@ def test_v32_lineas_finas_sobre_el_resultado(qtbot, tmp_path):
     qtbot.addWidget(tool)
     tool.show()
     assert tool.abrir(tmp_path / "trazo.png")
-    tool.casilla_ancho.setValue(1.0)
+    tool.casilla_ancho.setValue(2.54)  # 1 in
     qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
     assert not tool.revision.accion_halo.isVisible()
     tool.revision.accion_finos.setChecked(True)
     assert tool.revision.finos is not None and tool.revision.finos.trazos.shape == (300, 300)
     assert tool.revision.finos.trazos[150, 60:64].any()
     assert not tool.revision.finos.trazos[150, 160:240].any()
-    tool.casilla_ancho.setValue(4.0)  # el trazo pasa a 1,4 mm
+    tool.casilla_ancho.setValue(10.16)  # 4 in: el trazo pasa a 1,4 mm
     assert tool.revision.finos.trazos.shape == (1200, 1200)
     assert not tool.revision.finos.trazos.any()
 
@@ -167,3 +167,10 @@ def test_exportar_a_un_archivo_bloqueado_avisa(abierta, archivo_bloqueado):
         assert abierta.exportar_svg_en(svg) is None
     finally:
         svg.chmod(0o666)
+
+
+def test_el_ancho_se_ve_en_centimetros(abierta):
+    assert abierta.casilla_ancho.suffix() == " cm"
+    abierta.casilla_ancho.setValue(30.0)
+    assert abierta.ancho_pulgadas == pytest.approx(30 / 2.54)
+    assert abierta.sesion.tamano_impresion(abierta.ancho_pulgadas)[0] == 3543

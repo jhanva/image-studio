@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from image_studio.core.edit.settings import CM_POR_PULGADA
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
@@ -44,7 +45,7 @@ from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
-ANCHO_POR_DEFECTO = 10.0
+ANCHO_POR_DEFECTO_CM = 25.0
 ANCHO_MAX_CASILLA = 2000.0  # Qt exige un máximo; en la práctica no limita
 MAX_PIXELES_VISTA = 4_000_000
 ESCALA_VISTA_MAX = 4.0
@@ -174,10 +175,10 @@ class VectorizeTool(Tool):
         grupo = GrupoPlegable("Impresión")
         forma = QFormLayout(grupo.contenido())
         self.casilla_ancho = QDoubleSpinBox()
-        self.casilla_ancho.setRange(1.0, ANCHO_MAX_CASILLA)
+        self.casilla_ancho.setRange(CM_POR_PULGADA, ANCHO_MAX_CASILLA * CM_POR_PULGADA)
         self.casilla_ancho.setDecimals(2)
-        self.casilla_ancho.setSuffix(" in")
-        self.casilla_ancho.setValue(ANCHO_POR_DEFECTO)
+        self.casilla_ancho.setSuffix(" cm")
+        self.casilla_ancho.setValue(ANCHO_POR_DEFECTO_CM)
         self.casilla_ancho.valueChanged.connect(lambda *_: self._actualizar_pixeles())
         self.casilla_ancho.valueChanged.connect(lambda *_: self._refrescar_revision())
         self.etiqueta_pixeles = QLabel()
@@ -406,9 +407,9 @@ class VectorizeTool(Tool):
         resultado = self.sesion.calcular()
         if resultado is None:
             return None
-        ancho_px, alto_px = self.sesion.tamano_impresion(self.casilla_ancho.value())
+        ancho_px, alto_px = self.sesion.tamano_impresion(self.ancho_pulgadas)
         imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.sesion.forma[1])
-        dpi = ancho_px / self.casilla_ancho.value()
+        dpi = ancho_px / self.ancho_pulgadas
         return imagen[..., 3].astype(np.float32) / 255.0, (alto_px, ancho_px), dpi
 
     def _refrescar_revision(self) -> None:
@@ -427,7 +428,7 @@ class VectorizeTool(Tool):
     def exportar_svg_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
-        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_svg(ruta, self.casilla_ancho.value()))
+        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_svg(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
         self.informar(f"SVG guardado: {destino}")
@@ -436,7 +437,7 @@ class VectorizeTool(Tool):
     def exportar_png_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
-        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_png(ruta, self.casilla_ancho.value()))
+        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_png(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
         self.informar(f"PNG guardado a 300 DPI: {destino}")
@@ -460,7 +461,7 @@ class VectorizeTool(Tool):
 
     def _resolucion_ok(self) -> bool:
         """Aviso de baja resolución con la imagen editada al ancho de impresión (spec 12.2)."""
-        return self.confirmar_resolucion(self.sesion.doc.size, self.casilla_ancho.value())
+        return self.confirmar_resolucion(self.sesion.doc.size, self.ancho_pulgadas)
 
     def exportar_en(self, ruta: Path) -> Path | None:
         """SVG o PNG según la extensión (espacio de trabajo, spec 10.4)."""
@@ -496,11 +497,16 @@ class VectorizeTool(Tool):
 
     # Estado
 
+    @property
+    def ancho_pulgadas(self) -> float:
+        """La casilla está en centímetros; la sesión y la exportación trabajan en pulgadas."""
+        return self.casilla_ancho.value() / CM_POR_PULGADA
+
     def _actualizar_pixeles(self) -> None:
         if self.sesion is None:
             self.etiqueta_pixeles.setText("")
             return
-        ancho, alto = self.sesion.tamano_impresion(self.casilla_ancho.value())
+        ancho, alto = self.sesion.tamano_impresion(self.ancho_pulgadas)
         self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
 
     def _actualizar_estado(self) -> None:

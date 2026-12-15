@@ -74,7 +74,7 @@ def test_varios_cambios_seguidos_terminan_en_el_ultimo(abierta, qtbot):
 def test_pintar_proteger_y_deshacer(abierta, qtbot):
     abierta.accion_proteger.trigger()
     assert abierta.lienzo.pintura_habilitada
-    abierta.casilla_pincel.setValue(0.1)
+    abierta.casilla_pincel.setValue(0.25)
     abierta._trazo_inicio(QPointF(120, 160))
     abierta._trazo_mueve(QPointF(160, 160))
     abierta._trazo_fin()
@@ -113,7 +113,7 @@ def test_vista_sobre_camiseta(abierta):
 
 
 def test_cambiar_ancho_remuestrea(abierta, qtbot):
-    abierta.casilla_ancho.setValue(2.0)
+    abierta.casilla_ancho.setValue(5.08)  # 2 in
     assert abierta.sesion.forma == (400, 600)
     assert abierta._datos.shape[:2] == (400, 600)
     assert abierta.etiqueta_pixeles.text() == "600 x 400"
@@ -394,7 +394,7 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch, qtbot):
     """V27 y V28: 480 px a 5 in son 96 DPI reales; Cancelar no abre el diálogo de archivo."""
     llamadas = _dialogo_de_archivo(monkeypatch)
     avisos = []
-    abierta.casilla_ancho.setValue(5.0)
+    abierta.casilla_ancho.setValue(12.7)  # 5 in
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
     abierta._exportar_dialogo()
@@ -407,7 +407,7 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch, qtbot):
 
 def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch, qtbot):
     llamadas = _dialogo_de_archivo(monkeypatch)
-    abierta.casilla_ancho.setValue(2.0)  # 240 DPI reales
+    abierta.casilla_ancho.setValue(5.08)  # 2 in: 240 DPI reales
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
     abierta._exportar_dialogo()
@@ -514,3 +514,12 @@ def test_exportar_a_un_archivo_bloqueado_avisa(abierta, archivo_bloqueado):
     assert abierta.exportar_en(archivo_bloqueado) is None
     assert abierta.ultimo_mensaje.startswith("No se pudo guardar bloqueado.png")
     assert abierta.exportar_carta(archivo_bloqueado) is None
+
+
+def test_el_ancho_y_el_pincel_se_ven_en_centimetros(abierta):
+    assert abierta.casilla_ancho.suffix() == " cm" and abierta.casilla_pincel.suffix() == " cm"
+    abierta.casilla_ancho.setValue(30.0)
+    assert abierta.sesion.ancho_pulgadas == pytest.approx(30 / 2.54)
+    assert abierta.sesion.forma[1] == 3543  # 30 cm a 300 DPI
+    abierta.casilla_pincel.setValue(2.54)
+    assert abierta._radio_px() == pytest.approx(150)  # 1 in de diámetro

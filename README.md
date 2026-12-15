@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.7-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.8-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -520,6 +520,7 @@ versión vive solo en `pyproject.toml`.
 | 0.15.5 | Recorte estable en 1.6 s, primer recorte sin espera y registro de errores |
 | 0.15.6 | Menos memoria con imágenes grandes; el modelo libera la GPU si no se usa |
 | 0.15.7 | Sin techo de tamaño de imagen |
+| 0.15.8 | Ancho de impresión y pincel en centímetros |
 
 Pendiente:
 
