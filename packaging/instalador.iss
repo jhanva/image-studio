@@ -38,8 +38,9 @@ Source: "..\dist\ImageStudio\*"; DestDir: "{app}"; Flags: ignoreversion recurses
 Type: filesandordirs; Name: "{app}\_internal"
 
 [UninstallDelete]
-; La caché de numba (__pycache__) la crea "preparar" después de instalar; sin esto queda la carpeta.
+; La caché de numba la crea "preparar" después de instalar; sin esto quedan las carpetas.
 Type: filesandordirs; Name: "{app}\_internal\pymatting"
+Type: filesandordirs; Name: "{app}\_internal\numba_cache"
 
 [Icons]
 Name: "{group}\Image Studio"; Filename: "{app}\ImageStudio.exe"
@@ -47,5 +48,6 @@ Name: "{autodesktop}\Image Studio"; Filename: "{app}\ImageStudio.exe"; Tasks: es
 
 [Run]
 ; numba compila el motor la primera vez (unos 40 s); hacerlo aquí evita esperar al abrir la app.
-Filename: "{app}\image-studio-cli.exe"; Parameters: "preparar"; StatusMsg: "Preparando el motor de recorte (puede tardar un minuto)..."; Flags: runhidden waituntilterminated
+; Lo hace ImageStudio.exe: cada ejecutable tiene su propia caché y la que importa es la de la app.
+Filename: "{app}\ImageStudio.exe"; Parameters: "preparar"; StatusMsg: "Preparando el motor de recorte (puede tardar un minuto)..."; Flags: runhidden waituntilterminated
 Filename: "{app}\ImageStudio.exe"; Description: "Abrir Image Studio"; Flags: nowait postinstall skipifsilent

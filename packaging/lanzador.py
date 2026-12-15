@@ -21,6 +21,10 @@ def _preparar_cuda(base: Path) -> None:
 
 if __name__ == "__main__":
     if getattr(sys, "frozen", False):
+        # Antes de cualquier import que cargue numba (ver configurar_cache_numba).
+        from image_studio.engines.warmup import configurar_cache_numba
+
+        configurar_cache_numba(Path(sys._MEIPASS), Path(sys.executable))
         _preparar_cuda(Path(sys._MEIPASS))
     from image_studio.__main__ import principal
 
