@@ -67,7 +67,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._motor = motor
         self._detectando = False
         self._sujeto_pendiente = False
-        self._aviso_sujeto = ""
+        # Aviso de 12.2 y la generación a la que corresponde: se repite en cada cálculo completo
+        # de esa generación (con la imagen entera a la vista se calcula dos veces) y no después.
+        self._aviso_sujeto: tuple[str, int] | None = None
         self._dispositivo_ia = ""
         self.setAcceptDrops(True)
         self._presets = presets or HalftonePresetStore()
@@ -491,9 +493,12 @@ class HalftoneTool(ControlesSemitonos, Tool):
                 mensaje += ". No se encontró un fondo sólido en el borde"
             if sesion.ajustes.knockout is KnockoutMode.NINGUNO and not sesion.hay_semitransparencias:
                 mensaje += ". La imagen no tiene semitransparencias: todo sale sólido"
-            if self._aviso_sujeto:
-                mensaje = f"{self._aviso_sujeto}. {mensaje}"
-                self._aviso_sujeto = ""
+            if self._aviso_sujeto is not None:
+                aviso, generacion_aviso = self._aviso_sujeto
+                if generacion == generacion_aviso:
+                    mensaje = f"{aviso}. {mensaje}"
+                else:
+                    self._aviso_sujeto = None
             self.informar(mensaje)
             self.vista_distancia_lista = False
             if self.accion_distancia.isChecked():
@@ -745,11 +750,12 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if fraccion == 0.0:
             self.informar("La IA no encontró un sujeto")
             return
-        self._aviso_sujeto = f"Sujeto protegido: {fraccion:.0%} de la imagen"
+        aviso = f"Sujeto protegido: {fraccion:.0%} de la imagen"
         if self._dispositivo_ia:
-            self._aviso_sujeto += f" ({self._dispositivo_ia})"
-        self.informar(self._aviso_sujeto)
+            aviso += f" ({self._dispositivo_ia})"
+        self.informar(aviso)
         self.programar()
+        self._aviso_sujeto = (aviso, self.sesion.generacion)
         self._actualizar_estado()
 
     def deshacer(self) -> None:
