@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.core.brush import Rect
+from image_studio.core.edit.settings import CM_POR_PULGADA
 from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
@@ -148,8 +149,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_carta = self._accion("Carta de calibración...", [], lambda *_: self._carta_dialogo())
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
-        self._accion("Pincel menor", ["["], lambda *_: self._cambiar_pincel(-0.05))
-        self._accion("Pincel mayor", ["]"], lambda *_: self._cambiar_pincel(0.05))
+        self._accion("Pincel menor", ["["], lambda *_: self._cambiar_pincel(-0.1))
+        self._accion("Pincel mayor", ["]"], lambda *_: self._cambiar_pincel(0.1))
 
         grupo = QActionGroup(self)
         self._herramientas: list[tuple[QAction, ModoBorrador | None]] = []
@@ -323,7 +324,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._vivo.detener()
         self.sesion = HalftoneSession(doc, self.ajustes_actuales())
         self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
+        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
         self.casilla_ancho.blockSignals(False)
         self._datos = None  # una imagen nueva no muestra el resultado de la anterior
         self._preparar_buffers()
@@ -346,7 +347,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         forma = self.sesion.forma
         conservadas = self.sesion.cambiar_imagen(doc, matriz)
         self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
+        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
         self.casilla_ancho.blockSignals(False)
         self._preparar_buffers(ajustar=self.sesion.forma != forma)
         if not conservadas:
@@ -380,14 +381,14 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.vista_distancia_lista = False
         self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
 
-    def cambiar_ancho(self, pulgadas: float) -> None:
+    def cambiar_ancho(self, cm: float) -> None:
         if self.sesion is None or self.sesion.trazo_abierto:
             return
         historial = self.sesion.history.puede_deshacer or self.sesion.history.puede_rehacer
         forma = self.sesion.forma
-        self.sesion.set_ancho(pulgadas)
+        self.sesion.set_ancho(cm / CM_POR_PULGADA)
         self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas)
+        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
         self.casilla_ancho.blockSignals(False)
         if self.sesion.forma != forma:
             self._preparar_buffers()
@@ -667,7 +668,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.casilla_pincel.setValue(self.casilla_pincel.value() + delta)
 
     def _radio_px(self) -> float:
-        return max(0.5, self.casilla_pincel.value() * DPI_IMPRESION / 2)
+        return max(0.5, self.casilla_pincel.value() / CM_POR_PULGADA * DPI_IMPRESION / 2)
 
     def _trazo_inicio(self, punto: QPointF) -> None:
         if self.sesion is None:
