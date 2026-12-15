@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.15.5 - 2026-12-15
+
+### Recorte más rápido y estable
+
+- Cada recorte con BiRefNet en GPU tarda unos 1,6 s de forma estable. Antes pasaba a 11-18 s en
+  cuanto otras apps usaban unos 600 MB de la tarjeta de video (navegador, fondo animado), porque
+  la memoria de la GPU se desbordaba. La máscara es idéntica.
+- El modelo se carga en segundo plano al abrir la app: el primer recorte ya no espera unos 15 s.
+- La barra de estado da el tiempo real del recorte.
+- Exportar desde Editar ya no congela la ventana (un WebP de 48 MP tardaba unos 13 s).
+- Cerrar la app mientras carga el modelo cierra la ventana al instante.
+
+### Robustez
+
+- Un error que también ocurre sin GPU se muestra, en vez de pasar la sesión entera a CPU.
+- Un modelo descargado se verifica una vez; si está dañado, se descarga de nuevo. La primera vez
+  tras actualizar, esa verificación tarda unos segundos en segundo plano.
+- Los errores no previstos quedan en `%APPDATA%\ImageStudio\errores.log` y la barra de estado
+  lo avisa.
+
+Modelos: ninguno (mismos archivos; cambian solo las opciones de la sesión de CUDA).
+
 ## 0.15.4 - 2026-12-15
 
 ### Menos riesgo de perder trabajo
