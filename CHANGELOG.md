@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.15.2 - 2026-12-15
+
+### Barra de estado: motor listo
+
+- El aviso "Motor listo", que llega hasta un minuto después de abrir la app, solo reemplaza al
+  mensaje "Preparando el motor". Si una herramienta ya mostró un aviso propio (por ejemplo, el de
+  **Proteger sujeto con IA**), ese aviso queda. Los errores al preparar el motor se siguen
+  mostrando siempre.
+
+Modelos: ninguno.
+
 ## 0.15.1 - 2026-12-15
 
 ### Semitonos: aviso de sujeto protegido
