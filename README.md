@@ -275,7 +275,7 @@ plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva su
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
 | **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
 | **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
-| **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño |
+| **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño. **Proteger sujeto con IA** marca con Proteger a los personajes y objetos que detecta BiRefNet, con un margen en mm para encoger o expandir la zona; se suma a las marcas, se deshace con Ctrl+Z y se corrige con los pinceles |
 
 **Modo de tinta.** Con **Color original**, cada punto conserva el color del arte. Con **Tinta
 única**, el tamaño del punto sigue la luminancia de la imagen respecto a la camiseta y todos los
@@ -290,6 +290,12 @@ convierte solo lo semitransparente en puntos opacos, con su color, y deja sólid
 contornos, texto y colores planos. **Alcance** y **Peso** ajustan cuánto humo queda. Necesita un
 PNG con transparencia real; si el humo está pintado sobre un fondo negro opaco, la barra de estado
 lo avisa y conviene usar **Camiseta negra** o quitar antes el fondo.
+
+**Imágenes aplanadas con resplandor.** Cuando el personaje y su resplandor o humo vienen en una
+sola capa opaca, **Proteger sujeto con IA** (grupo Borradores) deja sólidos a los personajes y
+objetos y los efectos de alrededor salen en puntos con **Fondo automático** o el preset de la
+camiseta. Un margen negativo encoge la zona protegida para que el resplandor pegado al cuerpo
+también se trame.
 
 **Punto y hueco mínimos.** El DTF no sujeta el polvo en puntos de menos de unos 0.25 mm y los
 huecos muy pequeños se cierran al imprimir. La herramienta quita los puntos sueltos menores que

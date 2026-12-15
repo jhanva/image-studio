@@ -23,7 +23,7 @@ def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) 
     """Editar (dueño del documento), Semitonos y Vectorizar, en el orden de la barra de modos."""
     presets = presets or PresetStore()
     # Quitar fondo es un modo de Editar (spec-editar 8): Editar recibe el motor y los presets.
-    return [EditTool(cache, presets), HalftoneTool(), VectorizeTool()]
+    return [EditTool(cache, presets), HalftoneTool(motor=cache), VectorizeTool()]
 
 
 def crear_ventana(rutas: list[str]) -> MainWindow:

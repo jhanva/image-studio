@@ -42,7 +42,7 @@ from image_studio.core.halftone.settings import (
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
-from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador
+from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador, detectar_sujeto
 from image_studio.tools.base import Tool, con_iconos
 from image_studio.tools.halftone.controles import ControlesSemitonos
 from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
@@ -61,8 +61,14 @@ class HalftoneTool(ControlesSemitonos, Tool):
     nombre = "Semitonos"
     icono_estandar = QStyle.StandardPixmap.SP_DialogApplyButton
 
-    def __init__(self, presets: HalftonePresetStore | None = None, parent=None):
+    def __init__(self, presets: HalftonePresetStore | None = None, motor=None, parent=None):
+        """`motor` es el RemoverCache compartido con Editar; sin él se crea al pedir la IA."""
         super().__init__(parent)
+        self._motor = motor
+        self._detectando = False
+        self._sujeto_pendiente = False
+        self._aviso_sujeto = ""
+        self._dispositivo_ia = ""
         self.setAcceptDrops(True)
         self._presets = presets or HalftonePresetStore()
         self.sesion: HalftoneSession | None = None
@@ -485,6 +491,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
                 mensaje += ". No se encontró un fondo sólido en el borde"
             if sesion.ajustes.knockout is KnockoutMode.NINGUNO and not sesion.hay_semitransparencias:
                 mensaje += ". La imagen no tiene semitransparencias: todo sale sólido"
+            if self._aviso_sujeto:
+                mensaje = f"{self._aviso_sujeto}. {mensaje}"
+                self._aviso_sujeto = ""
             self.informar(mensaje)
             self.vista_distancia_lista = False
             if self.accion_distancia.isChecked():
@@ -680,7 +689,68 @@ class HalftoneTool(ControlesSemitonos, Tool):
             self.sesion.end_stroke()
             self.programar()
             self._vivo.terminar_gesto()
+            if self._sujeto_pendiente:
+                self._aplicar_sujeto()
             self._actualizar_estado()
+
+    # Proteger sujeto con IA (spec 12.2)
+
+    def proteger_sujeto(self) -> None:
+        if self.sesion is None or self.sesion.trazo_abierto or self._detectando:
+            return
+        if self.sesion.sujeto_ia is not None:
+            self._aplicar_sujeto()  # misma imagen: sin repetir la inferencia
+            return
+        if self._motor is None:
+            from image_studio.pipeline.remover_cache import RemoverCache
+
+            self._motor = RemoverCache()
+        sesion, doc = self.sesion, self.sesion.doc
+        self._detectando = True
+        self._actualizar_estado()
+        self.informar("Detectando el sujeto con IA (la primera vez puede tardar)...")
+        ejecutar(
+            detectar_sujeto,
+            self._motor,
+            doc,
+            al_terminar=lambda resultado: self._sujeto_listo(sesion, doc, resultado),
+            al_fallar=self._sujeto_fallido,
+        )
+
+    def _sujeto_listo(self, sesion, doc, resultado) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._detectando = False
+        if sesion is not self.sesion or sesion.doc is not doc:
+            self.informar("La imagen cambió mientras la IA trabajaba: se descartó el resultado")
+            self._actualizar_estado()
+            return
+        sesion.sujeto_ia, self._dispositivo_ia = resultado
+        if sesion.trazo_abierto:
+            self._sujeto_pendiente = True  # se aplica al soltar el pincel
+        else:
+            self._aplicar_sujeto()
+        self._actualizar_estado()
+
+    def _sujeto_fallido(self, mensaje: str) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._detectando = False
+        self.informar(f"Error al detectar el sujeto: {mensaje}")
+        self._actualizar_estado()
+
+    def _aplicar_sujeto(self) -> None:
+        self._sujeto_pendiente = False
+        fraccion = self.sesion.proteger_sujeto(self.casilla_margen_ia.value())
+        if fraccion == 0.0:
+            self.informar("La IA no encontró un sujeto")
+            return
+        self._aviso_sujeto = f"Sujeto protegido: {fraccion:.0%} de la imagen"
+        if self._dispositivo_ia:
+            self._aviso_sujeto += f" ({self._dispositivo_ia})"
+        self.informar(self._aviso_sujeto)
+        self.programar()
+        self._actualizar_estado()
 
     def deshacer(self) -> None:
         if self.sesion is None or self.sesion.trazo_abierto or not self.sesion.history.puede_deshacer:
@@ -745,6 +815,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_deshacer.setEnabled(libre and self.sesion.history.puede_deshacer)
         self.accion_rehacer.setEnabled(libre and self.sesion.history.puede_rehacer)
         self.accion_limpiar.setEnabled(libre)
+        self.boton_proteger_ia.setEnabled(libre and not self._detectando)
         self.casilla_ancho.setEnabled(libre)
         self.boton_tomar_knockout.setEnabled(hay)
         self.boton_agregar_color.setEnabled(hay)
