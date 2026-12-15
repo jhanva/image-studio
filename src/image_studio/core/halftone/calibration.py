@@ -9,7 +9,7 @@ import numpy as np
 
 from image_studio.core.halftone.knockout import BLANCO, NEGRO, luma
 from image_studio.core.halftone.render import render
-from image_studio.core.halftone.settings import Color, HalftoneSettings, TintMode
+from image_studio.core.halftone.settings import Color, HalftoneSettings, KnockoutMode, TintMode
 
 PESOS = (-80, -60, -40, -20, 0, 20, 40)
 COLUMNAS = tuple(round(0.1 * i, 1) for i in range(1, 10))
@@ -38,11 +38,13 @@ def _mezcla(k: Color, tinta: Color, p: float) -> Color:
     return tuple(int(round(kc + (tc - kc) * p)) for kc, tc in zip(k, tinta))
 
 
-def _semitono(color: Color, ajustes: HalftoneSettings, k: Color) -> np.ndarray:
+def _semitono(color: Color, ajustes: HalftoneSettings, k: Color, alfa: float = 1.0) -> np.ndarray:
     rgb = np.empty((LADO // 2, LADO, 3), np.uint8)
     rgb[...] = color
     forma = rgb.shape[:2]
-    return render(rgb, np.ones(forma, np.float32), np.zeros(forma, bool), np.zeros(forma, np.uint8), ajustes, k)
+    return render(
+        rgb, np.full(forma, alfa, np.float32), np.zeros(forma, bool), np.zeros(forma, np.uint8), ajustes, k
+    )
 
 
 def _texto(carta: np.ndarray, texto: str, x: int, y: int, escala: float, color: Color) -> None:
@@ -79,5 +81,10 @@ def calibration_chart(ajustes: HalftoneSettings, k: Color) -> np.ndarray:
             x, y = patch_origin(fila, columna)
             color = _mezcla(k, tinta, p)
             carta[y : y + LADO // 2, x : x + LADO] = (*color, 255)
-            carta[y + LADO // 2 : y + LADO, x : x + LADO] = _semitono(color, ajustes_fila, k)
+            if ajustes.knockout is KnockoutMode.NINGUNO:
+                # Spec 11.5: la tinta con alfa p se ve como la mezcla sobre la camiseta.
+                semitono = _semitono(tinta, ajustes_fila, k, p)
+            else:
+                semitono = _semitono(color, ajustes_fila, k)
+            carta[y + LADO // 2 : y + LADO, x : x + LADO] = semitono
     return carta

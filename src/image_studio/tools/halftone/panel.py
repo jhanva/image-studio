@@ -483,6 +483,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
                 mensaje += ". El resultado no tiene tinta"
             if sesion.ajustes.quitar_fondo and sesion.ultimo_fondo is None:
                 mensaje += ". No se encontró un fondo sólido en el borde"
+            if sesion.ajustes.knockout is KnockoutMode.NINGUNO and not sesion.hay_semitransparencias:
+                mensaje += ". La imagen no tiene semitransparencias: todo sale sólido"
             self.informar(mensaje)
             self.vista_distancia_lista = False
             if self.accion_distancia.isChecked():
@@ -747,7 +749,11 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.boton_tomar_knockout.setEnabled(hay)
         self.boton_agregar_color.setEnabled(hay)
         unica = self.combo_tinta.currentData() == TintMode.UNICA.value
-        self.control_restaurar.setEnabled(not unica)
+        # Spec 11.2: en Ninguno la cobertura sale del alfa; el color no se restaura ni se entona.
+        por_color = self.combo_knockout.currentData() != KnockoutMode.NINGUNO.value
+        self.control_restaurar.setEnabled(not unica and por_color)
+        self.control_brillo.setEnabled(por_color)
+        self.control_contraste.setEnabled(por_color)
         self.boton_elegir_tinta.setEnabled(unica)
         self.boton_tomar_tinta.setEnabled(hay and unica)
         rejilla = self.combo_patron.currentData() != Pattern.ESTOCASTICO.value

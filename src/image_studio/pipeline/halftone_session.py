@@ -25,6 +25,7 @@ from image_studio.core.halftone.render import (
     coverage_map,
     ink_color,
     min_feature_px,
+    restore_strength,
     visible_alpha,
     wear_noise,
 )
@@ -94,6 +95,7 @@ class HalftoneSession(SesionPorEtapas):
         self._version_marcas = 0
         self._ultimo: tuple[float, float] | None = None
         self._huella: np.ndarray | None = None
+        self._semitransparencias: tuple[np.ndarray, bool] | None = None
         self._alpha_origen = (
             doc.alpha.astype(np.float32) if doc.alpha is not None
             else np.ones(doc.rgb.shape[:2], np.float32)
@@ -104,6 +106,18 @@ class HalftoneSession(SesionPorEtapas):
         self.marcas = np.zeros(self.alpha.shape, np.uint8)
         self.history = MaskHistory(self.marcas)
         self.set_ancho(doc.size[0] / DPI_IMPRESION)
+
+    @property
+    def hay_semitransparencias(self) -> bool:
+        """Algún píxel con alfa entre 0 y 1 en la imagen original (spec 11.2).
+
+        Se mira el alfa original y no el remuestreado, que siempre suaviza los contornos.
+        Se calcula una vez por imagen.
+        """
+        origen = self._alpha_origen
+        if self._semitransparencias is None or self._semitransparencias[0] is not origen:
+            self._semitransparencias = (origen, bool(((origen > 0) & (origen < 1)).any()))
+        return self._semitransparencias[1]
 
     # --- tamaño de impresión ---
 
@@ -271,7 +285,7 @@ class HalftoneSession(SesionPorEtapas):
             umbral = threshold_field(amplio, ajustes)
             self.contadores["umbral_parcial"] += 1
         salida = compose_output(
-            rgb[zona], cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes),
+            rgb[zona], cov, umbral, k, restore_strength(ajustes), ink_color(ajustes),
             visible[zona] > 0, d_punto, d_hueco,
         )
         salida = salida[y0 - ay0 : y1 - ay0, x0 - ax0 : x1 - ax0]

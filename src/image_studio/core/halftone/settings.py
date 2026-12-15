@@ -19,6 +19,7 @@ class KnockoutMode(str, Enum):
     BLANCO = "blanco"
     AUTO = "auto"
     ELEGIDO = "elegido"
+    NINGUNO = "ninguno"  # solo se traman las semitransparencias (spec 11)
 
 
 class Pattern(str, Enum):
