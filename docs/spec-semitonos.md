@@ -145,7 +145,7 @@ Valores por defecto de `HalftoneSettings`:
 | Semitransparencia | tramar | ver `AlphaMode` |
 | Bordes limpios | 2 px | 0 a 10 px |
 | Restaurar color de tinta | 50% | 0 a 100% |
-| Ancho de impresión | ancho en px / 300 (los píxeles del archivo, sin remuestrear; muchos JPG declaran 72 DPI y tomarlo multiplicaría el tamaño) | Desde 1 pulgada, sin máximo. Una imagen de más de 30 pulgadas se abre a 30; es solo el valor inicial |
+| Ancho de impresión | ancho en px / 300 (los píxeles del archivo, sin remuestrear; muchos JPG declaran 72 DPI y tomarlo multiplicaría el tamaño) | Se muestra en centímetros. Desde 2,54 cm (1 pulgada), sin máximo. Una imagen de más de 76,2 cm (30 pulgadas) se abre a 76,2; es solo el valor inicial |
 | DPI de impresión | 300 | fijo |
 
 ### 3.5 Componentes
@@ -197,7 +197,7 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
    eliminar) o **Transparente** (tablero), con antes/después, zoom y ajuste a la ventana.
 5. **Cuentagotas**: un clic en el lienzo toma el color a eliminar o agrega un color a borrar.
 6. **Borradores**: pinceles **Borrar**, **Proteger** y **Quitar marca** (vuelve a 0), con tamaño en
-   pulgadas de impresión (teclas `[` y `]`), deshacer y rehacer (Ctrl+Z, Ctrl+Y) y **Limpiar
+   centímetros de impresión (teclas `[` y `]`, de 0,1 en 0,1 cm), deshacer y rehacer (Ctrl+Z, Ctrl+Y) y **Limpiar
    todo**.
 7. **Presets**: elegir, guardar con nombre y borrar presets propios. Guardan solo
    `HalftoneSettings`, no los trazos.

@@ -34,6 +34,7 @@ from image_studio.core.halftone.settings import (
     Pattern,
     TintMode,
 )
+from image_studio.core.edit.settings import CM_POR_PULGADA
 from image_studio.pipeline.halftone_session import ANCHO_MAX_CASILLA, ANCHO_MIN_PULGADAS, MARGEN_SUJETO_MM
 from image_studio.ui.widgets import Deslizador, GrupoPlegable
 
@@ -217,9 +218,10 @@ class ControlesSemitonos:
 
         forma = self._grupo(columna, "Impresión")
         self.casilla_ancho = QDoubleSpinBox()
-        self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS, ANCHO_MAX_CASILLA)
+        # En centímetros; la sesión trabaja en pulgadas (300 DPI).
+        self.casilla_ancho.setRange(ANCHO_MIN_PULGADAS * CM_POR_PULGADA, ANCHO_MAX_CASILLA * CM_POR_PULGADA)
         self.casilla_ancho.setDecimals(2)
-        self.casilla_ancho.setSuffix(" in")
+        self.casilla_ancho.setSuffix(" cm")
         self.casilla_ancho.setKeyboardTracking(False)
         self.casilla_ancho.valueChanged.connect(self.cambiar_ancho)
         self.etiqueta_pixeles = QLabel()
@@ -228,10 +230,10 @@ class ControlesSemitonos:
 
         forma = self._grupo(columna, "Borradores", plegado=True)
         self.casilla_pincel = QDoubleSpinBox()
-        self.casilla_pincel.setRange(0.05, 3.0)
-        self.casilla_pincel.setSingleStep(0.05)
-        self.casilla_pincel.setValue(0.30)
-        self.casilla_pincel.setSuffix(" in")
+        self.casilla_pincel.setRange(0.1, 7.5)
+        self.casilla_pincel.setSingleStep(0.1)
+        self.casilla_pincel.setValue(0.8)
+        self.casilla_pincel.setSuffix(" cm")
         self.casilla_pincel.valueChanged.connect(lambda *_: self._actualizar_estado())
         forma.addRow("Tamaño del pincel", self.casilla_pincel)
         # Spec 12.2: la máscara de la IA se suma como Proteger.
