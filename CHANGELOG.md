@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.14.0 - 2026-12-15
+
+El humo, los resplandores y las sombras difusas dejan de salir como neblina o halo en DTF.
+
+### Semitonos: solo transparencias
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 11.
+
+- **Color a eliminar: Ninguno (solo transparencias)**: la cobertura sale del alfa y no del color.
+  Lo opaco sale sólido con su color y lo semitransparente pasa a puntos opacos en proporción a
+  su opacidad; **Alcance** y **Peso** ajustan cuánto humo queda.
+- Preset **Humo y transparencias**, que deja el modo listo con un clic.
+- En este modo **Restaurar color**, **Brillo** y **Contraste** se deshabilitan, y la barra de
+  estado avisa si la imagen no tiene semitransparencias (humo pintado sobre un fondo opaco).
+- La **Carta de calibración** trama cada parche por alfa en este modo.
+
+Modelos: ninguno.
+
 ## 0.13.0 - 2026-12-14
 
 La app avisa de los problemas que más arruinan una impresión DTF antes de que lleguen al film.
