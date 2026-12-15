@@ -31,7 +31,6 @@ from image_studio.core.vector.trace import Layer, trace
 from image_studio.pipeline.etapas import SesionPorEtapas
 
 MAX_PIXELES_TRAZADO = 4_000_000
-MAX_PIXELES_EXPORTACION = 60_000_000
 DPI = 300
 
 _LIMPIEZA = ("limpiar", "quitar_fondo", "fondo_interior", "tolerancia")
@@ -152,9 +151,6 @@ class VectorSession(SesionPorEtapas):
         alto, ancho = self.forma
         ancho_px = max(1, round(ancho_pulgadas * DPI))
         alto_px = max(1, round(ancho_px * alto / ancho))
-        if ancho_px * alto_px > MAX_PIXELES_EXPORTACION:
-            factor = math.sqrt(MAX_PIXELES_EXPORTACION / (ancho_px * alto_px))
-            ancho_px, alto_px = int(ancho_px * factor), int(alto_px * factor)
         return ancho_px, alto_px
 
     def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:

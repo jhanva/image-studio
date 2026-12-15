@@ -109,3 +109,8 @@ def test_quitar_el_fondo_tambien_dentro_del_arte():
     assert len(sin.paleta) == 2 and sin.indices[100, 100] >= 0
     con = VectorSession(doc, VectorSettings(colores=2, fondo_interior=True)).calcular()
     assert len(con.paleta) == 1 and con.indices[100, 100] == -1
+
+
+def test_el_png_de_impresion_no_tiene_techo():
+    # 40 pulgadas de un cuadrado: 12000 x 12000 = 144 MP, antes se reducía en silencio a 60 MP.
+    assert VectorSession(_doc()).tamano_impresion(40) == (12000, 12000)

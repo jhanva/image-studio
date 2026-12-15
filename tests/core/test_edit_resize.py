@@ -35,6 +35,6 @@ def test_e7_reducir_un_circulo_no_oscurece_el_borde():
     assert visibles.any() and salida[visibles].min() >= 250
 
 
-def test_limite_de_60_mp():
-    with pytest.raises(ValueError):
-        resize(np.zeros((2, 2, 3), np.uint8), None, 10000, 10000)
+def test_sin_techo_de_pixeles():
+    rgb, _ = resize(np.zeros((2, 2, 3), np.uint8), None, 10000, 6001)  # 60,01 MP
+    assert rgb.shape == (6001, 10000, 3)
