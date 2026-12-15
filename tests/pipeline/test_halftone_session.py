@@ -310,3 +310,21 @@ def test_cambiar_imagen_sin_transformacion_borra_las_marcas():
     _trazo(sesion, 150, 100)
     assert not sesion.cambiar_imagen(_doc(), None)
     assert not sesion.marcas.any()
+
+
+def test_s47_hay_semitransparencias():
+    assert not HalftoneSession(_doc()).hay_semitransparencias
+    binaria = np.ones((200, 300), np.float32)
+    binaria[:, :100] = 0.0
+    assert not HalftoneSession(_doc(alpha=binaria)).hay_semitransparencias
+    humo = binaria.copy()
+    humo[50:60, 150:160] = 0.4
+    assert HalftoneSession(_doc(alpha=humo)).hay_semitransparencias
+
+
+def test_ninguno_un_rectangulo_coincide_con_la_imagen_completa():
+    alpha = np.tile(np.linspace(0, 1, 300, dtype=np.float32), (200, 1))
+    sesion = HalftoneSession(_doc(alpha=alpha), HalftoneSettings(knockout="ninguno", restaurar=80))
+    _, todo = sesion.render()
+    _, parte = sesion.render((40, 30, 220, 170))
+    np.testing.assert_array_equal(parte, todo[30:170, 40:220])

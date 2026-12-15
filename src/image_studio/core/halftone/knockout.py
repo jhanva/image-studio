@@ -78,6 +78,17 @@ def coverage(
     return cov
 
 
+def alpha_coverage(visible: np.ndarray, alcance: float, gamma: float) -> np.ndarray:
+    """Cobertura del modo Ninguno (spec 11.2): sale del alfa visible, no del color.
+
+    Lo opaco queda en 1 y lo semitransparente se trama en proporción a su alfa.
+    """
+    cov = np.minimum(np.float32(1.0), visible / np.float32(alcance))
+    if gamma != 1.0:
+        cov **= np.float32(gamma)
+    return cov.astype(np.float32, copy=False)
+
+
 def drop_small(cov: np.ndarray, umbral: float) -> None:
     """En el lugar: bajo el umbral no hay tinta y sobre 1 - umbral la tinta es sólida."""
     if umbral <= 0:
@@ -157,4 +168,5 @@ def knockout_color(ajustes: HalftoneSettings, rgb: np.ndarray, alpha: np.ndarray
         return BLANCO
     if modo is KnockoutMode.ELEGIDO:
         return ajustes.color_elegido
+    # AUTO y NINGUNO: en Ninguno solo fija la camiseta de la vista y de la carta.
     return auto_knockout(rgb, alpha)

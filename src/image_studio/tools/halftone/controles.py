@@ -43,6 +43,7 @@ NOMBRES_KNOCKOUT = {
     KnockoutMode.BLANCO: "Blanco",
     KnockoutMode.AUTO: "Automático",
     KnockoutMode.ELEGIDO: "Elegido del arte",
+    KnockoutMode.NINGUNO: "Ninguno (solo transparencias)",
 }
 NOMBRES_PATRON = {
     Pattern.REDONDO: "Punto redondo",

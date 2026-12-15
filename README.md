@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.13.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.14.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -267,7 +267,7 @@ plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva su
 
 | Grupo | Controles |
 |---|---|
-| **Color a eliminar** | Negro, blanco, automático o tomado del arte con el cuentagotas |
+| **Color a eliminar** | Negro, blanco, automático, tomado del arte con el cuentagotas o ninguno (solo transparencias) |
 | **Limpieza** | Quitar el fondo sólido, quitarlo también dentro del arte, colores a borrar, tolerancia y encoger borde |
 | **Trama** | Frecuencia (LPI) con botones para 20, 25, 30, 35, 40 y 45, ángulo, ajuste a la rejilla (sin moiré) y patrón: redondo, diamante, elipse, cuadrado, línea, líneas onduladas, puntos ondulados, cruz, anillo o estocástico (puntos sueltos sin rejilla, del tamaño del punto mínimo) |
 | **Degradado** | Alcance, peso del punto y modo de tinta |
@@ -282,6 +282,14 @@ plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva su
 puntos salen de un mismo color, elegido o tomado del arte: sirve para fotos y para serigrafía o
 DTF de un color. Los presets **Una tinta blanca** (camiseta negra) y **Una tinta negra**
 (camiseta blanca) lo dejan listo.
+
+**Humo, luces y transparencias.** El DTF imprime base blanca completa bajo cualquier píxel con
+algo de opacidad, así que un humo, un resplandor o una sombra difusa semitransparente sale como
+una neblina clara o un halo. El preset **Humo y transparencias** (color a eliminar **Ninguno**)
+convierte solo lo semitransparente en puntos opacos, con su color, y deja sólido todo lo opaco:
+contornos, texto y colores planos. **Alcance** y **Peso** ajustan cuánto humo queda. Necesita un
+PNG con transparencia real; si el humo está pintado sobre un fondo negro opaco, la barra de estado
+lo avisa y conviene usar **Camiseta negra** o quitar antes el fondo.
 
 **Punto y hueco mínimos.** El DTF no sujeta el polvo en puntos de menos de unos 0.25 mm y los
 huecos muy pequeños se cierran al imprimir. La herramienta quita los puntos sueltos menores que
@@ -497,6 +505,7 @@ versión vive solo en `pyproject.toml`.
 | 0.12.0 | Espacio de trabajo único con modos, pantalla de inicio y tema oscuro con íconos |
 | 0.12.1 | Ícono propio de la app |
 | 0.13.0 | Revisiones para DTF: baja resolución, tablero dibujado, halo y líneas finas |
+| 0.14.0 | Semitonos: solo transparencias para humo, luces y sombras difusas |
 
 Pendiente:
 
