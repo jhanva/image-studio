@@ -52,8 +52,7 @@ def test_tono_y_saturacion_neutro_y_por_gama():
 def test_tamano_valida_y_limita():
     r = ResizeSettings(ancho_px=1181, alto_px=1671, dpi=300)
     assert r.remuestrear and r.metodo is ResampleMethod.AUTOMATICO
-    with pytest.raises(ValueError):
-        ResizeSettings(ancho_px=10000, alto_px=10000, dpi=300)  # más de 60 MP
+    assert ResizeSettings(ancho_px=20000, alto_px=20000, dpi=300).ancho_px == 20000  # sin techo
     with pytest.raises(ValueError):
         ResizeSettings(ancho_px=10, alto_px=10, dpi=0)
 

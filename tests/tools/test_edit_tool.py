@@ -397,12 +397,11 @@ def test_medida_rapida_y_medida_guardada(tool, tmp_path, monkeypatch):
     assert p.px == (886, 591)
 
 
-def test_limite_de_60_mp(tool):
+def test_tamano_sin_techo(tool):
     tool.acciones_modo["tamano"].trigger()
-    tool.panel_tamano.fijar_px(20000)
-    assert not tool.boton_aplicar.isEnabled()
-    assert not tool.aplicar() and tool.sesion.forma == (160, 240)
-    assert "60 MP" in tool.ultimo_mensaje
+    tool.panel_tamano.fijar_px(12000)  # 12000 x 8000: 96 MP
+    assert tool.boton_aplicar.isEnabled()
+    assert tool.aplicar() and tool.sesion.forma == (8000, 12000)
 
 
 # --- historial y salida ---

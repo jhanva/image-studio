@@ -29,19 +29,25 @@ def test_cambiar_ancho_remuestrea_imagen_y_marcas_y_reinicia_historial():
     sesion.begin_stroke(150, 100)
     sesion.end_stroke()
     assert sesion.history.puede_deshacer
-    assert not sesion.set_ancho(2.0)
+    sesion.set_ancho(2.0)
     assert sesion.forma == (400, 600)
     assert sesion.marcas[200, 300] == PROTEGER
     assert not sesion.history.puede_deshacer
 
 
-def test_el_ancho_se_limita_a_60_mp_y_a_30_pulgadas():
-    sesion = HalftoneSession(_doc())
-    assert sesion.set_ancho(500)
-    assert sesion.ancho_pulgadas == pytest.approx(sesion.ancho_maximo())
-    assert sesion.ancho_maximo() <= 30
-    angosta = HalftoneSession(_doc(ancho=100, alto=10000))
-    assert angosta.ancho_maximo() * 300 * angosta.ancho_maximo() * 300 * 100 <= 60_000_000 * 1.01
+def test_el_ancho_no_tiene_techo():
+    sesion = HalftoneSession(_doc(ancho=60, alto=40))
+    sesion.set_ancho(40)  # más de las antiguas 30 pulgadas
+    assert sesion.ancho_pulgadas == 40 and sesion.forma == (8000, 12000)
+    sesion.set_ancho(0.1)
+    assert sesion.ancho_pulgadas == 1.0
+
+
+def test_una_imagen_enorme_se_abre_a_30_pulgadas_y_se_puede_agrandar():
+    sesion = HalftoneSession(_doc(ancho=12000, alto=60))
+    assert sesion.ancho_pulgadas == 30 and sesion.forma[1] == 9000
+    sesion.set_ancho(40)
+    assert sesion.forma[1] == 12000
 
 
 def test_s7_la_exportacion_es_igual_a_la_vista_previa(tmp_path):

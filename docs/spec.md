@@ -149,7 +149,8 @@ Una imagen:
 
 1. **Cargar**: aplicar orientación EXIF, convertir a RGB 8-bit, conservar el alfa original si existe.
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
-   perfil RGB viaja hasta la exportación. Más de 178 MP se rechaza con un mensaje (límite de Pillow).
+   perfil RGB viaja hasta la exportación. No hay techo de tamaño (se quitó el límite de 178 MP de
+   Pillow); si no hay memoria suficiente, se avisa con un mensaje.
 2. **Segmentar**: BiRefNet a 1024x1024 y máscara escalada a la resolución original.
 3. **Trimap**: franja de incertidumbre alrededor del borde (ancho configurable) marcada como desconocido.
 4. **Matting** (si el preset lo activa): a resolución completa, solo sobre la franja desconocida,

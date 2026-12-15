@@ -9,7 +9,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from image_studio.core.edit.settings import MAX_PIXELES, ResampleMethod
+from image_studio.core.edit.settings import ResampleMethod
 
 _INTERPOLACION = {
     ResampleMethod.LANCZOS: cv2.INTER_LANCZOS4,
@@ -35,8 +35,6 @@ def resize(
     metodo: ResampleMethod = ResampleMethod.AUTOMATICO,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """RGB uint8 y alfa float32 (None si no había alfa) de ancho x alto."""
-    if ancho * alto > MAX_PIXELES:
-        raise ValueError("El tamaño supera el máximo de 60 MP")
     alto_o, ancho_o = rgb.shape[:2]
     if (ancho, alto) == (ancho_o, alto_o):
         return rgb.copy(), None if alpha is None else alpha.copy()

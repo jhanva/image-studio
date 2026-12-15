@@ -144,7 +144,7 @@ resultado de generación vieja se descarta, como en Semitonos.
 - **SVG**: escrito por `core/vector/svg.py`, con `width` y `height` en pulgadas según el ancho
   de impresión elegido, `viewBox` en píxeles de la imagen y coordenadas con 2 decimales.
 - **PNG**: render de los trazados con `cv2.fillPoly` (curvas aplanadas, coordenadas subpíxel)
-  al ancho de impresión a 300 DPI (1 a 30 pulgadas, 60 MP como máximo), sin antialiasing:
+  al ancho de impresión a 300 DPI (desde 1 pulgada, sin máximo), sin antialiasing:
   el alfa es binario, como necesita el DTF; 300 DPI en los metadatos.
 - Exportación a PDF: excluida de esta versión.
 

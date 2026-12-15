@@ -111,7 +111,7 @@ la rotación deja fuera de la imagen original queda transparente.
 
 - Se muestran el tamaño resultante en píxeles, en megapíxeles y en memoria, y el tamaño de impresión.
 - **Aviso al ampliar** más de 150%: la imagen se verá suave (los detalles no se inventan).
-- Límite de 60 MP, como el resto de la suite.
+- Sin techo de tamaño, como el resto de la suite: el límite es la memoria del equipo.
 - El remuestreo usa **alfa premultiplicado** para que los bordes transparentes no se oscurezcan.
 - La vista previa del lienzo muestra el resultado a escala; los números se aplican al confirmar.
 
