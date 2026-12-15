@@ -809,7 +809,7 @@ El grupo Degradado se divide en dos y el panel queda así:
 
 ## 11. Ampliación: solo transparencias
 
-Estado: implementada en la rama `feature/semitonos-transparencias`, pendiente de aprobación. Fecha: 2026-12-15.
+Estado: aprobada. Fecha: 2026-12-15.
 
 ### 11.1 Motivo
 
