@@ -54,3 +54,17 @@ def test_la_suite_incluye_las_tres_herramientas(qtbot):
     for id_, nombre in (("editar", "Editar"), ("semitonos", "Semitonos"), ("vectorizar", "Vectorizar")):
         herramienta = ventana.herramienta(id_)
         assert herramienta.nombre == nombre and herramienta.sesion is None
+
+
+def test_motor_listo_no_pisa_un_aviso_mas_reciente(qtbot):
+    from image_studio.ui.app import PREPARANDO_MOTOR, motor_listo
+
+    ventana = crear_ventana([])
+    qtbot.addWidget(ventana)
+    barra = ventana.statusBar()
+    barra.showMessage(PREPARANDO_MOTOR)
+    motor_listo(ventana, 45.2)
+    assert barra.currentMessage() == "Motor listo (45 s)"
+    barra.showMessage("Sujeto protegido: 39% de la imagen")
+    motor_listo(ventana, 45.2)
+    assert barra.currentMessage() == "Sujeto protegido: 39% de la imagen"
