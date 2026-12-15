@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.15.0 - 2026-12-15
+
+En imágenes aplanadas, los personajes salen sólidos y el resplandor o el humo de alrededor en
+puntos, con un clic.
+
+### Semitonos: proteger el sujeto con IA
+
+Spec: [docs/spec-semitonos.md](docs/spec-semitonos.md), sección 12.
+
+- Botón **Proteger sujeto con IA** en Borradores: detecta personajes y objetos con BiRefNet
+  general (el motor de Quitar fondo, en GPU si conviene) y los marca con Proteger.
+- **Margen** en mm (-5 a 5) para encoger o expandir la zona protegida.
+- Se suma a las marcas existentes (Borrar gana), se deshace con Ctrl+Z en un solo paso y se
+  corrige con los pinceles. La detección se guarda por imagen: probar otro margen no la repite.
+
+Modelos: ninguno nuevo; usa BiRefNet general, ya incluido.
+
 ## 0.14.0 - 2026-12-15
 
 El humo, los resplandores y las sombras difusas dejan de salir como neblina o halo en DTF.
