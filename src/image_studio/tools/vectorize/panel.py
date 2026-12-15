@@ -426,14 +426,18 @@ class VectorizeTool(Tool):
     def exportar_svg_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
-        destino = self.sesion.export_svg(ruta, self.casilla_ancho.value())
+        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_svg(ruta, self.casilla_ancho.value()))
+        if destino is None:
+            return None
         self.informar(f"SVG guardado: {destino}")
         return destino
 
     def exportar_png_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
-        destino = self.sesion.export_png(ruta, self.casilla_ancho.value())
+        destino = self.escribir_archivo(ruta, lambda: self.sesion.export_png(ruta, self.casilla_ancho.value()))
+        if destino is None:
+            return None
         self.informar(f"PNG guardado a 300 DPI: {destino}")
         return destino
 

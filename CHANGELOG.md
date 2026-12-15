@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.15.4 - 2026-12-15
+
+### Menos riesgo de perder trabajo
+
+- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar pide confirmar. Antes los
+  cambios se descartaban sin aviso.
+- Si exportar falla (archivo de solo lectura, abierto en otro programa o disco lleno), la barra de
+  estado lo dice. Antes el error se perdía y parecía exportado. Aplica a Editar, Semitonos
+  (incluida la carta de calibración) y Vectorizar.
+- Una imagen de más de 178 MP muestra un mensaje. Antes la app no hacía nada.
+- Un JPG CMYK con perfil de color se convierte a sRGB con ese perfil. Antes los colores se
+  convertían sin él y el archivo exportado llevaba el perfil CMYK pegado a píxeles RGB.
+
+Modelos: ninguno.
+
 ## 0.15.3 - 2026-12-15
 
 ### Arranque más rápido tras instalar

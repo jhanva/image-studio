@@ -576,10 +576,12 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     # Carta de calibración (spec 8.3)
 
-    def exportar_carta(self, ruta: Path) -> Path:
+    def exportar_carta(self, ruta: Path) -> Path | None:
         ajustes = self.ajustes_actuales()
         carta = calibration_chart(ajustes, self._knockout_mostrado(ajustes))
-        destino = save(carta, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION))
+        destino = self.escribir_archivo(ruta, lambda: save(carta, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION)))
+        if destino is None:
+            return None
         self.informar(f"Carta de calibración guardada en {destino.name}")
         return destino
 
@@ -792,7 +794,11 @@ class HalftoneTool(ControlesSemitonos, Tool):
             confirmar = confirmar_sin_tinta or self._confirmar_sin_tinta
             if not confirmar():
                 return None
-        destino = save(salida, Path(ruta), ExportSettings(formato="png", dpi=DPI_IMPRESION))
+        destino = self.escribir_archivo(
+            ruta, lambda: save(salida, Path(ruta), ExportSettings(formato="png", dpi=DPI_IMPRESION))
+        )
+        if destino is None:
+            return None
         self.informar(f"Exportado: {destino.name} ({salida.shape[1]}x{salida.shape[0]} a 300 DPI)")
         return destino
 

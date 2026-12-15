@@ -508,3 +508,9 @@ def test_s55_fallo_de_la_ia_no_cambia_las_marcas(qtbot, tmp_path):
 
 def test_sin_imagen_el_boton_esta_deshabilitado(herramienta):
     assert not herramienta.boton_proteger_ia.isEnabled()
+
+
+def test_exportar_a_un_archivo_bloqueado_avisa(abierta, archivo_bloqueado):
+    assert abierta.exportar_en(archivo_bloqueado) is None
+    assert abierta.ultimo_mensaje.startswith("No se pudo guardar bloqueado.png")
+    assert abierta.exportar_carta(archivo_bloqueado) is None
