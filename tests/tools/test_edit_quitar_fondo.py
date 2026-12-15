@@ -1,5 +1,7 @@
 """Modo Quitar fondo de Editar (spec-editar 8). Trasladadas las pruebas de la herramienta Quitar fondo."""
 
+import time
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -317,3 +319,20 @@ def test_e19_pegar_desde_el_portapapeles(herramienta):
 
 def test_editar_ya_no_ofrece_abrir_en(herramienta):
     assert not hasattr(herramienta, "acciones_abrir_en")
+
+
+class RemovedorLento(RemovedorFijo):
+    """Simula la primera vez: la carga del modelo no aparece en los tiempos internos."""
+
+    def run(self, doc, ajustes, usar_alfa_existente=False):
+        time.sleep(0.3)
+        return super().run(doc, ajustes, usar_alfa_existente)
+
+
+def test_la_barra_muestra_el_tiempo_real(qtbot, tmp_path):
+    tool = _herramienta(qtbot, RemovedorLento())
+    assert tool.abrir(_foto(tmp_path / "foto.png"))
+    assert tool.pedir_modo("quitar_fondo")
+    _quitar(tool, qtbot)
+    segundos = float(tool.ultimo_mensaje.split(" en ")[1].split(" s")[0])
+    assert segundos >= 0.3  # los tiempos internos solo suman 0.01 s

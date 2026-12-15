@@ -51,7 +51,7 @@ completa: lo que se ve en el lienzo es lo que se exporta.
 |---|---|
 | Lenguaje | Python 3.14 |
 | UI | PySide6-Essentials + estilo Fusion con paleta oscura propia |
-| Inferencia | ONNX Runtime: `onnxruntime-gpu[cuda,cudnn]` (CUDA) con respaldo a CPU; sesiones con `enable_mem_pattern = False` (con el patrón de memoria BiRefNet desborda 8 GB de VRAM y pasa de 1.5 s a 22 s). Un solo instalador con CUDA; DirectML descartado tras medirlo (no corre BiRefNet). |
+| Inferencia | ONNX Runtime: `onnxruntime-gpu[cuda,cudnn]` (CUDA) con respaldo a CPU; sesiones con `enable_mem_pattern = False` (con el patrón de memoria BiRefNet desborda 8 GB de VRAM y pasa de 1.5 s a 22 s) y CUDA con `cudnn_conv_algo_search = HEURISTIC` (con la búsqueda exhaustiva, unos 600 MB de VRAM usados por el escritorio bastan para desbordarla: de 1.3 s a 11-18 s por recorte; la máscara es idéntica). Un solo instalador con CUDA; DirectML descartado tras medirlo (no corre BiRefNet). |
 | Imagen | numpy, opencv-python-headless, Pillow, pillow-heif |
 | Limpieza de color y matting clásico | pymatting |
 | Pruebas | pytest, pytest-qt |
@@ -175,7 +175,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 | Imagen mayor a 8000 px por lado | Matting por tiles; el lienzo dibuja solo la zona visible (medido: 8 ms por cuadro a 10000x8000), sin pirámide |
 | La imagen ya trae alfa | Se ofrece usar ese alfa como máscara inicial en lugar de segmentar |
 | Sin GPU o sin VRAM suficiente | Reintento con tiles más pequeños; si vuelve a fallar, CPU, con aviso en la barra de estado |
-| Modelo no descargado | La app abre igual; descarga con progreso y verificación de hash al primer uso |
+| Modelo no descargado | La app abre igual; descarga con progreso y verificación de hash al primer uso. Un modelo ya descargado se verifica una vez (marca `.verificado` al lado) y, si está dañado, se descarga de nuevo |
 | Archivo corrupto o formato no soportado | Mensaje claro |
 | Varios sujetos y se quiere solo uno | Se resuelve con el pincel Borrar (selección por clic queda fuera del MVP) |
 
@@ -190,7 +190,10 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
   `main` y `develop`, Conventional Commits en español, versión SemVer en `pyproject.toml`).
 - Entregas por hitos: Hito 1 motor y CLI; Hito 2 editor (incluye guardar PNG transparente); Hito 3 suite (lotes en UI, retirados en 0.6.0; presets propios, exportación en UI). Planes en `docs/plans/`.
 - Requisitos mínimos: Windows 10/11 de 64 bits, 8 GB de RAM, 4 GB libres en disco (2.3 GB la app y 1.3 GB los modelos). GPU NVIDIA de 8 GB opcional.
-- Selección automática: con GPU NVIDIA de 8 GB o más, BiRefNet en GPU; en otro caso BiRefNet liviano en CPU. Si la GPU falla, se repite en CPU y se avisa.
+- Selección automática: con GPU NVIDIA de 8 GB o más, BiRefNet en GPU; en otro caso BiRefNet liviano en CPU. Si la GPU falla, se repite en CPU y se avisa; si el mismo error ocurre en CPU no era de la GPU: se muestra y la GPU se sigue usando.
+- Al abrir la app, después de preparar el motor de matting, se precarga el modelo automático y se calienta con una inferencia, en segundo plano. Así el primer recorte no espera la carga (unos 15 s en una RTX 3050). La precarga nunca descarga el modelo.
+- La barra de estado da el tiempo real del recorte, incluida la carga del modelo si todavía no estaba listo.
+- Los errores no previstos, los fallos de las tareas en segundo plano y los cierres abruptos de código nativo quedan en `%APPDATA%\ImageStudio\errores.log` y `fallos-nativos.log`; la barra de estado avisa.
 
 ## 4. Decisiones explícitas
 
@@ -360,6 +363,9 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   un paso distinto del último exportado) pide confirmar antes de descartarlos.
 - Si el sistema rechaza el archivo de salida (solo lectura, abierto en otro programa, disco
   lleno), la barra de estado lo dice y nada se da por exportado.
+- Exportar desde el diálogo de Editar escribe en segundo plano (un WebP sin pérdida de 48 MP
+  tarda unos 13 s) y el documento queda ocupado mientras tanto.
+- Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.
 - **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
   desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.
 - **Exportar** entrega el resultado del modo activo: en los modos de Editar, el diálogo de

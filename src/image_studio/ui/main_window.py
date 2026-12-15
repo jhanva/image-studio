@@ -363,6 +363,10 @@ class MainWindow(QMainWindow):
             return
         for herramienta in self._herramientas:
             herramienta.detener()
-        # Un hilo de trabajo vivo al cerrar Python puede terminar el proceso con error.
+        # Un hilo de trabajo vivo al cerrar Python puede terminar el proceso con error, así que hay
+        # que esperarlo; la carga del modelo puede tardar unos 15 s. Se oculta la ventana antes
+        # para que la persona la vea cerrarse al instante en vez de congelada.
+        if QThreadPool.globalInstance().activeThreadCount():
+            self.hide()
         QThreadPool.globalInstance().waitForDone()
         super().closeEvent(evento)

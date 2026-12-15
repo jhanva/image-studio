@@ -592,3 +592,20 @@ def test_exportar_a_un_archivo_bloqueado_avisa(tool, archivo_bloqueado):
         "No se pudo guardar bloqueado.png: no hay permiso o el archivo está abierto en otro programa"
     )
     assert tool.hay_sin_exportar  # no se exportó: el cambio sigue pendiente
+
+
+def test_exportar_en_segundo_plano(tool, tmp_path, qtbot):
+    _con_cambio(tool)
+    assert tool.exportar_en_segundo_plano(tmp_path / "fondo.webp")
+    assert tool.ocupado and tool.ultimo_mensaje == "Exportando fondo.webp..."
+    qtbot.waitUntil(lambda: not tool.ocupado, timeout=10000)
+    assert tool.ultimo_mensaje == "Exportado: fondo.webp (100x160 a 300 DPI)"
+    assert (tmp_path / "fondo.webp").exists() and not tool.hay_sin_exportar
+
+
+def test_exportar_en_segundo_plano_a_un_archivo_bloqueado(tool, archivo_bloqueado, qtbot):
+    _con_cambio(tool)
+    assert tool.exportar_en_segundo_plano(archivo_bloqueado)
+    qtbot.waitUntil(lambda: not tool.ocupado, timeout=10000)
+    assert tool.ultimo_mensaje.startswith("No se pudo guardar bloqueado.png: no hay permiso")
+    assert tool.hay_sin_exportar

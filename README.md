@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.4-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.5-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -517,6 +517,7 @@ versión vive solo en `pyproject.toml`.
 | 0.15.2 | El aviso de motor listo ya no tapa los avisos de las herramientas |
 | 0.15.3 | La app ya no recompila el motor al abrirse después de instalar |
 | 0.15.4 | Avisos antes de perder cambios y cuando exportar falla; colores CMYK correctos |
+| 0.15.5 | Recorte estable en 1.6 s, primer recorte sin espera y registro de errores |
 
 Pendiente:
 

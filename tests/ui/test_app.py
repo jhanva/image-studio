@@ -1,8 +1,21 @@
+import logging
+import sys
+
+import pytest
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QToolButton, QWidget
 
-from image_studio.ui.app import crear_ventana
+from image_studio.pipeline.remover_cache import RemoverCache
+from image_studio.ui import app as modulo_app
+from image_studio.ui import registro
+from image_studio.ui.app import crear_ventana, preparar_motor
 from image_studio.ui.tema import PANEL, aplicar_tema
+
+
+@pytest.fixture(autouse=True)
+def sin_precarga(monkeypatch):
+    """crear_ventana precarga el modelo real (1 GB) en segundo plano; aquí no hace falta."""
+    monkeypatch.setattr(RemoverCache, "precargar", lambda self: None)
 
 
 def test_tema_oscuro(qapp):
@@ -68,3 +81,50 @@ def test_motor_listo_no_pisa_un_aviso_mas_reciente(qtbot):
     barra.showMessage("Sujeto protegido: 39% de la imagen")
     motor_listo(ventana, 45.2)
     assert barra.currentMessage() == "Sujeto protegido: 39% de la imagen"
+
+
+class CacheFalso:
+    def __init__(self, fallar=False):
+        self.fallar, self.precargas = fallar, 0
+
+    def precargar(self):
+        self.precargas += 1
+        if self.fallar:
+            raise RuntimeError("CUDA no disponible")
+
+
+def test_preparar_motor_precarga_el_modelo(monkeypatch):
+    monkeypatch.setattr(modulo_app, "prepare_engines", lambda: 0.0)
+    cache = CacheFalso()
+    assert preparar_motor(cache) >= 0
+    assert cache.precargas == 1
+
+
+def test_un_fallo_de_la_precarga_solo_queda_registrado(monkeypatch, caplog):
+    monkeypatch.setattr(modulo_app, "prepare_engines", lambda: 0.0)
+    with caplog.at_level(logging.ERROR, logger="image_studio"):
+        preparar_motor(CacheFalso(fallar=True))
+    assert "Precarga del modelo" in caplog.text and "CUDA no disponible" in caplog.text
+
+
+@pytest.fixture
+def con_registro():
+    destino = registro.configurar()
+    yield destino
+    registro.cerrar()
+
+
+def test_registro_escribe_los_errores_no_controlados(monkeypatch, con_registro):
+    destino = con_registro
+    assert destino == registro.ruta()
+    avisos = []
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # se restaura al terminar
+    registro.instalar_manejador(avisos.append)
+    try:
+        raise ValueError("algo raro")
+    except ValueError:
+        sys.excepthook(*sys.exc_info())
+    for manejador in logging.getLogger("image_studio").handlers:
+        manejador.flush()
+    assert "algo raro" in destino.read_text(encoding="utf-8")
+    assert avisos == [f"Error inesperado: algo raro. Detalles en {destino}"]
