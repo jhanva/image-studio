@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
@@ -28,6 +29,7 @@ class Tarea(QRunnable):
             else:
                 resultado = self.funcion(*self.args)
         except Exception as exc:  # el error se muestra en la interfaz, no se pierde en el hilo
+            logging.getLogger("image_studio").exception("Tarea en segundo plano: %s", getattr(self.funcion, "__qualname__", self.funcion))
             self.senales.fallo.emit(f"{type(exc).__name__}: {exc}")
             return
         self.senales.listo.emit(resultado)

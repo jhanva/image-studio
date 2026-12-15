@@ -63,9 +63,9 @@ def ensure_model(spec: ModelSpec, progreso: Progreso | None = None) -> Path:
     """Devuelve la ruta local del modelo; lo descarga y verifica si falta."""
     destino = models_dir() / spec.archivo
     if destino.exists():
-        if destino.stat().st_size == spec.tamano:
+        if destino.stat().st_size == spec.tamano and _verificado(destino, spec):
             return destino
-        destino.unlink()
+        destino.unlink()  # incompleto o dañado: se descarga de nuevo
     destino.parent.mkdir(parents=True, exist_ok=True)
     parcial = destino.with_name(destino.name + ".part")
     try:
@@ -73,6 +73,7 @@ def ensure_model(spec: ModelSpec, progreso: Progreso | None = None) -> Path:
         if _sha256(parcial) != spec.sha256:
             raise ModelError(f"Hash inválido para {spec.archivo}")
         parcial.replace(destino)
+        _marcar_verificado(destino, spec)
     except ModelError:
         parcial.unlink(missing_ok=True)
         raise
@@ -80,6 +81,32 @@ def ensure_model(spec: ModelSpec, progreso: Progreso | None = None) -> Path:
         parcial.unlink(missing_ok=True)
         raise ModelError(f"No se pudo descargar {spec.archivo}: {exc}") from exc
     return destino
+
+
+def _marca(destino: Path) -> Path:
+    return destino.with_name(destino.name + ".verificado")
+
+
+def _verificado(destino: Path, spec: ModelSpec) -> bool:
+    """El hash se comprueba una vez y queda anotado al lado del modelo (calcularlo sobre 1 GB tarda
+    unos segundos). Un modelo del mismo tamaño pero dañado ya no se da por bueno."""
+    try:
+        if _marca(destino).read_text(encoding="utf-8").strip() == spec.sha256:
+            return True
+    except OSError:
+        pass
+    if _sha256(destino) != spec.sha256:
+        _marca(destino).unlink(missing_ok=True)
+        return False
+    _marcar_verificado(destino, spec)
+    return True
+
+
+def _marcar_verificado(destino: Path, spec: ModelSpec) -> None:
+    try:
+        _marca(destino).write_text(spec.sha256, encoding="utf-8")
+    except OSError:
+        pass  # sin la marca se vuelve a comprobar el hash la próxima vez
 
 
 def _descargar(url: str, destino: Path, tamano: int, progreso: Progreso | None) -> None:
@@ -115,6 +142,19 @@ def available_providers() -> list[str]:
     return ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
 
+# Con la búsqueda exhaustiva por defecto, cuDNN pide memoria de trabajo para probar algoritmos y
+# BiRefNet, que ya ocupa casi 8 GB, desborda la VRAM en cuanto el escritorio usa unos 600 MB
+# (navegador, fondo animado): cada recorte pasaba de 1.3 s a 11-18 s. La búsqueda heurística da la
+# misma máscara (diferencia máxima 0.0 medida en una RTX 3050) y además evita los 4-11 s de la
+# primera pasada.
+OPCIONES_CUDA = {"cudnn_conv_algo_search": "HEURISTIC"}
+
+
+def proveedores_con_opciones() -> list:
+    return [("CUDAExecutionProvider", OPCIONES_CUDA) if p == "CUDAExecutionProvider" else p
+            for p in available_providers()]
+
+
 def create_session(ruta: Path, dispositivo: str = "auto"):
     """Sesión ONNX Runtime; dispositivo es "auto" o "cpu"."""
     import onnxruntime as ort
@@ -123,7 +163,7 @@ def create_session(ruta: Path, dispositivo: str = "auto"):
     # Con el patrón de memoria, BiRefNet desborda 8 GB de VRAM y pasa de 1.5 s a 22 s.
     opciones.enable_mem_pattern = False
     opciones.log_severity_level = 3
-    proveedores = ["CPUExecutionProvider"] if dispositivo == "cpu" else available_providers()
+    proveedores = ["CPUExecutionProvider"] if dispositivo == "cpu" else proveedores_con_opciones()
     try:
         return ort.InferenceSession(str(ruta), opciones, providers=proveedores)
     except Exception as exc:

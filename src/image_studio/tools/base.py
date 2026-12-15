@@ -90,8 +90,11 @@ class Tool(QWidget):
         try:
             return escribir()
         except OSError as exc:
-            self.informar(f"No se pudo guardar {Path(ruta).name}: {_motivo(exc)}")
+            self.avisar_error_de_escritura(ruta, exc)
             return None
+
+    def avisar_error_de_escritura(self, ruta: str | Path, exc: OSError) -> None:
+        self.informar(f"No se pudo guardar {Path(ruta).name}: {_motivo(exc)}")
 
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""

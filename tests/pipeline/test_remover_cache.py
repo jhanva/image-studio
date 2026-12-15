@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from image_studio.core.image_io import ImageDoc
 from image_studio.engines.hardware import Hardware
@@ -104,3 +105,45 @@ def test_detecta_la_caida_silenciosa_a_cpu():
     resultado = RemoverCache(crear, hardware=RTX_8GB).run(_doc(), PipelineSettings())
     assert creados == [("birefnet", "auto"), ("birefnet_lite", "cpu")]
     assert "birefnet_lite en CPU (la GPU no respondió)" == resultado.dispositivo
+
+
+def test_un_error_que_tambien_ocurre_en_cpu_no_apaga_la_gpu():
+    class Roto(Removedor):
+        def run(self, doc, ajustes, usar_alfa_existente=False):
+            raise MemoryError("sin RAM en el matting")
+
+    cache = RemoverCache(lambda m, d, p: Roto(m, d), hardware=RTX_8GB)
+    with pytest.raises(MemoryError):
+        cache.run(_doc(), PipelineSettings())
+    assert cache.motivo_gpu is None
+    assert cache._elegir("auto").dispositivo == "auto"  # sigue eligiendo la GPU
+
+
+def test_anota_por_que_se_dejo_la_gpu():
+    cache = RemoverCache(lambda m, d, p: Removedor(m, d, fallar=d == "auto"), hardware=RTX_8GB)
+    cache.run(_doc(), PipelineSettings())
+    assert cache.motivo_gpu == "RuntimeError: CUDA out of memory"
+
+
+class ConSegmentador(Removedor):
+    def __init__(self, modelo, dispositivo):
+        super().__init__(modelo, dispositivo)
+        self.predicciones = []
+        self.segmentador = SimpleNamespace(proveedor="CUDAExecutionProvider", predict=self.predicciones.append)
+
+
+def test_precargar_carga_y_calienta_el_modelo_elegido():
+    creados = []
+    cache = RemoverCache(lambda m, d, p: creados.append((m, d)) or ConSegmentador(m, d), hardware=RTX_8GB,
+                         descargado=lambda modelo: True)
+    assert cache.precargar() == "birefnet en GPU (RTX)"
+    assert creados == [("birefnet", "auto")]
+    assert len(cache.get("birefnet").predicciones) == 1
+    cache.run(_doc(), PipelineSettings())
+    assert creados == [("birefnet", "auto")]  # el recorte reutiliza lo precargado
+
+
+def test_precargar_no_descarga_el_modelo():
+    cache = RemoverCache(lambda m, d, p: pytest.fail("no debía cargar"), hardware=SIN_GPU,
+                         descargado=lambda modelo: False)
+    assert cache.precargar() is None
