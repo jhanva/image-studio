@@ -34,7 +34,7 @@ from image_studio.core.halftone.settings import (
     Pattern,
     TintMode,
 )
-from image_studio.pipeline.halftone_session import ANCHO_MAX_PULGADAS, ANCHO_MIN_PULGADAS
+from image_studio.pipeline.halftone_session import ANCHO_MAX_PULGADAS, ANCHO_MIN_PULGADAS, MARGEN_SUJETO_MM
 from image_studio.ui.widgets import Deslizador, GrupoPlegable
 
 
@@ -234,6 +234,22 @@ class ControlesSemitonos:
         self.casilla_pincel.setSuffix(" in")
         self.casilla_pincel.valueChanged.connect(lambda *_: self._actualizar_estado())
         forma.addRow("Tamaño del pincel", self.casilla_pincel)
+        # Spec 12.2: la máscara de la IA se suma como Proteger.
+        self.boton_proteger_ia = QPushButton("Proteger sujeto con IA")
+        self.boton_proteger_ia.setToolTip(
+            "Detecta personajes y objetos y los marca con Proteger: salen sólidos y los efectos de "
+            "alrededor (resplandor, humo) en puntos. Se deshace con Ctrl+Z y se corrige con los pinceles."
+        )
+        self.boton_proteger_ia.clicked.connect(self.proteger_sujeto)
+        self.casilla_margen_ia = QDoubleSpinBox()
+        self.casilla_margen_ia.setRange(-MARGEN_SUJETO_MM, MARGEN_SUJETO_MM)
+        self.casilla_margen_ia.setSingleStep(0.1)
+        self.casilla_margen_ia.setDecimals(1)
+        self.casilla_margen_ia.setValue(0.0)
+        self.casilla_margen_ia.setSuffix(" mm")
+        self.casilla_margen_ia.setToolTip("Negativo encoge la zona protegida; positivo la expande.")
+        forma.addRow(self.boton_proteger_ia)
+        forma.addRow("Margen", self.casilla_margen_ia)
         ayuda = QLabel("Proteger: zonas que no deben tramarse (texto pequeño, caras).")
         ayuda.setWordWrap(True)
         forma.addRow(ayuda)

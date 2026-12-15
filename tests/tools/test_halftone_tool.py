@@ -440,3 +440,65 @@ def test_preset_humo_y_transparencias_trama_solo_el_humo(herramienta, tmp_path, 
     assert (datos[:, :140, 3] == 255).all()
     assert 0.3 < (datos[20:-20, 170:-20, 3] > 0).mean() < 0.5
     assert "no tiene semitransparencias" not in herramienta.ultimo_mensaje
+
+
+class _MotorFalso:
+    """Doble de RemoverCache (spec 12, S55): el sujeto es el rectángulo del degradado."""
+
+    def __init__(self, falla=False):
+        self.falla = falla
+        self.llamadas = 0
+
+    def run(self, doc, ajustes):
+        from image_studio.pipeline.remove_bg import RemovalResult
+
+        self.llamadas += 1
+        if self.falla:
+            raise RuntimeError("sin memoria de video")
+        alfa = np.zeros(doc.rgb.shape[:2], np.float32)
+        alfa[40:280, 40:440] = 1.0
+        return RemovalResult(doc.rgb, alfa, None, False, "", dispositivo="falso en CPU")
+
+
+def _con_motor(qtbot, tmp_path, motor):
+    tool = HalftoneTool(HalftonePresetStore(), motor=motor)
+    qtbot.addWidget(tool)
+    tool.resize(1100, 700)
+    tool.show()
+    assert tool.abrir(_diseno(tmp_path / "diseño.png"))
+    qtbot.waitUntil(lambda: tool.vista_al_dia, timeout=15000)
+    return tool
+
+
+def test_s55_proteger_sujeto_con_ia(qtbot, tmp_path):
+    motor = _MotorFalso()
+    tool = _con_motor(qtbot, tmp_path, motor)
+    zona = (slice(60, 260), slice(120, 440))
+    assert (tool._datos[zona][..., 3] == 0).any()  # el rojo oscuro sale tramado
+    tool.boton_proteger_ia.click()
+    qtbot.waitUntil(lambda: tool.sesion.sujeto_ia is not None and tool.vista_al_dia, timeout=15000)
+    assert (tool._datos[zona][..., 3] == 255).all()
+    assert (tool._datos[:30, :, 3] == 0).all()
+    assert (tool.sesion.marcas[40:280, 40:440] == PROTEGER).all()
+    assert "Sujeto protegido" in tool.ultimo_mensaje and "falso en CPU" in tool.ultimo_mensaje
+    assert tool.accion_deshacer.isEnabled()
+    tool.deshacer()
+    assert not tool.sesion.marcas.any()
+    tool.casilla_margen_ia.setValue(-1.0)
+    tool.boton_proteger_ia.click()  # misma imagen: sin volver a llamar a la IA
+    assert motor.llamadas == 1
+    assert (tool.sesion.marcas[40:280, 40:440] == 0).any()  # el margen encoge la zona
+    assert (tool.sesion.marcas[100:220, 100:380] == PROTEGER).all()
+
+
+def test_s55_fallo_de_la_ia_no_cambia_las_marcas(qtbot, tmp_path):
+    tool = _con_motor(qtbot, tmp_path, _MotorFalso(falla=True))
+    tool.boton_proteger_ia.click()
+    qtbot.waitUntil(lambda: tool.boton_proteger_ia.isEnabled(), timeout=15000)
+    assert "Error al detectar el sujeto" in tool.ultimo_mensaje
+    assert "sin memoria de video" in tool.ultimo_mensaje
+    assert not tool.sesion.marcas.any() and tool.sesion.sujeto_ia is None
+
+
+def test_sin_imagen_el_boton_esta_deshabilitado(herramienta):
+    assert not herramienta.boton_proteger_ia.isEnabled()

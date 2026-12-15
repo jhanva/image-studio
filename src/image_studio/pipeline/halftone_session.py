@@ -31,9 +31,11 @@ from image_studio.core.halftone.render import (
 )
 from image_studio.core.halftone.screen import grano_estocastico, threshold_field
 from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings, Pattern
+from image_studio.core.halftone.subject import mm_a_px, subject_marks
 from image_studio.core.history import MaskHistory
 from image_studio.core.image_io import ImageDoc
 from image_studio.pipeline.etapas import SesionPorEtapas
+from image_studio.pipeline.settings import PipelineSettings
 
 MAX_PIXELES = 60_000_000
 ANCHO_MIN_PULGADAS = 1.0
@@ -47,6 +49,19 @@ _COBERTURA = (
 # color_tinta, restaurar y punto y hueco mínimos no entran en ninguna clave: solo afectan a la
 # salida (E5), que se recalcula siempre.
 _TRAMA = ("lpi", "angulo", "ajustar_rejilla", "patron")
+
+# Spec 12.2: el modelo de mayor calidad, solo la máscara (sin matting ni limpieza de color).
+AJUSTES_SUJETO = PipelineSettings(modelo="birefnet", matting=False, limpieza_color=False)
+MARGEN_SUJETO_MM = 5.0
+
+
+def detectar_sujeto(motor, doc: ImageDoc) -> tuple[np.ndarray, str]:
+    """Alfa del sujeto a resolución del documento y el modelo y dispositivo usados.
+
+    `motor` es el RemoverCache compartido con Quitar fondo (o un doble con `run`).
+    """
+    resultado = motor.run(doc, AJUSTES_SUJETO)
+    return resultado.alpha.astype(np.float32, copy=False), getattr(resultado, "dispositivo", "")
 
 
 class ModoBorrador(str, Enum):
@@ -96,6 +111,8 @@ class HalftoneSession(SesionPorEtapas):
         self._ultimo: tuple[float, float] | None = None
         self._huella: np.ndarray | None = None
         self._semitransparencias: tuple[np.ndarray, bool] | None = None
+        # Spec 12.2: máscara de la IA a resolución del documento, válida mientras la imagen no cambie.
+        self.sujeto_ia: np.ndarray | None = None
         self._alpha_origen = (
             doc.alpha.astype(np.float32) if doc.alpha is not None
             else np.ones(doc.rgb.shape[:2], np.float32)
@@ -176,6 +193,7 @@ class HalftoneSession(SesionPorEtapas):
         ancho_doc_viejo, alto_doc_viejo = self.doc.size
         pulgadas_por_px = self.ancho_pulgadas / ancho_doc_viejo
         self.doc = doc
+        self.sujeto_ia = None
         self._alpha_origen = (
             doc.alpha.astype(np.float32) if doc.alpha is not None else np.ones(doc.rgb.shape[:2], np.float32)
         )
@@ -369,6 +387,27 @@ class HalftoneSession(SesionPorEtapas):
         self.marcas[...] = 0
         self.history.end()
         self._marcas_cambiaron()
+
+    def proteger_sujeto(self, margen_mm: float = 0.0) -> float:
+        """Suma la máscara de `sujeto_ia` como Proteger en un solo paso del historial (spec 12.2).
+
+        Respeta las marcas Borrar. Devuelve la fracción de la imagen que quedó dentro del sujeto;
+        0 si la máscara, tras el margen, queda vacía (entonces no se agrega ningún paso).
+        """
+        if self.trazo_abierto:
+            raise RuntimeError("Hay un trazo en curso")
+        if self.sujeto_ia is None:
+            raise RuntimeError("No hay máscara del sujeto")
+        margen = max(-MARGEN_SUJETO_MM, min(MARGEN_SUJETO_MM, margen_mm))
+        sujeto = subject_marks(self.sujeto_ia, self.forma, mm_a_px(margen))
+        if not sujeto.any():
+            return 0.0
+        self.history.begin()
+        self.history.touch(*self.rect_completo)
+        self.marcas[sujeto & (self.marcas != BORRAR)] = PROTEGER
+        self.history.end()
+        self._marcas_cambiaron()
+        return float(sujeto.mean())
 
     def undo(self) -> list[Rect]:
         if self.trazo_abierto:
