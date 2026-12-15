@@ -77,6 +77,9 @@ NOMBRES_MODO = {
     "recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen", "quitar_fondo": "Quitar fondo",
 }
 ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
+PIXELES_APLICAR_EN_HILO = 4_000_000
+"""Desde este tamaño, aplicar Quitar fondo calcula la limpieza de color en segundo plano."""
+
 # Pinceles del modo Quitar fondo: nombre, texto, atajo y modo del pincel (None: mover la vista).
 PINCELES = (
     ("mover", "Mover", "V", None),
@@ -540,7 +543,7 @@ class EditTool(Tool):
         self.panel_tono.reiniciar()
         self.panel_tamano.cargar(ancho, alto, self.sesion.dpi)
         # La máscara del modo parte siempre de la imagen actual del documento.
-        self.fondo = EditSession(self.sesion.documento()) if self.modo == "quitar_fondo" else None
+        self.fondo = EditSession(self.sesion.documento_compartido()) if self.modo == "quitar_fondo" else None
 
     def _llenar_historial(self) -> None:
         self.historial.clear()
@@ -622,8 +625,10 @@ class EditTool(Tool):
         return "cancelar"
 
     def elegir_modo(self, modo: str) -> None:
+        if modo == "quitar_fondo" and modo != self.modo:
+            self._precargar_motor()
         self.modo = modo
-        self.fondo = EditSession(self.sesion.documento()) if modo == "quitar_fondo" and self.sesion else None
+        self.fondo = EditSession(self.sesion.documento_compartido()) if modo == "quitar_fondo" and self.sesion else None
         if modo != "quitar_fondo":
             self.accion_original.setChecked(False)
         self.acciones_modo[modo].setChecked(True)
@@ -635,6 +640,15 @@ class EditTool(Tool):
         self._mostrar_actual()
         self._actualizar_estado()
         self._refrescar_revision()
+
+    def _precargar_motor(self) -> None:
+        """El modelo se descarga tras un rato sin uso (RemoverCache.liberar): al entrar en Quitar
+        fondo se vuelve a cargar en segundo plano, mientras la persona elige el preset."""
+        if self._cache.cargado:
+            return
+        # Un fallo ya queda en el registro (workers.tasks); el recorte vuelve a intentarlo y ahí
+        # sí lo muestra.
+        ejecutar(self._cache.precargar, al_terminar=lambda _descripcion: None, al_fallar=lambda _mensaje: None)
 
     @property
     def hay_pendiente(self) -> bool:
@@ -690,6 +704,8 @@ class EditTool(Tool):
         if not self.hay_pendiente:
             return False
         inicio = time.perf_counter()
+        if self.modo == "quitar_fondo" and self.fondo.alpha.size >= PIXELES_APLICAR_EN_HILO:
+            return self._aplicar_fondo_en_segundo_plano(inicio)
         try:
             if self.modo == "recortar":
                 self.sesion.recortar(self.ajustes_recorte())
@@ -703,6 +719,36 @@ class EditTool(Tool):
         except ValueError as exc:
             self.informar(str(exc))
             return False
+        self._aplicado(inicio)
+        return True
+
+    def _aplicar_fondo_en_segundo_plano(self, inicio: float) -> bool:
+        """La limpieza de color de una foto grande tarda segundos (unos 2 s con 48 MP): se calcula
+        en un hilo de trabajo y el paso se agrega al volver, con el documento ocupado mientras tanto."""
+        fondo, limpiar = self.fondo, self.panel_fondo.ajustes(self._presets).limpieza_color
+        self._ocupar("Aplicando quitar fondo...")
+        ejecutar(
+            fondo.resultado_final,
+            limpiar,
+            al_terminar=lambda resultado: self._fondo_calculado(resultado, fondo, inicio),
+            al_fallar=self._tarea_fallida,
+        )
+        return True
+
+    def _fondo_calculado(self, resultado, fondo, inicio: float) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._liberar()
+        if fondo is not self.fondo:  # no debería pasar: ocupado bloquea abrir y cambiar de modo
+            return
+        try:
+            self.sesion.quitar_fondo(*resultado)
+        except ValueError as exc:
+            self.informar(str(exc))
+            return
+        self._aplicado(inicio)
+
+    def _aplicado(self, inicio: float) -> None:
         self._vivo.detener()
         nombre = self.sesion.actual.nombre
         self._documento_cambiado()
@@ -711,7 +757,6 @@ class EditTool(Tool):
         if self.sesion.descartados:
             texto += f". El historial descartó {self.sesion.descartados} pasos viejos por memoria"
         self.informar(texto)
-        return True
 
     def cancelar(self) -> None:
         """Descarta el ajuste en curso del modo activo."""

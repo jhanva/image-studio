@@ -25,18 +25,46 @@ MAX_PASOS = 21  # Abrir más 20 pasos
 MAX_BYTES = 1_500_000_000
 
 
-@dataclass(frozen=True)
+_MAX_16 = 65535
+
+
+@dataclass(eq=False)
 class Paso:
+    """Un estado del documento. Se compara por identidad: las marcas y lo exportado apuntan a pasos.
+
+    El alfa del paso actual es float32. El de los demás se guarda en 16 bits (la mitad de memoria;
+    error máximo 1/131070, muy por debajo de lo que distingue un PNG de 8 bits) y se expande al
+    volver a ser el actual.
+    """
+
     nombre: str
     rgb: np.ndarray
-    alpha: np.ndarray | None
+    _alpha: np.ndarray | None
     dpi: float
     matriz: np.ndarray | None = None
     """Afín 3x3 de índices de píxel de este paso a los del anterior; None si no mueve píxeles."""
 
     @property
+    def alpha(self) -> np.ndarray | None:
+        if self._alpha is None or self._alpha.dtype == np.float32:
+            return self._alpha
+        return _expandir(self._alpha)
+
+    @property
+    def comprimido(self) -> bool:
+        return self._alpha is not None and self._alpha.dtype == np.uint16
+
+    @property
     def bytes(self) -> int:
-        return self.rgb.nbytes + (0 if self.alpha is None else self.alpha.nbytes)
+        return self.rgb.nbytes + (0 if self._alpha is None else self._alpha.nbytes)
+
+
+def _comprimir(alpha: np.ndarray) -> np.ndarray:
+    return np.rint(np.clip(alpha, 0.0, 1.0) * _MAX_16).astype(np.uint16)
+
+
+def _expandir(alpha16: np.ndarray) -> np.ndarray:
+    return alpha16.astype(np.float32) * np.float32(1.0 / _MAX_16)
 
 
 class EditDocSession:
@@ -47,9 +75,14 @@ class EditDocSession:
         self.descartados = 0
         self.ultimo_conteo_dtf: int | None = None
         dpi = float(doc.dpi[0]) if doc.dpi else DPI_POR_DEFECTO
-        alpha = None if doc.alpha is None else doc.alpha.astype(np.float32)
-        self.pasos: list[Paso] = [Paso("Abrir", doc.rgb.copy(), alpha, dpi)]
+        # Sin copias: el documento recién abierto es solo de esta sesión y ningún paso se modifica
+        # en el lugar (cada operación crea arreglos nuevos). Con 48 MP, copiar costaba 137 MB.
+        alpha = None if doc.alpha is None else doc.alpha.astype(np.float32, copy=False)
+        self.pasos: list[Paso] = [Paso("Abrir", doc.rgb, alpha, dpi)]
         self.indice = 0
+        # Del documento solo se usan la ruta y el perfil: sin su alfa, comprimir el del paso Abrir
+        # libera la memoria de verdad.
+        self.doc = replace(doc, alpha=None)
 
     # --- estado actual ---
 
@@ -118,12 +151,41 @@ class EditDocSession:
     def _agregar(self, paso: Paso) -> None:
         del self.pasos[self.indice + 1 :]
         self.pasos.append(paso)
-        while len(self.pasos) > self.max_pasos or (
-            len(self.pasos) > 1 and sum(p.bytes for p in self.pasos) > self.max_bytes
-        ):
+        self._activar(len(self.pasos) - 1)
+        while len(self.pasos) > self.max_pasos or (len(self.pasos) > 1 and self.bytes_usados > self.max_bytes):
             self.pasos.pop(0)
             self.descartados += 1
         self.indice = len(self.pasos) - 1
+
+    @property
+    def bytes_usados(self) -> int:
+        """Memoria del historial; un arreglo compartido entre pasos cuenta una sola vez."""
+        vistos: dict[int, int] = {}
+        for paso in self.pasos:
+            for arreglo in (paso.rgb, paso._alpha):
+                if arreglo is not None:
+                    vistos[id(arreglo)] = arreglo.nbytes
+        return sum(vistos.values())
+
+    def _activar(self, indice: int) -> None:
+        """Pasa a `indice`: su alfa vuelve a float32 y el de los demás queda en 16 bits.
+
+        Los pasos que comparten un mismo alfa (Tono y saturación no lo cambia) comparten también
+        el comprimido, y el que comparte el alfa del paso actual no se comprime: tenerlo dos veces
+        costaría más que no comprimirlo.
+        """
+        self.indice = indice
+        actual = self.pasos[indice]
+        if actual.comprimido:
+            actual._alpha = _expandir(actual._alpha)
+        comprimidos: dict[int, np.ndarray] = {}
+        for paso in self.pasos:
+            alfa = paso._alpha
+            if paso is actual or alfa is None or alfa is actual._alpha or alfa.dtype != np.float32:
+                continue
+            if id(alfa) not in comprimidos:
+                comprimidos[id(alfa)] = _comprimir(alfa)
+            paso._alpha = comprimidos[id(alfa)]
 
     @property
     def puede_deshacer(self) -> bool:
@@ -135,15 +197,15 @@ class EditDocSession:
 
     def deshacer(self) -> None:
         if self.puede_deshacer:
-            self.indice -= 1
+            self._activar(self.indice - 1)
 
     def rehacer(self) -> None:
         if self.puede_rehacer:
-            self.indice += 1
+            self._activar(self.indice + 1)
 
     def ir_a(self, indice: int) -> None:
-        if 0 <= indice < len(self.pasos):
-            self.indice = indice
+        if 0 <= indice < len(self.pasos) and indice != self.indice:
+            self._activar(indice)
 
     def transformacion(self, desde: Paso, hasta: Paso) -> np.ndarray | None:
         """Afín 3x3 de índices de píxel de `hasta` a los de `desde` (espacio de trabajo, spec 10.5).
@@ -164,6 +226,11 @@ class EditDocSession:
         return matriz if i_hasta >= i_desde else np.linalg.inv(matriz)
 
     # --- salida ---
+
+    def documento_compartido(self) -> ImageDoc:
+        """La imagen actual sin copiar, para quien solo la lee (el modo Quitar fondo copia el alfa
+        que pinta). Con 48 MP evita unos 320 MB frente a documento()."""
+        return ImageDoc(self.doc.path, self.rgb, self.alpha, (self.dpi, self.dpi), self.doc.icc_profile)
 
     def documento(self) -> ImageDoc:
         """Copia de la imagen actual para abrirla en otra herramienta."""

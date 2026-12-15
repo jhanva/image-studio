@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.15.6 - 2026-12-15
+
+### Menos memoria
+
+- Con una foto de 48 MP, la app usa unos 600 MB menos de RAM tras quitar el fondo y aplicar.
+- Cada recorte y cada exportación dejaban la imagen retenida en memoria hasta cerrar la app; ya
+  no.
+- El historial guarda la transparencia de los pasos anteriores en la mitad de espacio, sin cambio
+  visible en el PNG.
+- Tras 10 minutos sin quitar fondos, el modelo se descarga y libera la tarjeta de video. Entrar en
+  Quitar fondo lo vuelve a cargar en segundo plano (unos 13 s).
+- Aplicar Quitar fondo en una foto grande ya no congela la ventana.
+
+Modelos: ninguno.
+
 ## 0.15.5 - 2026-12-15
 
 ### Recorte más rápido y estable
