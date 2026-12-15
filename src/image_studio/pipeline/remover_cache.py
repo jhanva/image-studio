@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 
 import numpy as np
@@ -24,9 +26,15 @@ def modelo_descargado(modelo: str) -> bool:
     return (models_dir() / MODELOS[modelo].archivo).exists()
 
 
+INACTIVIDAD_S = 600.0
+"""Sin quitar fondos durante este tiempo, el modelo se descarga: BiRefNet ocupa casi toda una
+GPU de 8 GB y unos 1,5 GB de RAM. Volver a cargarlo tarda unos 13 s."""
+
+
 class RemoverCache:
     def __init__(self, crear=build_remover, hardware: Hardware | None = None,
-                 descargado: Callable[[str], bool] = modelo_descargado):
+                 descargado: Callable[[str], bool] = modelo_descargado,
+                 inactividad_s: float | None = INACTIVIDAD_S):
         self._crear = crear
         self._hardware = hardware
         self._descargado = descargado
@@ -37,6 +45,42 @@ class RemoverCache:
         # Cargar BiRefNet tarda unos 11 s; el candado evita cargarlo dos veces si la vista previa
         # y el recorte final lo piden a la vez.
         self._candado = threading.Lock()
+        self._inactividad_s = inactividad_s
+        self._en_uso = 0
+        self._temporizador: threading.Timer | None = None
+
+    @property
+    def cargado(self) -> bool:
+        return bool(self._removedores)
+
+    @contextmanager
+    def _uso(self) -> Iterator[None]:
+        """Mientras dura, el modelo no se descarga; al terminar el último uso vuelve a contar."""
+        with self._candado:
+            self._en_uso += 1
+            if self._temporizador is not None:
+                self._temporizador.cancel()
+                self._temporizador = None
+        try:
+            yield
+        finally:
+            with self._candado:
+                self._en_uso -= 1
+                if self._en_uso == 0 and self._inactividad_s is not None and self._removedores:
+                    self._temporizador = threading.Timer(self._inactividad_s, self.liberar)
+                    self._temporizador.daemon = True
+                    self._temporizador.start()
+
+    def liberar(self) -> bool:
+        """Descarga los modelos si nadie los está usando; devuelve si los descargó."""
+        with self._candado:
+            if self._en_uso or not self._removedores:
+                return False
+            self._removedores.clear()
+            self._temporizador = None
+        gc.collect()  # la sesión de ONNX Runtime devuelve la memoria de video al destruirse
+        logging.getLogger("image_studio").info("Modelo de recorte descargado por inactividad")
+        return True
 
     @property
     def hardware(self) -> Hardware:
@@ -62,14 +106,19 @@ class RemoverCache:
         eleccion = self._elegir("auto")
         if not self._descargado(eleccion.modelo):
             return None
-        removedor = self.get(eleccion.modelo, eleccion.dispositivo)
-        segmentador = getattr(removedor, "segmentador", None)
-        if segmentador is not None:
-            segmentador.predict(np.zeros((64, 64, 3), np.uint8))
+        with self._uso():
+            removedor = self.get(eleccion.modelo, eleccion.dispositivo)
+            segmentador = getattr(removedor, "segmentador", None)
+            if segmentador is not None:
+                segmentador.predict(np.zeros((64, 64, 3), np.uint8))
         return eleccion.descripcion
 
     def run(self, doc, ajustes, usar_alfa_existente: bool = False):
         """Resuelve el modelo automático, corre en GPU si conviene y, si la GPU no responde, sigue en CPU."""
+        with self._uso():
+            return self._run(doc, ajustes, usar_alfa_existente)
+
+    def _run(self, doc, ajustes, usar_alfa_existente: bool):
         eleccion = self._elegir(ajustes.modelo)
         if eleccion.dispositivo != "cpu":
             removedor = self.get(eleccion.modelo, eleccion.dispositivo)

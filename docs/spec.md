@@ -192,6 +192,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 - Requisitos mínimos: Windows 10/11 de 64 bits, 8 GB de RAM, 4 GB libres en disco (2.3 GB la app y 1.3 GB los modelos). GPU NVIDIA de 8 GB opcional.
 - Selección automática: con GPU NVIDIA de 8 GB o más, BiRefNet en GPU; en otro caso BiRefNet liviano en CPU. Si la GPU falla, se repite en CPU y se avisa; si el mismo error ocurre en CPU no era de la GPU: se muestra y la GPU se sigue usando.
 - Al abrir la app, después de preparar el motor de matting, se precarga el modelo automático y se calienta con una inferencia, en segundo plano. Así el primer recorte no espera la carga (unos 15 s en una RTX 3050). La precarga nunca descarga el modelo.
+- Tras 10 minutos sin quitar fondos, el modelo se descarga de la memoria (BiRefNet ocupa casi toda una GPU de 8 GB). Entrar en Quitar fondo lo vuelve a cargar en segundo plano; si se quita un fondo antes de que termine, ese recorte espera la carga (unos 13 s).
 - La barra de estado da el tiempo real del recorte, incluida la carga del modelo si todavía no estaba listo.
 - Los errores no previstos, los fallos de las tareas en segundo plano y los cierres abruptos de código nativo quedan en `%APPDATA%\ImageStudio\errores.log` y `fallos-nativos.log`; la barra de estado avisa.
 
@@ -365,6 +366,8 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   lleno), la barra de estado lo dice y nada se da por exportado.
 - Exportar desde el diálogo de Editar escribe en segundo plano (un WebP sin pérdida de 48 MP
   tarda unos 13 s) y el documento queda ocupado mientras tanto.
+- Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
+  plano (unos 2 s con 48 MP), con el documento ocupado.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.
 - **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
   desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.

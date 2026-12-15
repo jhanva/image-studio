@@ -201,3 +201,42 @@ def test_quitar_tablero_es_un_paso_que_se_deshace():
     assert s.alpha[0, 0] == 0.0 and s.alpha[60, 80] == 1.0
     s.deshacer()
     assert s.alpha is None
+
+
+def _alfa_degradado(sesion):
+    alto, ancho = sesion.forma
+    return np.tile(np.linspace(0.0, 1.0, ancho, dtype=np.float32), (alto, 1))
+
+
+def test_el_alfa_de_los_pasos_viejos_ocupa_la_mitad():
+    sesion = EditDocSession(_doc())
+    alfa = _alfa_degradado(sesion)
+    sesion.quitar_fondo(np.zeros((*sesion.forma, 3), np.uint8), alfa)
+    viejo = sesion.actual
+    sesion.recortar(CropSettings(0, 0, 60, 40))
+    assert viejo.comprimido and viejo.bytes == viejo.rgb.nbytes + alfa.size * 2
+    assert not sesion.actual.comprimido and sesion.alpha.dtype == np.float32
+
+
+def test_volver_a_un_paso_comprimido_recupera_su_alfa():
+    sesion = EditDocSession(_doc())
+    alfa = _alfa_degradado(sesion)
+    sesion.quitar_fondo(np.zeros((*sesion.forma, 3), np.uint8), alfa)
+    sesion.recortar(CropSettings(0, 0, 60, 40))
+    sesion.deshacer()
+    assert not sesion.actual.comprimido and sesion.alpha.dtype == np.float32
+    np.testing.assert_allclose(sesion.alpha, alfa, atol=1 / 65535)
+    # El error no cambia ningún valor de 8 bits del PNG exportado.
+    np.testing.assert_array_equal(np.rint(sesion.alpha * 255), np.rint(alfa * 255))
+    sesion.ir_a(0)
+    sesion.ir_a(1)
+    np.testing.assert_allclose(sesion.alpha, alfa, atol=1 / 65535)
+
+
+def test_el_alfa_compartido_con_el_paso_actual_no_se_duplica():
+    sesion = EditDocSession(_doc())
+    sesion.quitar_fondo(np.zeros((*sesion.forma, 3), np.uint8), _alfa_degradado(sesion))
+    sesion.tono_saturacion(HueSaturationSettings().con_gama(Gama.TODOS, tono=10))
+    anterior, actual = sesion.pasos[-2:]
+    assert not anterior.comprimido and anterior._alpha is actual._alpha
+    assert sesion.bytes_usados == sum(p.rgb.nbytes for p in sesion.pasos) + actual._alpha.nbytes

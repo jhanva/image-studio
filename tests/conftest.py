@@ -40,6 +40,13 @@ def removedor_falso():
 
 
 @pytest.fixture(autouse=True)
+def sin_precarga_al_entrar_en_fondo(monkeypatch):
+    """Entrar en Quitar fondo carga el modelo en segundo plano: en las pruebas sería el modelo
+    real (1 GB) o un hilo que sigue vivo al terminar. Las pruebas de la precarga la restauran."""
+    monkeypatch.setattr("image_studio.tools.edit.panel.EditTool._precargar_motor", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def sin_dialogo_de_descarte(monkeypatch):
     """El aviso de cambios sin exportar es modal y bloquearía la prueba (o el cierre de la
     ventana al terminar). Por defecto se descartan; las pruebas del aviso fijan responder_descartar."""

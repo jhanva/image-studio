@@ -120,6 +120,9 @@ la rotación deja fuera de la imagen original queda transparente.
 - Cada paso aplicado guarda la imagen resultante (RGB, alfa, resolución). Deshacer y rehacer
   (Ctrl+Z, Ctrl+Y) recorren los pasos; aplicar uno nuevo descarta los posteriores.
 - Memoria: hasta 20 pasos o 1.5 GB, lo que ocurra antes; los más viejos se descartan con aviso.
+  El alfa del paso actual es `float32`; el de los demás se guarda en 16 bits (la mitad de
+  memoria, sin cambio visible en un PNG de 8 bits) y vuelve a `float32` al ser el actual. Un
+  arreglo que comparten varios pasos cuenta una sola vez.
 - La resolución (DPI) es parte del documento y se exporta en los metadatos.
 
 ### 3.6 Exportar y enviar
