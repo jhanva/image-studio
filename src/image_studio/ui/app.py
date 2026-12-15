@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from time import perf_counter
 
 from PySide6.QtWidgets import QApplication
 
@@ -15,6 +16,7 @@ from image_studio.tools.base import Tool
 from image_studio.tools.edit.panel import EditTool
 from image_studio.tools.halftone.panel import HalftoneTool
 from image_studio.tools.vectorize.panel import VectorizeTool
+from image_studio.ui import registro
 from image_studio.ui.main_window import MainWindow
 from image_studio.ui.tema import aplicar_tema
 from image_studio.workers.tasks import ejecutar
@@ -32,6 +34,21 @@ def motor_listo(ventana: MainWindow, segundos: float) -> None:
         ventana.statusBar().showMessage(f"Motor listo ({segundos:.0f} s)")
 
 
+def preparar_motor(cache: RemoverCache) -> float:
+    """Compila el motor de matting y precarga el modelo de recorte; devuelve los segundos totales.
+
+    La precarga es una ayuda: si falla, el primer recorte vuelve a cargar el modelo y ahí sí
+    muestra el error. Por eso un fallo de la precarga solo queda en el registro.
+    """
+    inicio = perf_counter()
+    prepare_engines()
+    try:
+        cache.precargar()
+    except Exception:
+        registro.registrar_excepcion("Precarga del modelo")
+    return perf_counter() - inicio
+
+
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
     """Editar (dueño del documento), Semitonos y Vectorizar, en el orden de la barra de modos."""
     presets = presets or PresetStore()
@@ -46,7 +63,8 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
     ventana.mostrar_equipo(f"{cache.hardware.describir()} | automático: {eleccion.descripcion}")
     ventana.statusBar().showMessage(PREPARANDO_MOTOR)
     ejecutar(
-        prepare_engines,
+        preparar_motor,
+        cache,
         al_terminar=lambda segundos: motor_listo(ventana, segundos),
         al_fallar=lambda mensaje: ventana.statusBar().showMessage(f"Error al preparar el motor: {mensaje}"),
     )
@@ -65,9 +83,11 @@ def _identidad_windows() -> None:
 
 def run(argv: list[str]) -> int:
     _identidad_windows()
+    registro.configurar()
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Image Studio")
     aplicar_tema(app)
     ventana = crear_ventana(argv)
+    registro.instalar_manejador(lambda mensaje: ventana.statusBar().showMessage(mensaje))
     ventana.show()
     return app.exec()

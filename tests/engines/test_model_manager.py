@@ -8,6 +8,7 @@ from image_studio.engines.model_manager import (
     ModelSpec,
     available_providers,
     ensure_model,
+    proveedores_con_opciones,
 )
 
 
@@ -46,8 +47,27 @@ def test_hash_invalido_no_deja_archivos(tmp_path, carpeta_modelos):
 def test_no_descarga_si_ya_existe(tmp_path, carpeta_modelos):
     carpeta_modelos.mkdir()
     (carpeta_modelos / "prueba.onnx").write_bytes(b"y" * 10)
-    spec = ModelSpec("prueba", "prueba.onnx", (tmp_path / "no-existe").as_uri(), "0" * 64, 10)
+    sha = hashlib.sha256(b"y" * 10).hexdigest()
+    spec = ModelSpec("prueba", "prueba.onnx", (tmp_path / "no-existe").as_uri(), sha, 10)
     assert ensure_model(spec).read_bytes() == b"y" * 10
+    assert (carpeta_modelos / "prueba.onnx.verificado").read_text(encoding="utf-8") == sha
+
+
+def test_modelo_danado_del_mismo_tamano_se_descarga_otra_vez(tmp_path, carpeta_modelos):
+    origen = tmp_path / "origen.onnx"
+    origen.write_bytes(b"x" * 10)
+    carpeta_modelos.mkdir()
+    (carpeta_modelos / "prueba.onnx").write_bytes(b"z" * 10)  # mismo tamaño, contenido dañado
+    assert ensure_model(_spec(origen)).read_bytes() == b"x" * 10
+
+
+def test_con_la_marca_no_vuelve_a_calcular_el_hash(tmp_path, carpeta_modelos, monkeypatch):
+    origen = tmp_path / "origen.onnx"
+    origen.write_bytes(b"x" * 10)
+    spec = _spec(origen)
+    ensure_model(spec)
+    monkeypatch.setattr("image_studio.engines.model_manager._sha256", lambda ruta: pytest.fail("recalculó"))
+    assert ensure_model(spec).exists()
 
 
 def test_origen_inaccesible(tmp_path):
@@ -65,3 +85,14 @@ def test_modelos_registrados():
 
 def test_proveedores_terminan_en_cpu():
     assert available_providers()[-1] == "CPUExecutionProvider"
+
+
+def test_cuda_usa_la_busqueda_heuristica_de_cudnn(monkeypatch):
+    monkeypatch.setattr(
+        "image_studio.engines.model_manager.available_providers",
+        lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"],
+    )
+    assert proveedores_con_opciones() == [
+        ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}),
+        "CPUExecutionProvider",
+    ]

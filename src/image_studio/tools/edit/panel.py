@@ -208,6 +208,7 @@ class EditTool(Tool):
         # Máscara del modo Quitar fondo mientras está activo (spec-editar 8.3); None fuera del modo.
         self.fondo: EditSession | None = None
         self.ocupado = False
+        self._inicio_fondo = 0.0
         self._exportacion = ExportSettings()
         self.modo = "recortar"
         self._datos: np.ndarray | None = None
@@ -922,16 +923,50 @@ class EditTool(Tool):
     def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
         if self.sesion is None or self.ocupado:
             return None
+        paso = self.sesion.actual
         destino = self.escribir_archivo(ruta, lambda: self.sesion.exportar(ruta, ajustes))
-        if destino is None:
-            return None
-        self._paso_exportado = self.sesion.actual
-        alto, ancho = self.sesion.forma
-        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {self.sesion.dpi:.0f} DPI)"
+        if destino is not None:
+            self._informar_exportado(destino, paso)
+        return destino
+
+    def exportar_en_segundo_plano(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> bool:
+        """Como exportar_en, pero escribe en un hilo de trabajo: un WebP sin pérdida de 48 MP
+        tarda unos 13 s y la ventana no debe congelarse. Mientras tanto el documento queda ocupado."""
+        if self.sesion is None or self.ocupado:
+            return False
+        sesion, paso = self.sesion, self.sesion.actual
+
+        def escribir():
+            try:
+                return sesion.exportar(ruta, ajustes)
+            except OSError as exc:  # se avisa en el hilo principal, con el texto en español
+                return exc
+
+        self._ocupar(f"Exportando {Path(ruta).name}...")
+        ejecutar(
+            escribir,
+            al_terminar=lambda resultado: self._exportado(resultado, ruta, paso),
+            al_fallar=self._tarea_fallida,
+        )
+        return True
+
+    def _exportado(self, resultado, ruta, paso) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._liberar()
+        if isinstance(resultado, OSError):
+            self.avisar_error_de_escritura(ruta, resultado)
+        else:
+            self._informar_exportado(resultado, paso)
+
+    def _informar_exportado(self, destino: Path, paso) -> None:
+        """El paso exportado deja de contar como cambio sin exportar."""
+        self._paso_exportado = paso
+        alto, ancho = paso.rgb.shape[:2]
+        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {paso.dpi:.0f} DPI)"
         if self.sesion.ultimo_conteo_dtf is not None:
             texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
         self.informar(texto)
-        return destino
 
     def _exportar_dialogo(self) -> None:
         """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
@@ -947,7 +982,7 @@ class EditTool(Tool):
         sugerido = str(ruta_doc.with_name(f"{ruta_doc.stem}-editada.{formato}"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar", sugerido, f"{formato.upper()} (*.{formato})")
         if ruta:
-            self.exportar_en(Path(ruta), self._exportacion)
+            self.exportar_en_segundo_plano(Path(ruta), self._exportacion)
 
     # --- estado ---
 
@@ -1049,6 +1084,7 @@ class EditTool(Tool):
             return
         ajustes = self.panel_fondo.ajustes(self._presets)
         self._ocupar(f"Quitando fondo ({self.panel_fondo.combo_preset.currentText()})...")
+        self._inicio_fondo = time.perf_counter()
         ejecutar(
             self._cache.run,
             self.fondo.doc,
@@ -1063,7 +1099,8 @@ class EditTool(Tool):
         self._pintar_fondo(self.fondo.apply_result(resultado))
         self._liberar()
         self._refrescar_revision()
-        total = sum(resultado.tiempos.values())
+        # Tiempo real visto por la persona: incluye la carga del modelo si todavía no estaba listo.
+        total = time.perf_counter() - self._inicio_fondo
         aviso = f" Revisar: {resultado.motivo_confianza}." if resultado.baja_confianza else ""
         self.informar(f"Fondo quitado en {total:.1f} s con {resultado.dispositivo}.{aviso}")
 

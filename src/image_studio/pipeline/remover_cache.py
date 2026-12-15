@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 
+import numpy as np
+
 from image_studio.engines.hardware import Hardware, detect_hardware
+from image_studio.engines.model_manager import MODELOS, models_dir
 from image_studio.pipeline.device_choice import Eleccion, choose
 from image_studio.pipeline.factory import build_remover
 
@@ -15,12 +20,20 @@ def proveedor_real(removedor) -> str | None:
     return getattr(getattr(removedor, "segmentador", None), "proveedor", None)
 
 
+def modelo_descargado(modelo: str) -> bool:
+    return (models_dir() / MODELOS[modelo].archivo).exists()
+
+
 class RemoverCache:
-    def __init__(self, crear=build_remover, hardware: Hardware | None = None):
+    def __init__(self, crear=build_remover, hardware: Hardware | None = None,
+                 descargado: Callable[[str], bool] = modelo_descargado):
         self._crear = crear
         self._hardware = hardware
+        self._descargado = descargado
         self._removedores: dict[tuple[str, str], object] = {}
         self._gpu_no_responde = False
+        # Por qué se dejó de usar la GPU, para el mensaje y el registro de errores.
+        self.motivo_gpu: str | None = None
         # Cargar BiRefNet tarda unos 11 s; el candado evita cargarlo dos veces si la vista previa
         # y el recorte final lo piden a la vez.
         self._candado = threading.Lock()
@@ -39,6 +52,22 @@ class RemoverCache:
                 self._removedores[clave] = self._crear(modelo, dispositivo, progreso)
             return self._removedores[clave]
 
+    def precargar(self) -> str | None:
+        """Carga el modelo automático y lo calienta con una inferencia, para que el primer recorte
+        no espere unos 15 s (carga del modelo y primera pasada de cuDNN).
+
+        Devuelve la descripción de la elección, o None si el modelo aún no está descargado: la
+        precarga nunca descarga, eso queda para cuando la persona quite un fondo.
+        """
+        eleccion = self._elegir("auto")
+        if not self._descargado(eleccion.modelo):
+            return None
+        removedor = self.get(eleccion.modelo, eleccion.dispositivo)
+        segmentador = getattr(removedor, "segmentador", None)
+        if segmentador is not None:
+            segmentador.predict(np.zeros((64, 64, 3), np.uint8))
+        return eleccion.descripcion
+
     def run(self, doc, ajustes, usar_alfa_existente: bool = False):
         """Resuelve el modelo automático, corre en GPU si conviene y, si la GPU no responde, sigue en CPU."""
         eleccion = self._elegir(ajustes.modelo)
@@ -46,16 +75,32 @@ class RemoverCache:
             removedor = self.get(eleccion.modelo, eleccion.dispositivo)
             if proveedor_real(removedor) == "CPUExecutionProvider":
                 self._gpu_no_responde = True  # ONNX Runtime cayó a CPU sin lanzar error
+                self.motivo_gpu = "ONNX Runtime no pudo usar CUDA"
             else:
                 try:
                     resultado = removedor.run(doc, replace(ajustes, modelo=eleccion.modelo), usar_alfa_existente)
                     return replace(resultado, dispositivo=eleccion.descripcion)
-                except Exception:  # memoria de video insuficiente, driver viejo o DLL de CUDA ausentes
-                    self._gpu_no_responde = True
+                except Exception as error_gpu:  # memoria de video insuficiente, driver viejo, DLL ausentes...
+                    return self._repetir_en_cpu(doc, ajustes, usar_alfa_existente, error_gpu)
             eleccion = self._elegir(ajustes.modelo)
         removedor = self.get(eleccion.modelo, "cpu")
         resultado = removedor.run(doc, replace(ajustes, modelo=eleccion.modelo), usar_alfa_existente)
         return replace(resultado, dispositivo=eleccion.descripcion)
+
+    def _repetir_en_cpu(self, doc, ajustes, usar_alfa_existente: bool, error_gpu: Exception):
+        """Repite en CPU; solo si ahí funciona la culpa era de la GPU y se deja de usarla.
+
+        Un error que se repite en CPU (por ejemplo, falta de RAM en el matting) no es de la GPU:
+        se propaga para que la persona lo vea, en vez de pasar la sesión entera a CPU en silencio.
+        """
+        eleccion = choose(ajustes.modelo, replace(self.hardware, gpu=None, vram_mb=0))
+        resultado = self.get(eleccion.modelo, "cpu").run(
+            doc, replace(ajustes, modelo=eleccion.modelo), usar_alfa_existente
+        )
+        self._gpu_no_responde = True
+        self.motivo_gpu = f"{type(error_gpu).__name__}: {error_gpu}"
+        logging.getLogger("image_studio").warning("La GPU falló; se sigue en CPU", exc_info=error_gpu)
+        return replace(resultado, dispositivo=f"{eleccion.modelo} en CPU (la GPU no respondió)")
 
     def _elegir(self, modelo: str) -> Eleccion:
         if not self._gpu_no_responde:
