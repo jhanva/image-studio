@@ -10,10 +10,24 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from image_studio.core.halftone.knockout import clean_edges, coverage, drop_small, restore_ink, tone_lut
+from image_studio.core.halftone.knockout import (
+    alpha_coverage,
+    clean_edges,
+    coverage,
+    drop_small,
+    restore_ink,
+    tone_lut,
+)
 from image_studio.core.halftone.noise import value_noise
 from image_studio.core.halftone.screen import UMBRAL_MAX, threshold_field
-from image_studio.core.halftone.settings import AlphaMode, Color, HalftoneSettings, TintMode, mm_a_px
+from image_studio.core.halftone.settings import (
+    AlphaMode,
+    Color,
+    HalftoneSettings,
+    KnockoutMode,
+    TintMode,
+    mm_a_px,
+)
 
 BORRAR = 1
 PROTEGER = 2
@@ -47,9 +61,12 @@ def coverage_map(
     ruido: np.ndarray | None = None,
 ) -> np.ndarray:
     """Pasos 2 a 7b. `ruido` es el recorte del campo de wear_noise que corresponde a rgb."""
-    tono = tone_lut(ajustes.brillo, ajustes.contraste)
-    cov = coverage(rgb, k, ajustes.alcance / 100.0, ajustes.gamma, tono, ajustes.tinta)
-    cov *= visible
+    if ajustes.knockout is KnockoutMode.NINGUNO:
+        cov = alpha_coverage(visible, ajustes.alcance / 100.0, ajustes.gamma)
+    else:
+        tono = tone_lut(ajustes.brillo, ajustes.contraste)
+        cov = coverage(rgb, k, ajustes.alcance / 100.0, ajustes.gamma, tono, ajustes.tinta)
+        cov *= visible
     drop_small(cov, ajustes.descartar / 100.0)
     hay = visible > 0
     clean_edges(cov, hay, ajustes.bordes_limpios_px)
@@ -119,6 +136,11 @@ def _pequenos(stats: np.ndarray, d: float) -> np.ndarray:
     return np.flatnonzero(lado < d) + 1
 
 
+def restore_strength(ajustes: HalftoneSettings) -> float:
+    """Fuerza de restaurar en [0, 1]; 0 en Ninguno, donde el RGB ya es el color puro (spec 11.2)."""
+    return 0.0 if ajustes.knockout is KnockoutMode.NINGUNO else ajustes.restaurar / 100.0
+
+
 def ink_color(ajustes: HalftoneSettings) -> Color | None:
     """El color de tinta única, o None si los puntos conservan el color original."""
     return ajustes.color_tinta if ajustes.tinta is TintMode.UNICA else None
@@ -170,7 +192,7 @@ def render(
     cov = coverage_map(rgb, visible, marcas, ajustes, k, wear_noise((alto, ancho), ajustes))
     umbral = threshold_field((0, 0, ancho, alto), ajustes)
     return compose_output(
-        rgb, cov, umbral, k, ajustes.restaurar / 100.0, ink_color(ajustes),
+        rgb, cov, umbral, k, restore_strength(ajustes), ink_color(ajustes),
         visible > 0, *min_feature_px(ajustes),
     )
 

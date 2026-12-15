@@ -412,3 +412,31 @@ def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch, qtbot):
     abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
     abierta._exportar_dialogo()
     assert len(llamadas) == 1
+
+
+def test_ninguno_deshabilita_el_color_y_avisa_sin_semitransparencias(abierta, qtbot):
+    generacion = abierta.generacion_completa
+    abierta.combo_knockout.setCurrentIndex(abierta.combo_knockout.findData(KnockoutMode.NINGUNO.value))
+    for control in (abierta.control_restaurar, abierta.control_brillo, abierta.control_contraste):
+        assert not control.isEnabled()
+    qtbot.waitUntil(lambda: abierta.vista_al_dia and abierta.generacion_completa != generacion, timeout=15000)
+    assert abierta.sesion.ajustes.knockout is KnockoutMode.NINGUNO
+    # El diseño es opaco: lo que no quita la limpieza sale sólido, sin trama.
+    assert (abierta._datos[60:260, 200:440, 3] == 255).all()
+    assert "no tiene semitransparencias" in abierta.ultimo_mensaje
+
+
+def test_preset_humo_y_transparencias_trama_solo_el_humo(herramienta, tmp_path, qtbot):
+    rgb = np.zeros((200, 300, 3), np.uint8)
+    rgb[...] = (180, 200, 255)
+    alfa = np.zeros((200, 300), np.uint8)
+    alfa[:, :150] = 255
+    alfa[:, 150:] = 102  # humo al 40%
+    Image.fromarray(np.dstack([rgb, alfa])).save(tmp_path / "humo.png")
+    herramienta.aplicar_preset("Humo y transparencias")
+    assert herramienta.abrir(tmp_path / "humo.png")
+    qtbot.waitUntil(lambda: herramienta.vista_al_dia, timeout=15000)
+    datos = herramienta._datos
+    assert (datos[:, :140, 3] == 255).all()
+    assert 0.3 < (datos[20:-20, 170:-20, 3] > 0).mean() < 0.5
+    assert "no tiene semitransparencias" not in herramienta.ultimo_mensaje

@@ -807,8 +807,125 @@ El grupo Degradado se divide en dos y el panel queda así:
 - Botones de valores fijos para otros controles (ángulo, alcance, peso).
 - Exportación JPG o WebP (sigue excluida, 4).
 
-## 11. Siguiente paso
+## 11. Ampliación: solo transparencias
+
+Estado: implementada en la rama `feature/semitonos-transparencias`, pendiente de aprobación. Fecha: 2026-12-15.
+
+### 11.1 Motivo
+
+En DTF la base blanca se imprime al 100% bajo todo píxel con algo de alfa: el film no admite tinta
+semitransparente. Un humo, un resplandor, una sombra difusa o un borde suavizado al 30% de opacidad
+recibe la misma base blanca que un píxel sólido y sale como una neblina clara, un halo o un borde
+plateado tras el planchado. La práctica habitual del sector es entregar solo píxeles sólidos o
+transparentes y convertir los efectos suaves en semitono de puntos opacos, dejando sólidos el
+contorno, el texto y el arte plano. Es el dolor que atacan los plugins de pago para Photoshop.
+
+Las alternativas comunes resuelven solo una parte:
+
+| Solución | Resultado con un humo al 40% |
+|---|---|
+| Umbral de alfa (Preparar para DTF de Exportar, 9; Corte al 50%) | Desaparece entero o queda como una mancha sólida |
+| Choke de la base blanca en el RIP | Recorta el halo del borde; el humo sigue con base blanca |
+| Semitonos actual con Tramar | Pasa a puntos, pero el arte opaco también se trama según su parecido con la camiseta |
+
+Medición con una imagen sintética (fracción de la zona con tinta; 1.00 es sólido):
+
+| Ajustes | Sombra oscura opaca | Luz opaca | Humo con alfa 40% | Humo pintado sobre negro |
+|---|---|---|---|---|
+| Camiseta negra | 0.19 | 1.00 | 0.40 | 0.40 |
+| Camiseta negra con alcance 1% | 1.00 | 1.00 | 0.40 | 1.00 |
+
+Ningún ajuste actual deja sólido todo lo opaco y trama solo lo semitransparente sin quitar algún
+color del arte. Esta ampliación agrega ese modo.
+
+### 11.2 Color a eliminar: Ninguno
+
+Valor nuevo `ninguno` en `KnockoutMode`, con el nombre **Ninguno (solo transparencias)** en el
+panel. No se elimina ningún color: la cobertura sale del alfa visible (E2) y no del color.
+
+Paso 2 a 4 de 3.1 en este modo, con `a` el alfa visible tras limpieza, Borrar y semitransparencia:
+
+```
+cov = min(1, a / alcance) ** gamma
+```
+
+- Lo opaco (`a = 1`) tiene `cov = 1`: siempre lleva tinta, con su color, sin importar cuál sea.
+- Lo semitransparente pasa a puntos opacos cuya cobertura es su alfa. **Alcance** fija desde qué
+  alfa el punto ya es sólido (100%: proporción directa) y **Peso** engorda o adelgaza los puntos,
+  igual que hoy sobre la distancia al color.
+- Con **Corte al 50%** el alfa ya es 0 o 1 y todo lo visible sale sólido.
+- Los pasos 5 a 8b no cambian: descartar quita los restos casi invisibles, **Bordes limpios**
+  vuelve sólido el antialias de los contornos (los n px junto a lo opaco) para que el borde no
+  quede dentado, y punto y hueco mínimos garantizan que lo impreso se sostenga.
+- **Color de los puntos**: el RGB original del píxel. En un PNG con alfa sin premultiplicar ese RGB
+  ya es el color puro del humo, así que **Restaurar color de tinta** no se aplica (su control se
+  deshabilita). Con **Tinta única**, todos los puntos toman `color_tinta` como hoy.
+- **Brillo** y **Contraste** actúan sobre el color, no sobre el alfa: no se aplican y sus controles
+  se deshabilitan.
+- La limpieza (3.3) no cambia: quitar fondo sólido, borrar colores y encoger borde siguen
+  disponibles y se aplican antes.
+- El color de la camiseta de la vista (3.7, paso 4) y de la carta es el automático: negro o blanco
+  según el marco (negro si el marco es transparente). La vista sigue siendo editable.
+
+Aviso: si el modo está activo y la imagen no tiene ningún píxel visible con alfa entre 0 y 1, la
+barra de estado lo dice al terminar la vista previa ("La imagen no tiene semitransparencias: todo
+sale sólido"). Es el caso del humo pintado sobre un fondo negro opaco, que se trata con el preset
+**Camiseta negra** (11.4).
+
+### 11.3 Preset "Humo y transparencias"
+
+Preset incluido nuevo: color a eliminar `ninguno`, semitransparencia `tramar` y el resto por
+defecto (3.4). Queda después de **Fondo automático** en la lista. El preset inicial no cambia.
+
+### 11.4 Humo sin transparencia real
+
+Un humo pintado sobre fondo negro opaco no tiene alfa que leer. Convertir la claridad sobre negro
+en alfa (*unmultiply*) volvería semitransparentes también las líneas negras y las sombras oscuras
+del arte, que en ilustraciones con contorno negro son justamente lo que debe salir sólido. Por eso
+no se incluye. Ese caso ya se resuelve con **Camiseta negra** (la tabla de 11.1 lo muestra en 0.40)
+o recortando antes con Quitar fondo para obtener alfa real.
+
+### 11.5 Carta de calibración
+
+En modo `ninguno`, cada parche usa el color de tinta de referencia (8.3) con alfa `p`: la mitad
+superior es la mezcla sólida `k + (tinta - k) * p` (cómo se vería el humo semitransparente sobre
+la camiseta) y la inferior el semitono de ese color con alfa `p`. Así el peso se calibra sobre lo
+que este modo trama.
+
+### 11.6 Cambios en datos, caché e interfaz
+
+| Lugar | Cambio |
+|---|---|
+| `KnockoutMode` | Valor `ninguno`. Presets guardados antes cargan igual |
+| `knockout.py` | `alpha_coverage` y color automático para `ninguno` |
+| `render.py` | E3 usa la cobertura por alfa en `ninguno`; la fuerza de restaurar es 0 en ese modo |
+| `calibration.py` | Parches por alfa en `ninguno` (11.5) |
+| `halftone_session.py` | `hay_semitransparencias`, calculado una vez por imagen |
+| `halftone_presets.py` | Preset **Humo y transparencias** |
+| Panel | Opción en Color a eliminar; restaurar, brillo y contraste deshabilitados en `ninguno`; aviso de 11.2 |
+
+La caché no cambia de forma: `knockout` ya forma parte de la clave de E3.
+
+### 11.7 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S43 | Opaco sólido | En `ninguno`, todo píxel visible con alfa 1 lleva tinta y conserva su RGB, sea del color que sea (negro y blanco incluidos) |
+| S44 | Linealidad por alfa | Alcance 100%, peso 0, descartar 0 y punto y hueco mínimos 0: en zonas planas de 512x512 con alfa `a` de 0.1 a 0.9, la fracción de píxeles con tinta difiere de `a` en menos de 0.02 |
+| S45 | Sin semitransparencia de salida | La exportación en `ninguno` solo contiene alfa 0 o 255 (S6) |
+| S46 | Color de los puntos | Con color original, los puntos de un humo azul semitransparente tienen exactamente su RGB |
+| S47 | Aviso | `hay_semitransparencias` es falso con alfa solo 0 o 1 y verdadero con algún alfa intermedio visible |
+| S48 | Preset | **Humo y transparencias** existe, con `knockout = ninguno` y `semitransparencia = tramar` |
+| S49 | Sin regresión | Los demás modos dan la salida idéntica a la de 0.13.0 (pruebas de regresión existentes) |
+
+### 11.8 Excluido
+
+- Extraer alfa de un fondo negro o blanco opaco (*unmultiply*), por 11.4.
+- Detectar el modo automáticamente al abrir una imagen.
+- Choke de la base blanca: es tarea del RIP, que conoce su propia base.
+
+## 12. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
 `plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0), 8 (implementada en 0.8.0),
-9 (implementada en 0.9.0) y 10 se planifican aparte.
+9 (implementada en 0.9.0), 10 y 11 se planifican aparte.

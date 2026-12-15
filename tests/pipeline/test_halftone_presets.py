@@ -7,7 +7,7 @@ import pytest
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.knockout import knockout_color
 from image_studio.core.halftone.render import render
-from image_studio.core.halftone.settings import HalftoneSettings, KnockoutMode, Pattern, TintMode
+from image_studio.core.halftone.settings import AlphaMode, HalftoneSettings, KnockoutMode, Pattern, TintMode
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.presets_store import PresetStore
 
@@ -15,8 +15,11 @@ from image_studio.pipeline.presets_store import PresetStore
 def test_incluidos():
     todos = HalftonePresetStore().todos()
     assert list(todos) == [
-        "Fondo automático", "Camiseta negra", "Camiseta blanca", "Una tinta blanca", "Una tinta negra",
+        "Fondo automático", "Humo y transparencias", "Camiseta negra", "Camiseta blanca",
+        "Una tinta blanca", "Una tinta negra",
     ]
+    humo = todos["Humo y transparencias"]
+    assert (humo.knockout, humo.semitransparencia) == (KnockoutMode.NINGUNO, AlphaMode.TRAMAR)
     assert todos["Camiseta blanca"].knockout is KnockoutMode.BLANCO
     blanca, negra = todos["Una tinta blanca"], todos["Una tinta negra"]
     assert (blanca.knockout, blanca.tinta, blanca.color_tinta) == (KnockoutMode.NEGRO, TintMode.UNICA, (255, 255, 255))
