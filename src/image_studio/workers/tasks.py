@@ -30,9 +30,26 @@ class Tarea(QRunnable):
                 resultado = self.funcion(*self.args)
         except Exception as exc:  # el error se muestra en la interfaz, no se pierde en el hilo
             logging.getLogger("image_studio").exception("Tarea en segundo plano: %s", getattr(self.funcion, "__qualname__", self.funcion))
+            self._soltar()
             self.senales.fallo.emit(f"{type(exc).__name__}: {exc}")
             return
+        self._soltar()
         self.senales.listo.emit(resultado)
+
+    def _soltar(self) -> None:
+        """Suelta la función y sus argumentos (con 48 MP, cientos de MB) en cuanto terminan."""
+        self.funcion, self.args = None, ()
+
+
+def _cerrar(tarea: Tarea, con_avance: bool) -> None:
+    """Desconecta las señales: Qt guarda los lambdas conectados y estos a la tarea, un ciclo que
+    pasa por C++ y que el recolector de Python no ve. Sin esto cada tarea, con lo que capturan sus
+    lambdas, quedaba viva para siempre."""
+    _activas.discard(tarea)
+    tarea.senales.listo.disconnect()
+    tarea.senales.fallo.disconnect()
+    if con_avance:
+        tarea.senales.avance.disconnect()
 
 
 # Referencias vivas hasta que la tarea avisa; sin ellas Python puede destruir las señales antes.
@@ -52,7 +69,8 @@ def ejecutar(
     _activas.add(tarea)
     if al_avanzar is not None:
         tarea.senales.avance.connect(al_avanzar)
-    tarea.senales.listo.connect(lambda resultado: (_activas.discard(tarea), al_terminar(resultado)))
-    tarea.senales.fallo.connect(lambda mensaje: (_activas.discard(tarea), al_fallar(mensaje)))
+    con_avance = al_avanzar is not None
+    tarea.senales.listo.connect(lambda resultado: (_cerrar(tarea, con_avance), al_terminar(resultado)))
+    tarea.senales.fallo.connect(lambda mensaje: (_cerrar(tarea, con_avance), al_fallar(mensaje)))
     (pool or QThreadPool.globalInstance()).start(tarea)
     return tarea

@@ -1,4 +1,7 @@
+import gc
+import logging
 import threading
+import weakref
 
 from image_studio.workers.tasks import ejecutar
 
@@ -43,3 +46,35 @@ def test_reporta_avance_antes_del_resultado(qtbot):
     )
     qtbot.waitUntil(lambda: "listo" in eventos)
     assert eventos == [1, 2, 3, "listo"]
+
+
+class _Grande:
+    """Representa una imagen: solo importa saber si sigue viva."""
+
+
+def _vivo_tras_la_tarea(qtbot, fallar):
+    objeto, hecho = _Grande(), []
+    referencia = weakref.ref(objeto)
+
+    def trabajar(_objeto):
+        if fallar:
+            raise ValueError("malo")
+        return 1
+
+    # Los avisos capturan el objeto, como los de la herramienta capturan la sesión o el documento.
+    ejecutar(trabajar, objeto, al_terminar=lambda _r, _o=objeto: hecho.append(1),
+             al_fallar=lambda _m, _o=objeto: hecho.append(1))
+    del objeto
+    qtbot.waitUntil(lambda: hecho == [1])
+    gc.collect()
+    return referencia() is not None
+
+
+def test_al_terminar_suelta_los_argumentos_y_lo_que_capturan_los_avisos(qtbot):
+    assert not _vivo_tras_la_tarea(qtbot, fallar=False)
+
+
+def test_al_fallar_tambien_los_suelta(qtbot, monkeypatch):
+    # El registro de pytest guarda la excepción, y con ella el objeto; el de la app no la guarda.
+    monkeypatch.setattr(logging.getLogger("image_studio"), "propagate", False)
+    assert not _vivo_tras_la_tarea(qtbot, fallar=True)

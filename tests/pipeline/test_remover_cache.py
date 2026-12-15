@@ -147,3 +147,54 @@ def test_precargar_no_descarga_el_modelo():
     cache = RemoverCache(lambda m, d, p: pytest.fail("no debía cargar"), hardware=SIN_GPU,
                          descargado=lambda modelo: False)
     assert cache.precargar() is None
+
+
+def _cache_para_liberar(creados, inactividad_s=None):
+    return RemoverCache(lambda m, d, p: creados.append((m, d)) or Removedor(m, d), hardware=SIN_GPU,
+                        inactividad_s=inactividad_s)
+
+
+def test_liberar_descarga_el_modelo_y_el_siguiente_recorte_lo_carga():
+    creados = []
+    cache = _cache_para_liberar(creados)
+    cache.run(_doc(), PipelineSettings())
+    assert cache.cargado and cache.liberar() and not cache.cargado
+    cache.run(_doc(), PipelineSettings())
+    assert len(creados) == 2 and cache.cargado
+
+
+def test_no_libera_mientras_un_recorte_lo_usa():
+    entro, seguir = threading.Event(), threading.Event()
+
+    class Lento(Removedor):
+        def run(self, doc, ajustes, usar_alfa_existente=False):
+            entro.set()
+            seguir.wait(5)
+            return super().run(doc, ajustes, usar_alfa_existente)
+
+    cache = RemoverCache(lambda m, d, p: Lento(m, d), hardware=SIN_GPU, inactividad_s=None)
+    hilo = threading.Thread(target=cache.run, args=(_doc(), PipelineSettings()))
+    hilo.start()
+    assert entro.wait(5)
+    assert not cache.liberar() and cache.cargado
+    seguir.set()
+    hilo.join(5)
+    assert cache.liberar()
+
+
+def test_se_descarga_solo_tras_el_tiempo_sin_uso():
+    cache = _cache_para_liberar([], inactividad_s=0.05)
+    cache.run(_doc(), PipelineSettings())
+    assert cache.cargado
+    limite = time.monotonic() + 5
+    while cache.cargado and time.monotonic() < limite:
+        time.sleep(0.01)
+    assert not cache.cargado
+
+
+def test_usarlo_reinicia_la_cuenta():
+    cache = _cache_para_liberar([], inactividad_s=0.3)
+    for _ in range(4):
+        cache.run(_doc(), PipelineSettings())
+        time.sleep(0.1)
+    assert cache.cargado

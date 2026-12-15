@@ -15,6 +15,9 @@ from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.settings import PipelineSettings
 from image_studio.tools.edit.panel import EditTool
 
+# Capturado antes de que conftest lo reemplace en cada prueba.
+_PRECARGAR_ORIGINAL = EditTool._precargar_motor
+
 
 class RemovedorFijo:
     def __init__(self):
@@ -218,6 +221,21 @@ def test_e14_aplicar_con_limpieza_de_color(en_modo, qtbot):
     assert not en_modo.hay_pendiente and en_modo.modo == "quitar_fondo"
 
 
+def test_aplicar_una_foto_grande_limpia_el_color_en_segundo_plano(en_modo, qtbot, monkeypatch):
+    monkeypatch.setattr("image_studio.tools.edit.panel.PIXELES_APLICAR_EN_HILO", 1)
+    original = en_modo.sesion.rgb.copy()
+    _quitar(en_modo, qtbot)
+    alfa = en_modo.fondo.alpha.copy()
+    assert en_modo.aplicar()
+    assert en_modo.ocupado and en_modo.sesion.actual.nombre == "Abrir"
+    assert not en_modo.aplicar() and not en_modo.pedir_modo("tono")
+    qtbot.waitUntil(lambda: not en_modo.ocupado, timeout=10000)
+    assert en_modo.sesion.actual.nombre == "Quitar fondo"
+    np.testing.assert_array_equal(en_modo.sesion.alpha, alfa)
+    np.testing.assert_array_equal(en_modo.sesion.rgb, decontaminate(original, alfa))
+    assert not en_modo.hay_pendiente
+
+
 def test_e14_aplicar_sin_limpieza_conserva_el_color(en_modo, qtbot):
     PresetStore().guardar("Crudo", PipelineSettings(limpieza_color=False))
     en_modo.panel_fondo.recargar_presets(PresetStore(), "Crudo")
@@ -336,3 +354,12 @@ def test_la_barra_muestra_el_tiempo_real(qtbot, tmp_path):
     _quitar(tool, qtbot)
     segundos = float(tool.ultimo_mensaje.split(" en ")[1].split(" s")[0])
     assert segundos >= 0.3  # los tiempos internos solo suman 0.01 s
+
+
+def test_entrar_en_fondo_vuelve_a_cargar_el_modelo_descargado(abierta, monkeypatch, qtbot):
+    monkeypatch.setattr(EditTool, "_precargar_motor", _PRECARGAR_ORIGINAL)
+    cache = abierta._cache
+    cache._descargado = lambda modelo: True
+    assert not cache.cargado
+    assert abierta.pedir_modo("quitar_fondo")
+    qtbot.waitUntil(lambda: cache.cargado, timeout=10000)
