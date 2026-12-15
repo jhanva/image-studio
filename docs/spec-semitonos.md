@@ -924,8 +924,89 @@ La caché no cambia de forma: `knockout` ya forma parte de la clave de E3.
 - Detectar el modo automáticamente al abrir una imagen.
 - Choke de la base blanca: es tarea del RIP, que conoce su propia base.
 
-## 12. Siguiente paso
+## 12. Ampliación: proteger el sujeto con IA
+
+Estado: aprobada. Fecha: 2026-12-15.
+
+### 12.1 Motivo
+
+Muchas imágenes llegan aplanadas: el personaje y un resplandor, humo o fondo difuso en una sola
+capa opaca. Sin alfa, **Humo y transparencias** (11) deja todo sólido, y los modos por color traman
+también las zonas oscuras del personaje (pantalones, botas, contornos) porque se parecen a la
+camiseta. El efecto buscado (personaje sólido, efectos en puntos) se logra hoy pintando a mano con
+**Proteger** el contorno de cada personaje, lo que con dragones, pelo o manos lleva mucho tiempo.
+
+Medición con una ilustración aplanada de 750x1118 px (personaje y dragón sobre un resplandor
+difuso, fondo negro), preset **Fondo automático**, 10 in:
+
+| Ajustes | Fondo negro | Resplandor | Personajes |
+|---|---|---|---|
+| Fondo automático | Se elimina | Puntos | Pantalón, botas y partes del dragón tramados |
+| Fondo automático con la máscara de BiRefNet como Proteger | Se elimina | Puntos | Sólidos |
+
+El segmentador de Quitar fondo ya separa al sujeto del fondo y de los efectos difusos: basta con
+usar su máscara como marcas Proteger.
+
+### 12.2 Botón "Proteger sujeto con IA"
+
+En el grupo **Borradores**, un botón **Proteger sujeto con IA** y una casilla **Margen** en mm.
+
+1. Al pulsarlo se segmenta la imagen original (resolución del documento) con BiRefNet general, el
+   modelo de mayor calidad de la app (spec 3.2), sin matting ni limpieza de color: solo hace falta
+   la máscara. Corre en segundo plano con el mismo motor compartido de Quitar fondo (GPU si
+   conviene, respaldo a CPU) y la barra de estado indica que está trabajando; el botón queda
+   deshabilitado mientras tanto.
+2. La máscara se lleva a la resolución de impresión (interpolación lineal) y se umbraliza al 50%.
+3. **Margen** la encoge (negativo) o la expande (positivo) con una erosión o dilatación circular de
+   `|margen| mm` a 300 DPI. Rango de -5 a 5 mm, paso 0.1, por defecto 0. Encoger sirve para que el
+   resplandor pegado al cuerpo también salga en puntos.
+4. **Suma** a las marcas existentes: donde la máscara vale 1 y la marca no es Borrar, la marca pasa
+   a Proteger. Las marcas Borrar se respetan (Borrar gana) y las Proteger previas se conservan.
+5. Es un paso del historial de borradores: Ctrl+Z lo deshace entero y los pinceles (P, E, Q)
+   corrigen el resultado como cualquier trazo. **Limpiar borradores** también lo quita.
+
+La máscara de la IA se guarda en la sesión mientras la imagen no cambie: volver a pulsar el botón
+con otro margen no repite la inferencia. Para probar otro margen se deshace y se pulsa de nuevo.
+Cambiar la imagen del espacio de trabajo (10.5) descarta la máscara guardada; las marcas ya
+pintadas siguen las reglas de 10.5.
+
+No forma parte de los ajustes ni de los presets: como los demás borradores, es propio de cada
+imagen.
+
+Avisos en la barra de estado: al terminar, el modelo y dispositivo usados y la fracción de la
+imagen protegida; si la máscara queda vacía tras el margen, "La IA no encontró un sujeto"; si el
+motor falla, el error, sin cambiar las marcas. Si la imagen cambia mientras la IA trabaja, el
+resultado se descarta.
+
+### 12.3 Cambios en datos, caché e interfaz
+
+| Lugar | Cambio |
+|---|---|
+| `core/halftone/subject.py` | `subject_marks(alfa_ia, forma, margen_px)`: llevar a impresión, umbralizar y aplicar el margen |
+| `halftone_session.py` | `sujeto_ia` guardado por imagen y `proteger_sujeto(mascara)` como un paso del historial |
+| `HalftoneTool` | Recibe el motor compartido (`RemoverCache`) como Editar; botón, margen, tarea en segundo plano y avisos |
+
+La caché de etapas no cambia: las marcas ya forman parte de la clave de E2 y E3.
+
+### 12.4 Criterios de verificación
+
+| Id | Criterio | Cómo se mide |
+|---|---|---|
+| S50 | Máscara a impresión | Una máscara de la IA a resolución del documento produce marcas a la resolución de impresión; con margen 0, un píxel queda protegido si y solo si la máscara interpolada es >= 0.5 |
+| S51 | Margen | Con un disco de radio r mm, margen -m y +m dan discos de radio r - m y r + m (error <= 1 px) |
+| S52 | Suma | Las marcas Borrar previas se conservan y las Proteger previas fuera de la máscara siguen |
+| S53 | Historial | `proteger_sujeto` es un solo paso: deshacer deja las marcas idénticas a las anteriores |
+| S54 | Sin reinferencia | Un segundo uso sobre la misma imagen no llama al motor; cambiar la imagen lo descarta |
+| S55 | Interfaz | Con un motor falso, el botón protege al sujeto, el resultado sale sólido en el sujeto y en puntos fuera, y un fallo del motor deja las marcas iguales y muestra el error |
+
+### 12.5 Excluido
+
+- Proteger automáticamente al abrir la imagen o como ajuste de preset (se eligió el botón).
+- Elegir el modelo: siempre BiRefNet general.
+- Detectar varios sujetos por separado o elegir cuál proteger.
+
+## 13. Siguiente paso
 
 Con la spec aprobada, convertirla en un plan de implementación (`docs/plans/`) con la skill
 `plan`. Las ampliaciones de las secciones 7 (implementada en 0.7.0), 8 (implementada en 0.8.0),
-9 (implementada en 0.9.0), 10 y 11 se planifican aparte.
+9 (implementada en 0.9.0), 10, 11 y 12 se planifican aparte.

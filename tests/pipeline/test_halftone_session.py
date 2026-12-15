@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from image_studio.core.halftone.render import BORRAR, PROTEGER
-from image_studio.core.halftone.settings import HalftoneSettings
+from image_studio.core.halftone.settings import AlphaMode, HalftoneSettings, KnockoutMode
 from image_studio.core.image_io import ImageDoc
 from image_studio.pipeline.halftone_session import HalftoneSession, ModoBorrador
 
@@ -328,3 +328,99 @@ def test_ninguno_un_rectangulo_coincide_con_la_imagen_completa():
     _, todo = sesion.render()
     _, parte = sesion.render((40, 30, 220, 170))
     np.testing.assert_array_equal(parte, todo[30:170, 40:220])
+
+
+class _MotorFalso:
+    """Doble de RemoverCache: devuelve un sujeto fijo y cuenta las llamadas."""
+
+    def __init__(self, alfa):
+        self.alfa = alfa
+        self.llamadas = []
+
+    def run(self, doc, ajustes):
+        from image_studio.pipeline.remove_bg import RemovalResult
+
+        self.llamadas.append(ajustes)
+        return RemovalResult(doc.rgb, self.alfa, None, False, "", dispositivo="falso en CPU")
+
+
+def _sujeto(alto=200, ancho=300):
+    alfa = np.zeros((alto, ancho), np.float32)
+    alfa[50:150, 100:200] = 1.0
+    return alfa
+
+
+def test_detectar_sujeto_usa_birefnet_sin_matting():
+    from image_studio.pipeline.halftone_session import detectar_sujeto
+
+    motor = _MotorFalso(_sujeto())
+    alfa, dispositivo = detectar_sujeto(motor, _doc())
+    ajustes = motor.llamadas[0]
+    assert (ajustes.modelo, ajustes.matting, ajustes.limpieza_color) == ("birefnet", False, False)
+    assert alfa.dtype == np.float32 and dispositivo == "falso en CPU"
+
+
+def test_s52_suma_respeta_borrar_y_conserva_proteger():
+    sesion = HalftoneSession(_doc())
+    assert sesion.forma == (200, 300)
+    sesion.marcas[60:70, 110:120] = BORRAR
+    sesion.marcas[0:10, 0:10] = PROTEGER
+    sesion.sujeto_ia = _sujeto()
+    fraccion = sesion.proteger_sujeto(0.0)
+    assert fraccion == pytest.approx(100 * 100 / (200 * 300))
+    assert (sesion.marcas[60:70, 110:120] == BORRAR).all()
+    assert (sesion.marcas[0:10, 0:10] == PROTEGER).all()
+    dentro = np.zeros((200, 300), bool)
+    dentro[50:150, 100:200] = True
+    dentro[60:70, 110:120] = False
+    assert (sesion.marcas[dentro] == PROTEGER).all()
+    fuera = ~dentro
+    fuera[0:10, 0:10] = False
+    fuera[60:70, 110:120] = False
+    assert not sesion.marcas[fuera].any()
+
+
+def test_s53_un_solo_paso_del_historial():
+    sesion = HalftoneSession(_doc())
+    antes = sesion.marcas.copy()
+    sesion.sujeto_ia = _sujeto()
+    sesion.proteger_sujeto(1.0)
+    assert sesion.marcas.any()
+    sesion.undo()
+    assert np.array_equal(sesion.marcas, antes)
+    assert not sesion.history.puede_deshacer
+
+
+def test_margen_encoge_lo_protegido():
+    sesion = HalftoneSession(_doc())
+    sesion.sujeto_ia = _sujeto()
+    normal = sesion.proteger_sujeto(0.0)
+    sesion.undo()
+    encogido = sesion.proteger_sujeto(-1.0)  # 12 px a 300 DPI
+    assert encogido == pytest.approx((100 - 24) ** 2 / (200 * 300), rel=0.05)
+    assert encogido < normal
+
+
+def test_sujeto_vacio_no_agrega_paso():
+    sesion = HalftoneSession(_doc())
+    sesion.sujeto_ia = np.zeros((200, 300), np.float32)
+    assert sesion.proteger_sujeto(0.0) == 0.0
+    assert not sesion.history.puede_deshacer and not sesion.marcas.any()
+
+
+def test_s54_cambiar_imagen_descarta_la_mascara():
+    sesion = HalftoneSession(_doc())
+    sesion.sujeto_ia = _sujeto()
+    sesion.cambiar_imagen(_doc(), np.eye(3))
+    assert sesion.sujeto_ia is None
+
+
+def test_sujeto_protegido_sale_solido_en_ninguno():
+    alpha = np.full((200, 300), 0.3, np.float32)
+    sesion = HalftoneSession(_doc(alpha=alpha), HalftoneSettings(knockout=KnockoutMode.NINGUNO, semitransparencia=AlphaMode.TRAMAR))
+    sesion.sujeto_ia = _sujeto()
+    sesion.proteger_sujeto(0.0)
+    _, salida = sesion.render()
+    assert (salida[50:150, 100:200, 3] == 255).all()
+    fuera = salida[:, :90, 3]
+    assert 0.1 < (fuera > 0).mean() < 0.6
