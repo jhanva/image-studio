@@ -19,6 +19,19 @@ from image_studio.ui.main_window import MainWindow
 from image_studio.ui.tema import aplicar_tema
 from image_studio.workers.tasks import ejecutar
 
+PREPARANDO_MOTOR = "Preparando el motor (la primera vez puede tardar un minuto)..."
+
+
+def motor_listo(ventana: MainWindow, segundos: float) -> None:
+    """Avisa que el motor está listo solo si la barra sigue con el mensaje de preparación.
+
+    El motor tarda hasta un minuto en prepararse; si mientras tanto una herramienta mostró un aviso
+    propio (por ejemplo, el resultado de Proteger sujeto con IA), ese aviso es más reciente y queda.
+    """
+    if ventana.statusBar().currentMessage() == PREPARANDO_MOTOR:
+        ventana.statusBar().showMessage(f"Motor listo ({segundos:.0f} s)")
+
+
 def crear_herramientas(cache: RemoverCache, presets: PresetStore | None = None) -> list[Tool]:
     """Editar (dueño del documento), Semitonos y Vectorizar, en el orden de la barra de modos."""
     presets = presets or PresetStore()
@@ -31,10 +44,10 @@ def crear_ventana(rutas: list[str]) -> MainWindow:
     ventana = MainWindow(*crear_herramientas(cache))
     eleccion = choose("auto", cache.hardware)
     ventana.mostrar_equipo(f"{cache.hardware.describir()} | automático: {eleccion.descripcion}")
-    ventana.statusBar().showMessage("Preparando el motor (la primera vez puede tardar un minuto)...")
+    ventana.statusBar().showMessage(PREPARANDO_MOTOR)
     ejecutar(
         prepare_engines,
-        al_terminar=lambda segundos: ventana.statusBar().showMessage(f"Motor listo ({segundos:.0f} s)"),
+        al_terminar=lambda segundos: motor_listo(ventana, segundos),
         al_fallar=lambda mensaje: ventana.statusBar().showMessage(f"Error al preparar el motor: {mensaje}"),
     )
     if rutas:
