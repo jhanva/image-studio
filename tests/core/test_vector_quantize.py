@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import pytest
 
 from image_studio.core.vector.quantize import apply_palette, clean, kmeans_lab, posterization_warning
 
@@ -80,3 +81,22 @@ def test_pedir_mas_colores_no_crea_capas_de_borde():
     paleta, indices, _ = kmeans_lab(suave, np.ones((300, 300), bool), 6)
     # Solo los tres colores reales: los píxeles de borde se reparten entre ellos.
     assert len(paleta) == 3, paleta
+
+
+def test_asignar_por_bloques_coincide_con_una_sola_pasada(monkeypatch):
+    from image_studio.core.vector import quantize
+
+    rng = np.random.default_rng(3)
+    lab = rng.uniform(0, 100, (97, 61, 3)).astype(np.float32)
+    visible = rng.random((97, 61)) > 0.2
+    centros = rng.uniform(0, 100, (9, 3)).astype(np.float32)
+    puntos = lab[visible]
+    d2 = ((puntos[:, None, :] - centros[None]) ** 2).sum(2)
+    esperado = np.full(visible.shape, -1, np.int16)
+    esperado[visible] = d2.argmin(1)
+    monkeypatch.setattr(quantize, "_PUNTOS_BLOQUE", 500)  # varios bloques de 8 filas
+    indices, error = quantize._asignar(lab, centros, visible)
+    np.testing.assert_array_equal(indices, esperado)
+    assert error == pytest.approx(float(np.sqrt(d2.min(1)).mean()), rel=1e-5)
+    vacio, cero = quantize._asignar(lab, centros, np.zeros_like(visible))
+    assert (vacio == -1).all() and cero == 0.0

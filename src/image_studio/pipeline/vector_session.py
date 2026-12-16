@@ -7,16 +7,19 @@ se guarda si su generación sigue siendo la actual.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from image_studio.core.export import ExportSettings, save
+from image_studio.core.color import a_srgb
+from image_studio.core.edit.resize import remuestrear_premultiplicado
+from image_studio.core.export import ExportSettings, guardar_atomico, ruta_definitiva, save
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.settings import HalftoneSettings
 from image_studio.core.image_io import ImageDoc
+from image_studio.core.memoria import exigir
 from image_studio.core.vector.quantize import (
     Color,
     apply_palette,
@@ -64,8 +67,7 @@ class VectorSession(SesionPorEtapas):
         if alto * ancho > MAX_PIXELES_TRAZADO:
             escala = math.sqrt(MAX_PIXELES_TRAZADO / (alto * ancho))
             tamano = (max(1, int(ancho * escala)), max(1, int(alto * escala)))
-            rgb = cv2.resize(rgb, tamano, interpolation=cv2.INTER_LANCZOS4)
-            alpha = np.clip(cv2.resize(alpha, tamano, interpolation=cv2.INTER_LANCZOS4), 0.0, 1.0)
+            rgb, alpha = remuestrear_premultiplicado(rgb, alpha, tamano, cv2.INTER_LANCZOS4)
         self.rgb, self.alpha = rgb, alpha
 
     @property
@@ -89,6 +91,10 @@ class VectorSession(SesionPorEtapas):
         if origen != destino:
             self._fusiones[int(origen)] = int(destino)
         return self.nueva_generacion()
+
+    @property
+    def paleta_editada(self) -> bool:
+        return bool(self._reemplazos or self._fusiones)
 
     def base_de(self, mostrado: int) -> int:
         """Índice en la paleta base del color `mostrado` de la paleta compacta del último resultado."""
@@ -126,11 +132,8 @@ class VectorSession(SesionPorEtapas):
         if not self._vigente(generacion):
             return None
         clave_cuant = (clave_limpieza, ajustes.colores)
-        paleta, indices, error = self._cache(
-            "cuantizacion",
-            clave_cuant,
-            lambda: kmeans_lab(rgb, visible, ajustes.colores, fondo=fondo),
-            generacion,
+        paleta, indices, error, aviso = self._cache(
+            "cuantizacion", clave_cuant, lambda: self._cuantizar(rgb, visible, ajustes.colores, fondo), generacion
         )
         if not self._vigente(generacion):
             return None
@@ -142,8 +145,14 @@ class VectorSession(SesionPorEtapas):
         capas = self._cache("trazado", clave_trazado, lambda: trace(indices_p, paleta_p, ajustes), generacion)
         if not self._vigente(generacion):
             return None
-        aviso = posterization_warning(rgb, visible, error)
         return VectorResult(capas, paleta_p, indices_p, error, aviso)
+
+    @staticmethod
+    def _cuantizar(rgb: np.ndarray, visible: np.ndarray, colores: int, fondo: Color | None):
+        """Paleta, índices, error y el aviso de posterización, que depende de lo mismo: se guarda
+        con la cuantización en vez de rehacerse en cada edición de la paleta o del trazado."""
+        paleta, indices, error = kmeans_lab(rgb, visible, colores, fondo=fondo)
+        return paleta, indices, error, posterization_warning(rgb, visible, error)
 
     # --- vista y exportación ---
 
@@ -153,16 +162,28 @@ class VectorSession(SesionPorEtapas):
         alto_px = max(1, round(ancho_px * alto / ancho))
         return ancho_px, alto_px
 
-    def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
-        resultado = self.calcular()
+    def render_impresion(self, ancho_pulgadas: float, resultado: VectorResult | None = None) -> np.ndarray:
+        """RGBA del vector al ancho de impresión, a 300 DPI. Avisa antes si no cabe en memoria."""
+        resultado = resultado or self.calcular()
         ancho_px, alto_px = self.tamano_impresion(ancho_pulgadas)
-        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
-        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI))
+        # RGBA, la máscara de cada capa y la copia que hace el PNG.
+        exigir(ancho_px * alto_px * 10, f"dibujar el vector a {ancho_pulgadas * 2.54:.1f} cm ({ancho_px}x{alto_px} px)")
+        return render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
 
-    def export_svg(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+    def export_png(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
+        imagen = self.render_impresion(ancho_pulgadas)
+        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI), self.doc.icc_profile, cancelado)
+
+    def export_svg(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
         resultado = self.calcular()
         alto, ancho = self.forma
-        destino = Path(ruta).with_suffix(".svg")
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(to_svg(resultado.capas, ancho, alto, ancho_pulgadas), encoding="utf-8")
-        return destino
+        # SVG no lleva perfil de color: sus colores se leen como sRGB. Con un perfil RGB distinto
+        # (Adobe RGB, por ejemplo) se convierten, para que se vean como el PNG con su perfil.
+        capas = resultado.capas
+        if self.doc.icc_profile:
+            colores = a_srgb(np.array([c.color for c in capas], np.uint8).reshape(-1, 3), self.doc.icc_profile)
+            capas = [replace(c, color=tuple(int(v) for v in col)) for c, col in zip(capas, colores)]
+        texto = to_svg(capas, ancho, alto, ancho_pulgadas)
+        return guardar_atomico(
+            ruta_definitiva(ruta, "svg"), lambda temporal: temporal.write_text(texto, encoding="utf-8"), cancelado
+        )

@@ -145,3 +145,64 @@ def test_informe_de_semitransparentes():
 def test_rangos_de_dtf(cambio):
     with pytest.raises(ValueError):
         ExportSettings(**cambio)
+
+
+# --- ruta definitiva y guardado atómico ---
+
+
+@pytest.mark.parametrize(
+    ("pedida", "formato", "esperada"),
+    [
+        ("foto.png", "png", "foto.png"),
+        ("foto.PNG", "png", "foto.PNG"),
+        ("foto.jpeg", "jpg", "foto.jpeg"),
+        ("foto.webp", "png", "foto.png"),
+        ("foto", "png", "foto.png"),
+        ("diseño.v2", "png", "diseño.v2.png"),
+        ("logo.final", "svg", "logo.final.svg"),
+        ("logo.png", "svg", "logo.svg"),
+    ],
+)
+def test_ruta_definitiva(tmp_path, pedida, formato, esperada):
+    from image_studio.core.export import ruta_definitiva
+
+    assert ruta_definitiva(tmp_path / pedida, formato) == tmp_path / esperada
+
+
+def test_un_fallo_al_escribir_deja_el_archivo_anterior_intacto(tmp_path):
+    from image_studio.core.export import guardar_atomico
+
+    destino = tmp_path / "salida.png"
+    destino.write_bytes(b"anterior")
+
+    def escribir_a_medias(temporal):
+        temporal.write_bytes(b"a medi")
+        raise OSError(28, "No space left on device")
+
+    with pytest.raises(OSError):
+        guardar_atomico(destino, escribir_a_medias)
+    assert destino.read_bytes() == b"anterior"
+    assert list(tmp_path.iterdir()) == [destino]  # sin temporales
+
+
+def test_cancelar_antes_de_reemplazar_no_toca_el_destino(tmp_path):
+    from image_studio.core.export import ExportacionCancelada, guardar_atomico
+
+    destino = tmp_path / "salida.png"
+    destino.write_bytes(b"anterior")
+    with pytest.raises(ExportacionCancelada):
+        guardar_atomico(destino, lambda t: t.write_bytes(b"nuevo"), cancelado=lambda: True)
+    assert destino.read_bytes() == b"anterior" and list(tmp_path.iterdir()) == [destino]
+
+
+def test_save_reemplaza_el_archivo_completo(tmp_path):
+    destino = tmp_path / "salida.png"
+    destino.write_bytes(b"viejo")
+    ruta = save(compose(*_rojo_con_cuadro(), ExportSettings()), destino, ExportSettings())
+    assert ruta == destino and Image.open(ruta).size == (10, 10)
+    assert list(tmp_path.iterdir()) == [destino]
+
+
+def test_save_respeta_jpeg(tmp_path):
+    ruta = save(compose(*_rojo_con_cuadro(), ExportSettings(formato="jpg")), tmp_path / "a.jpeg", ExportSettings(formato="jpg"))
+    assert ruta.name == "a.jpeg" and Image.open(ruta).format == "JPEG"

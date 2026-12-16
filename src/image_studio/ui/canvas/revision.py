@@ -2,7 +2,8 @@
 
 Solo cambian la vista: una capa resalta los píxeles encontrados y la barra de estado dice qué
 hay. La herramienta da los datos con `fuente_halo` y `fuente_finos` y llama a `refrescar`
-cuando su imagen cambia.
+cuando su imagen cambia. Desde PIXELES_EN_HILO la revisión corre en otro hilo (al tamaño de
+impresión puede tardar segundos) y solo se muestra la del último pedido.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+from shiboken6 import isValid
 from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QImage, QPainter
 from PySide6.QtWidgets import (
@@ -26,13 +28,18 @@ from image_studio.core.revision_dtf import mascara_semitransparente, revisar_fin
 from image_studio.pipeline.preferencias import MINIMO_FINO_RANGO, Preferencias
 from image_studio.ui.canvas.layer import ImageLayer
 from image_studio.ui.tema import AVISO, HUECO_FINO, TRAZO_FINO, icono
+from image_studio.workers.tasks import ejecutar
 
 Z_REVISION = 4  # sobre la imagen, bajo el cursor del pincel y los rótulos
 FONDO_HALO = QColor(12, 12, 14)
 
+PIXELES_EN_HILO = 4_000_000
+
 # Datos de la imagen revisada: alfa (None si es opaca), forma (alto, ancho) y, para finos, DPI.
+# El alfa puede ser una función que lo calcula: se llama donde corre la revisión (otro hilo si la
+# imagen es grande), así que dibujar a tamaño de impresión no congela la ventana.
 FuenteHalo = Callable[[], "tuple[np.ndarray | None, tuple[int, int]] | None"]
-FuenteFinos = Callable[[], "tuple[np.ndarray | None, tuple[int, int], float] | None"]
+FuenteFinos = Callable[[], "tuple[np.ndarray | Callable | None, tuple[int, int], float] | None"]
 
 
 class CapaRevision(QGraphicsItem):
@@ -72,16 +79,32 @@ class CapaRevision(QGraphicsItem):
         painter.drawImage(zona, self._imagen, fuente)
 
 
-def resaltado(mascaras: list[tuple[np.ndarray, QColor]], forma: tuple[int, int]) -> QImage | None:
-    """Imagen RGBA con cada máscara pintada de su color; None si no hay nada que marcar."""
+def _rgb(color: QColor) -> tuple[int, int, int]:
+    return color.red(), color.green(), color.blue()
+
+
+def datos_resaltado(mascaras: list[tuple[np.ndarray, tuple[int, int, int]]], forma: tuple[int, int]) -> np.ndarray | None:
+    """RGBA uint8 con cada máscara pintada de su color; None si no hay nada que marcar. Sin Qt."""
     if not any(m.any() for m, _ in mascaras):
         return None
     alto, ancho = forma
     datos = np.zeros((alto, ancho, 4), np.uint8)
     for mascara, color in mascaras:
-        datos[mascara] = (color.red(), color.green(), color.blue(), 255)
+        datos[mascara] = (*color, 255)
+    return datos
+
+
+def a_qimage(datos: np.ndarray | None) -> QImage | None:
+    if datos is None:
+        return None
+    alto, ancho = datos.shape[:2]
     imagen = QImage(datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
     return imagen.copy()  # la copia es dueña de sus datos
+
+
+def resaltado(mascaras: list[tuple[np.ndarray, QColor]], forma: tuple[int, int]) -> QImage | None:
+    """Imagen RGBA con cada máscara pintada de su color; None si no hay nada que marcar."""
+    return a_qimage(datos_resaltado([(m, _rgb(c)) for m, c in mascaras], forma))
 
 
 def texto_halo(cantidad: int) -> str:
@@ -119,6 +142,8 @@ class RevisionDtf(QObject):
         self.texto = ""
         self.cantidad_halo = 0
         self.finos = None
+        self.calculando = False
+        self._generacion = 0
         self._fondo_previo: QColor | None = None
         self.capa = CapaRevision(lienzo.capa)
         lienzo.scene().addItem(self.capa)
@@ -190,37 +215,85 @@ class RevisionDtf(QObject):
         self.accion_finos.setChecked(False)
 
     def refrescar(self) -> None:
-        """Recalcula lo marcado con los datos actuales de la herramienta."""
-        mascaras: list[tuple[np.ndarray, QColor]] = []
-        partes: list[str] = []
-        forma = None
-        self.cantidad_halo = 0
-        self.finos = None
+        """Recalcula lo marcado con los datos actuales de la herramienta.
+
+        Con imágenes grandes corre en otro hilo; un pedido nuevo deja sin efecto el anterior.
+        """
+        self._generacion += 1
+        generacion = self._generacion
         halo = self.fuente_halo() if self.accion_halo.isChecked() and self.fuente_halo is not None else None
         finos = self.fuente_finos() if self.accion_finos.isChecked() and self.fuente_finos is not None else None
-        if halo is not None or finos is not None:
+        if halo is None and finos is None:
+            self.calculando = False
+            self._mostrar(generacion, _Revision())
+            return
+        forma = (finos or halo)[1]
+        colores = (_rgb(AVISO), _rgb(TRAZO_FINO), _rgb(HUECO_FINO))
+        minimo = self.minimo_mm
+        if forma[0] * forma[1] < PIXELES_EN_HILO:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            if halo is not None:
-                alpha, forma = halo
-                semi = mascara_semitransparente(alpha, forma)
-                self.cantidad_halo = int(np.count_nonzero(semi))
-                mascaras.append((semi, AVISO))
-                partes.append(texto_halo(self.cantidad_halo))
-            if finos is not None:
-                alpha, forma_finos, dpi = finos
-                if forma is not None and forma_finos != forma:
-                    mascaras.clear()  # el halo y los finos no comparten resolución: se ven los finos
-                forma = forma_finos
-                self.finos = revisar_finos(alpha, dpi, self.minimo_mm, forma)
-                mascaras.append((self.finos.trazos, TRAZO_FINO))
-                mascaras.append((self.finos.huecos, HUECO_FINO))
-                partes.append(texto_finos(self.finos.trazo_min_mm, self.finos.hueco_min_mm, self.minimo_mm))
-        finally:
-            if halo is not None or finos is not None:
+            try:
+                self._mostrar(generacion, revisar(halo, finos, minimo, colores))
+            finally:
                 QApplication.restoreOverrideCursor()
-        self.capa.set_imagen(None if forma is None else resaltado(mascaras, forma))
-        texto = " · ".join(partes)
-        if texto != self.texto or texto:
-            self.texto = texto
-            self.cambio.emit(texto)
+            return
+        self.calculando = True
+        self.cambio.emit("Revisando al tamaño de impresión...")
+        ejecutar(
+            revisar, halo, finos, minimo, colores,
+            al_terminar=lambda resultado: self._mostrar(generacion, resultado),
+            al_fallar=lambda texto: self._fallo(generacion, texto),
+        )
+
+    def _mostrar(self, generacion: int, revision: "_Revision") -> None:
+        if not isValid(self) or generacion != self._generacion:
+            return
+        self.calculando = False
+        self.cantidad_halo = revision.cantidad_halo
+        self.finos = revision.finos
+        self.capa.set_imagen(a_qimage(revision.datos))
+        if revision.texto != self.texto or revision.texto:
+            self.texto = revision.texto
+            self.cambio.emit(revision.texto)
+
+    def _fallo(self, generacion: int, texto: str) -> None:
+        if not isValid(self) or generacion != self._generacion:
+            return
+        self.calculando = False
+        self.cambio.emit(f"Error al revisar: {texto}")
+
+
+class _Revision:
+    """Lo que encontró una revisión: resaltado (RGBA), texto, cantidad de halo y finos."""
+
+    def __init__(self, datos=None, texto: str = "", cantidad_halo: int = 0, finos=None):
+        self.datos, self.texto, self.cantidad_halo, self.finos = datos, texto, cantidad_halo, finos
+
+
+def revisar(halo, finos, minimo_mm: float, colores) -> _Revision:
+    """Halo y finos de los datos de las fuentes; sin Qt, así que puede correr en otro hilo."""
+    color_halo, color_trazo, color_hueco = colores
+    mascaras: list[tuple[np.ndarray, tuple[int, int, int]]] = []
+    partes: list[str] = []
+    forma = None
+    cantidad = 0
+    resultado_finos = None
+    if halo is not None:
+        alpha, forma = halo
+        semi = mascara_semitransparente(alpha, forma)
+        cantidad = int(np.count_nonzero(semi))
+        mascaras.append((semi, color_halo))
+        partes.append(texto_halo(cantidad))
+    if finos is not None:
+        alpha, forma_finos, dpi = finos
+        if callable(alpha):
+            alpha = alpha()
+        if forma is not None and forma_finos != forma:
+            mascaras.clear()  # el halo y los finos no comparten resolución: se ven los finos
+        forma = forma_finos
+        resultado_finos = revisar_finos(alpha, dpi, minimo_mm, forma)
+        mascaras.append((resultado_finos.trazos, color_trazo))
+        mascaras.append((resultado_finos.huecos, color_hueco))
+        partes.append(texto_finos(resultado_finos.trazo_min_mm, resultado_finos.hueco_min_mm, minimo_mm))
+    datos = None if forma is None else datos_resaltado(mascaras, forma)
+    return _Revision(datos, " · ".join(partes), cantidad, resultado_finos)

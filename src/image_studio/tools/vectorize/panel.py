@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from shiboken6 import isValid
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
+from PySide6.QtGui import QAction, QColor, QImage
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -31,30 +31,45 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.core.edit.settings import CM_POR_PULGADA
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.export import describir_tamano, ruta_definitiva
+from image_studio.core.image_io import ImageDoc
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.preferencias import Preferencias
 from image_studio.pipeline.vector_session import VectorSession
-from image_studio.tools.base import Tool, con_iconos
+from image_studio.tools.base import PIXELES_EN_HILO, Tool, con_iconos
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.revision import RevisionDtf
 from image_studio.ui.canvas.view import CanvasView
-from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.qt_image import RgbaBuffer, rgba
 from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
 from image_studio.workers.tasks import ejecutar
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ANCHO_POR_DEFECTO_CM = 25.0
 ANCHO_MAX_CASILLA = 2000.0  # Qt exige un máximo; en la práctica no limita
 MAX_PIXELES_VISTA = 4_000_000
 ESCALA_VISTA_MAX = 4.0
 
 
+def _sesion_con_vista(doc: ImageDoc, ajustes: VectorSettings) -> tuple[VectorSession, float, np.ndarray]:
+    """La sesión, la escala de la vista y el RGBA del original a esa escala, sin Qt (otro hilo).
+
+    La vista se dibuja más grande que la imagen para que se vea la suavidad del vector.
+    """
+    sesion = VectorSession(doc, ajustes)
+    alto, ancho = sesion.forma
+    escala = max(1.0, min(ESCALA_VISTA_MAX, math.sqrt(MAX_PIXELES_VISTA / (alto * ancho))))
+    tamano = (round(ancho * escala), round(alto * escala))
+    rgb_v = cv2.resize(sesion.rgb, tamano, interpolation=cv2.INTER_NEAREST)
+    alpha_v = cv2.resize(sesion.alpha, tamano, interpolation=cv2.INTER_NEAREST)
+    return sesion, escala, rgba(rgb_v, alpha_v)
+
+
 class VectorizeTool(Tool):
     id = "vectorizar"
     nombre = "Vectorizar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+    titulo_abrir = "Abrir logo"
 
     def __init__(self, parent=None, preferencias: Preferencias | None = None):
         super().__init__(parent)
@@ -68,6 +83,8 @@ class VectorizeTool(Tool):
         self.generacion_vista = -1
         self.escala_vista = 1.0
         self._cargando = False
+        # Reemplazos o fusiones de la paleta hechos desde que se abrió la imagen o se exportó.
+        self._paleta_sin_exportar = False
         # Sin cálculo parcial: cada cambio calcula todo y, si llegan varios, solo el último (spec 9.2).
         self._vivo = CalculoEnVivo(self._lanzar, None, parent=self)
 
@@ -96,14 +113,6 @@ class VectorizeTool(Tool):
         self.informar("Abre un logo o arte plano (Ctrl+O) o arrástralo aquí")
 
     # Interfaz
-
-    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
-        accion = QAction(texto, self)
-        accion.setShortcuts([QKeySequence(a) for a in atajos])
-        accion.setCheckable(marcable)
-        accion.triggered.connect(funcion)
-        self.addAction(accion)
-        return accion
 
     def _deslizador(self, *args, **kwargs) -> Deslizador:
         control = Deslizador(*args, **kwargs)
@@ -199,6 +208,7 @@ class VectorizeTool(Tool):
         self.accion_fondo = self._accion("Color de fondo...", [], lambda *_: self._elegir_fondo())
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
+        self.accion_cancelar = self._accion("Cancelar", ["Esc"], lambda *_: self.cancelar_trabajo())
         self.barra.setMovable(False)
         for accion in (self.accion_abrir, self.accion_exportar_svg, self.accion_exportar_png):
             self.barra.addAction(accion)
@@ -251,18 +261,21 @@ class VectorizeTool(Tool):
         if self.sesion is None:
             return
         self.sesion.reemplazar(self.sesion.base_de(indice), color)
+        self._paleta_sin_exportar = True
         self._vivo.cambio()
 
     def fusionar_colores(self, origen: int, destino: int) -> None:
         if self.sesion is None or origen == destino:
             return
         self.sesion.fusionar(self.sesion.base_de(origen), self.sesion.base_de(destino))
+        self._paleta_sin_exportar = True
         self._vivo.cambio()
 
     def restablecer_paleta(self) -> None:
         if self.sesion is None:
             return
         self.sesion.restablecer_paleta()
+        self._paleta_sin_exportar = False
         self._vivo.cambio()
 
     def _reemplazar_dialogo(self) -> None:
@@ -300,26 +313,31 @@ class VectorizeTool(Tool):
 
     # Abrir
 
-    def abrir(self, ruta: str | Path) -> bool:
-        try:
-            doc = load_image(ruta)
-        except ImageLoadError as exc:
-            self.informar(str(exc))
-            return False
-        return self.abrir_documento(doc)
-
     def abrir_documento(self, doc: ImageDoc) -> bool:
+        """Abre la imagen; desde PIXELES_EN_HILO la reducción a la resolución de trazado corre en
+        otro hilo y la imagen anterior se suelta antes."""
         self._vivo.detener()
-        self.sesion = VectorSession(doc, self.ajustes_actuales())
-        alto, ancho = self.sesion.forma
-        # La vista se renderiza más grande que la imagen para que se vea la suavidad del vector.
-        self.escala_vista = max(1.0, min(ESCALA_VISTA_MAX, math.sqrt(MAX_PIXELES_VISTA / (alto * ancho))))
-        ancho_v, alto_v = round(ancho * self.escala_vista), round(alto * self.escala_vista)
+        self.descartar_trabajo()
+        ajustes = self.ajustes_actuales()
+        if doc.size[0] * doc.size[1] < PIXELES_EN_HILO:
+            self._instalar_sesion(*_sesion_con_vista(doc, ajustes))
+            return True
+        self.liberar_documento()
+        self.en_segundo_plano(
+            f"Preparando {doc.path.name} para Vectorizar...", _sesion_con_vista, doc, ajustes,
+            al_terminar=lambda resultado: self._instalar_sesion(*resultado),
+        )
+        return True
+
+    def _instalar_sesion(self, sesion: VectorSession, escala: float, antes: np.ndarray) -> None:
+        doc = sesion.doc
+        self.sesion = sesion
+        self._paleta_sin_exportar = False
+        self.escala_vista = escala
+        alto_v, ancho_v = antes.shape[:2]
         self._datos = np.zeros((alto_v, ancho_v, 4), np.uint8)
         self._vista = QImage(self._datos.data, ancho_v, alto_v, ancho_v * 4, QImage.Format.Format_RGBA8888)
-        rgb_v = cv2.resize(self.sesion.rgb, (ancho_v, alto_v), interpolation=cv2.INTER_NEAREST)
-        alpha_v = cv2.resize(self.sesion.alpha, (ancho_v, alto_v), interpolation=cv2.INTER_NEAREST)
-        self._antes = RgbaBuffer(rgb_v, alpha_v)
+        self._antes = RgbaBuffer(None, None, antes)
         self.lienzo.set_images(self._vista, self._antes.imagen)
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
@@ -329,21 +347,6 @@ class VectorizeTool(Tool):
         self._actualizar_pixeles()
         self._actualizar_estado()
         self._vivo.cambio()
-        return True
-
-    def _abrir_dialogo(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir logo", "", FILTRO_IMAGENES)
-        if ruta:
-            self.abrir(Path(ruta))
-
-    def dragEnterEvent(self, evento) -> None:
-        if evento.mimeData().hasUrls():
-            evento.acceptProposedAction()
-
-    def dropEvent(self, evento) -> None:
-        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
-        if rutas:
-            self.abrir(rutas[0])
 
     # Cálculo en segundo plano
 
@@ -401,16 +404,24 @@ class VectorizeTool(Tool):
     # Vista
 
     def _datos_finos(self):
-        """El resultado dibujado al ancho de impresión elegido, a 300 DPI (spec 12.5)."""
+        """El resultado dibujado al ancho de impresión elegido, a 300 DPI (spec 12.5).
+
+        El alfa se entrega como función: dibujar a tamaño de impresión es lo caro, y la revisión
+        la llama en otro hilo cuando la imagen es grande.
+        """
         if self.sesion is None or self.generacion_vista < 0:
             return None
-        resultado = self.sesion.calcular()
-        if resultado is None:
-            return None
-        ancho_px, alto_px = self.sesion.tamano_impresion(self.ancho_pulgadas)
-        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.sesion.forma[1])
-        dpi = ancho_px / self.ancho_pulgadas
-        return imagen[..., 3].astype(np.float32) / 255.0, (alto_px, ancho_px), dpi
+        sesion, ancho_pulgadas = self.sesion, self.ancho_pulgadas
+        ancho_px, alto_px = sesion.tamano_impresion(ancho_pulgadas)
+
+        def alfa():
+            resultado = sesion.calcular()
+            if resultado is None:
+                return None
+            imagen = sesion.render_impresion(ancho_pulgadas, resultado)
+            return imagen[..., 3].astype(np.float32) / 255.0
+
+        return alfa, (alto_px, ancho_px), ancho_px / ancho_pulgadas
 
     def _refrescar_revision(self) -> None:
         if self.revision.activa:
@@ -428,20 +439,53 @@ class VectorizeTool(Tool):
     def exportar_svg_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
+        ruta = self.confirmar_ruta(ruta, "svg")
+        if ruta is None:
+            return None
         destino = self.escribir_archivo(ruta, lambda: self.sesion.export_svg(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
-        self.informar(f"SVG guardado: {destino}")
+        self._paleta_sin_exportar = False
+        self.informar(f"SVG guardado: {destino} ({self._tamano_exportado('svg')})")
         return destino
 
     def exportar_png_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
+        ruta = self.confirmar_ruta(ruta, "png")
+        if ruta is None:
+            return None
         destino = self.escribir_archivo(ruta, lambda: self.sesion.export_png(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
-        self.informar(f"PNG guardado a 300 DPI: {destino}")
+        self._paleta_sin_exportar = False
+        self.informar(f"PNG guardado: {destino} ({self._tamano_exportado('png')})")
         return destino
+
+    def exportar_en_segundo_plano(self, ruta: str | Path) -> bool:
+        """SVG o PNG según la extensión, calculado y escrito en otro hilo; Esc cancela."""
+        if self.sesion is None or self.ocupado:
+            return False
+        formato = "png" if Path(ruta).suffix.lower() == ".png" else "svg"
+        ruta = self.confirmar_ruta(ruta, formato)
+        if ruta is None:
+            return False
+        sesion, ancho_pulgadas = self.sesion, self.ancho_pulgadas
+
+        def escribir(cancelado, reportar):
+            reportar("dibujando")
+            if formato == "png":
+                return sesion.export_png(ruta, ancho_pulgadas, cancelado)
+            return sesion.export_svg(ruta, ancho_pulgadas, cancelado)
+
+        tamano = self._tamano_exportado(formato)
+
+        def exportado(destino: Path) -> None:
+            self._paleta_sin_exportar = False
+            self.informar(f"{formato.upper()} guardado: {destino} ({tamano})")
+
+        self.exportar_en_hilo(ruta, escribir, exportado)
+        return True
 
     def _exportar_svg_dialogo(self) -> None:
         if self.sesion is None or not self._resolucion_ok():
@@ -449,7 +493,7 @@ class VectorizeTool(Tool):
         sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar SVG", sugerido, "SVG (*.svg)")
         if ruta:
-            self.exportar_svg_en(Path(ruta))
+            self.exportar_en_segundo_plano(ruta_definitiva(ruta, "svg"))
 
     def _exportar_png_dialogo(self) -> None:
         if self.sesion is None or not self._resolucion_ok():
@@ -457,7 +501,16 @@ class VectorizeTool(Tool):
         sugerido = str(self.sesion.doc.path.with_name(self.sesion.doc.path.stem + "-vector.png"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
         if ruta:
-            self.exportar_png_en(Path(ruta))
+            self.exportar_en_segundo_plano(ruta_definitiva(ruta, "png"))
+
+    def _tamano_exportado(self, formato: str) -> str:
+        """Tamaño real: el PNG en píxeles a 300 DPI; el SVG en centímetros (escala sin pérdida)."""
+        ancho_px, alto_px = self.sesion.tamano_impresion(self.ancho_pulgadas)
+        if formato == "png":
+            return describir_tamano(ancho_px, alto_px, 300)
+        alto, ancho = self.sesion.forma
+        cm = self.ancho_pulgadas * 2.54
+        return f"{cm:.2f} x {cm * alto / ancho:.2f} cm"
 
     def _resolucion_ok(self) -> bool:
         """Aviso de baja resolución con la imagen editada al ancho de impresión (spec 12.2)."""
@@ -467,9 +520,12 @@ class VectorizeTool(Tool):
         """SVG o PNG según la extensión (espacio de trabajo, spec 10.4)."""
         if Path(ruta).suffix.lower() == ".png":
             return self.exportar_png_en(Path(ruta))
-        return self.exportar_svg_en(Path(ruta).with_suffix(".svg"))
+        return self.exportar_svg_en(Path(ruta))
 
-    def _exportar_dialogo(self) -> None:
+    def acciones_exportar(self) -> list[QAction]:
+        return [self.accion_exportar_svg, self.accion_exportar_png]
+
+    def exportar_dialogo(self) -> None:
         if self.sesion is None or not self._resolucion_ok():
             return
         sugerido = str(self.sesion.doc.path.with_suffix(".svg"))
@@ -478,10 +534,7 @@ class VectorizeTool(Tool):
         )
         if not ruta:
             return
-        ruta = Path(ruta)
-        if filtro.startswith("PNG") and ruta.suffix.lower() != ".png":
-            ruta = ruta.with_suffix(".png")
-        self.exportar_en(ruta)
+        self.exportar_en_segundo_plano(ruta_definitiva(ruta, "png" if filtro.startswith("PNG") else "svg"))
 
     # Espacio de trabajo (spec 10.3)
 
@@ -510,12 +563,38 @@ class VectorizeTool(Tool):
         self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
 
     def _actualizar_estado(self) -> None:
-        hay = self.sesion is not None
+        hay = self.sesion is not None and not self.ocupado
         lista = hay and self.generacion_vista >= 0
+        # Mientras se prepara o se exporta, los ajustes quedan quietos: lo exportado es lo pedido.
+        self.controles.setEnabled(not self.ocupado)
         for accion in (self.accion_exportar_svg, self.accion_exportar_png):
             accion.setEnabled(lista)
         for boton in (self.boton_reemplazar, self.boton_fusionar, self.boton_restablecer):
             boton.setEnabled(lista)
+
+    def liberar_documento(self) -> None:
+        self.descartar_trabajo()
+        self._vivo.detener()
+        self.sesion = None
+        self._datos = self._vista = self._antes = None
+        self._paleta = np.zeros((0, 3), np.uint8)
+        self._paleta_sin_exportar = False
+        self.generacion_vista = -1
+        self.lienzo.vaciar()
+        self.revision.capa.set_imagen(None)
+        self.lista_paleta.clear()
+        self.aviso.hide()
+        self._actualizar_pixeles()
+        self._actualizar_estado()
+
+    def liberar_caches(self) -> int:
+        return 0 if self.sesion is None else self.sesion.liberar_caches()
+
+    def cambios_sin_exportar(self) -> str | None:
+        """Los reemplazos y fusiones de la paleta se pierden con la imagen (spec 10.4)."""
+        if self.sesion is None or not self._paleta_sin_exportar or not self.sesion.paleta_editada:
+            return None
+        return "la paleta editada de Vectorizar"
 
     def detener(self) -> None:
         self._vivo.detener()

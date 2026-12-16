@@ -9,7 +9,7 @@ cambio nace desde la rama permanente actualizada y entra por pull request.
 
 | Origen | Destino | Integración | Borrar origen |
 |---|---|---|---|
-| `feature/`, `fix/`, `agent/` | `develop` | squash | sí |
+| `feature/`, `fix/`, `docs/` | `develop` | squash | sí |
 | `hotfix/` | `main` | squash | no |
 | `main` tras hotfix | `develop` | merge commit | no aplica |
 | `develop` | `main` | merge commit | nunca |
@@ -17,6 +17,10 @@ cambio nace desde la rama permanente actualizada y entra por pull request.
 Antes de ramificar: `git fetch --prune`, `git checkout develop` y
 `git pull --ff-only`. Una rama desechable solo se elimina cuando su contenido está
 en `develop`.
+
+El prefijo de la rama se elige por la finalidad del cambio: `feature/` para funciones nuevas,
+`fix/` para correcciones y `docs/` para documentación. Se prohíbe el prefijo `agent/` y cualquier
+nombre de asistente en ramas, commits o pull requests.
 
 ## Commits y pull requests
 
@@ -28,7 +32,9 @@ Los commits usan Conventional Commits en español:
 
 Tipos: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`
 y `revert`. La primera línea usa minúsculas, no termina en punto y no supera 72
-caracteres. No se agregan trailers ni atribuciones de asistentes.
+caracteres. Ninguna IA figura como autora, coautora ni colaboradora: no se agregan
+trailers (`Co-Authored-By` u otros) ni atribuciones de asistentes en commits ni en
+pull requests.
 
 Alcances habituales: `core`, `engines`, `pipeline`, `ui`, `tools`, `cli`, `models`,
 `spec`, `repo`.
@@ -37,7 +43,8 @@ Un pull request explica qué cambia, por qué, archivos afectados, pruebas y mod
 tocados. Antes de integrarlo:
 
 1. la rama no tiene conflictos con el destino
-2. `.\.venv\Scripts\python.exe -X utf8 -m pytest` pasa
+2. `.\.venv\Scripts\python.exe -X utf8 -m pytest` pasa (`.\scripts\verificar.ps1` además
+   comprueba que `.venv` coincide con los requirements)
 3. si toca `engines/`, `pipeline/` o modelos, el golden set de calidad pasa sin regresiones
 4. no incluye settings locales, cachés, temporales, modelos descargados ni credenciales
 5. la spec y la documentación reflejan el comportamiento modificado

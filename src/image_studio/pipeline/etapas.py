@@ -14,6 +14,17 @@ from collections.abc import Callable
 from typing import Any
 
 
+def _bytes(valor: Any) -> int:
+    """Bytes de los arreglos de numpy dentro de un valor de caché (arreglo, tupla o dataclass)."""
+    if hasattr(valor, "nbytes"):
+        return int(valor.nbytes)
+    if isinstance(valor, (tuple, list)):
+        return sum(_bytes(v) for v in valor)
+    if hasattr(valor, "__dict__"):
+        return sum(_bytes(v) for v in vars(valor).values())
+    return 0
+
+
 class SesionPorEtapas:
     def __init__(self) -> None:
         self.contadores: Counter[str] = Counter()
@@ -26,6 +37,19 @@ class SesionPorEtapas:
         with self._lock:
             self.generacion += 1
             return self.generacion
+
+    def liberar_caches(self) -> int:
+        """Suelta las etapas guardadas y devuelve los bytes que ocupaban sus arreglos.
+
+        Lo mostrado no cambia; el próximo cálculo vuelve a llenar lo que necesite.
+        """
+        with self._lock:
+            caches, self._caches = self._caches, {}
+        return sum(_bytes(valor) for _, valor in caches.values())
+
+    @property
+    def bytes_en_cache(self) -> int:
+        return sum(_bytes(valor) for _, valor in list(self._caches.values()))
 
     def _vigente(self, generacion: int | None) -> bool:
         return generacion is None or generacion == self.generacion

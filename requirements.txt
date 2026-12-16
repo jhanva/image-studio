@@ -4,5 +4,7 @@ opencv-python-headless==5.0.0.93
 pillow==13.0.0
 pillow-heif==1.8.1
 PyMatting==1.1.16
+# Lo importa engines/ directamente (capa de hilos y caché propia del ejecutable): se fija aparte.
+numba==0.68.0
 onnxruntime-gpu[cuda,cudnn]==1.31.0
 PySide6-Essentials==6.12.0

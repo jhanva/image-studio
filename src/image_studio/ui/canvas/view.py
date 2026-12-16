@@ -110,6 +110,11 @@ class CanvasView(QGraphicsView):
         self.scene().setSceneRect(self.capa.boundingRect())
         self.ajustar()
 
+    def vaciar(self) -> None:
+        """Deja el lienzo sin imagen y suelta las QImage (y los arreglos que las respaldan)."""
+        self.capa.set_images(None, None)
+        self.scene().setSceneRect(QRectF())
+
     def ajustar(self) -> None:
         self.ajustada = True
         if not self.capa.boundingRect().isEmpty():
@@ -129,6 +134,20 @@ class CanvasView(QGraphicsView):
         objetivo = min(max(self.escala * factor, self.ESCALA_MIN), self.ESCALA_MAX)
         relativo = objetivo / self.escala
         self.scale(relativo, relativo)
+
+    def rect_visible(self, forma: tuple[int, int], fraccion: float = 0.6) -> Rect | None:
+        """Rectángulo visible de una imagen (alto, ancho), o None si se ve casi toda.
+
+        Con la imagen casi entera a la vista (más de `fraccion` de su área), calcular un parcial
+        no ahorra nada: las herramientas calculan la imagen completa.
+        """
+        alto, ancho = forma
+        zona = self.mapToScene(self.viewport().rect()).boundingRect()
+        x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
+        x1, y1 = min(ancho, int(zona.right()) + 2), min(alto, int(zona.bottom()) + 2)
+        if x0 >= x1 or y0 >= y1 or (x1 - x0) * (y1 - y0) >= ancho * alto * fraccion:
+            return None
+        return x0, y0, x1, y1
 
     def actualizar(self, rect: Rect) -> None:
         x0, y0, x1, y1 = rect

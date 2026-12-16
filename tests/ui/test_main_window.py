@@ -1,5 +1,6 @@
 """Espacio de trabajo único (spec 10)."""
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -193,7 +194,7 @@ def test_una_imagen_nueva_reinicia_las_marcas(abierta, tmp_path):
 def test_v21_exportar_segun_el_modo(abierta, monkeypatch):
     llamadas = []
     for nombre, herramienta in (("editar", abierta.editar), *abierta.salidas.items()):
-        monkeypatch.setattr(herramienta, "_exportar_dialogo", lambda n=nombre: llamadas.append(n))
+        monkeypatch.setattr(herramienta, "exportar_dialogo", lambda n=nombre: llamadas.append(n))
     abierta.exportar()
     abierta.elegir_modo("semitonos")
     abierta.exportar()
@@ -251,3 +252,156 @@ def test_cerrar_con_cambios_sin_exportar_pregunta(abierta, descartar):
     abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
     assert abierta.close() is descartar
     assert preguntas == ["arte ñ.png"]
+
+
+# --- cambios de las salidas al abrir, pegar o cerrar (spec 10.4) ---
+
+
+def _marcar_semitonos(qtbot, ventana):
+    from PySide6.QtCore import QPointF
+
+    assert ventana.elegir_modo("semitonos")
+    semitonos = ventana.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    semitonos.accion_proteger.trigger()
+    semitonos._trazo_inicio(QPointF(50, 50))
+    semitonos._trazo_fin()
+    return semitonos
+
+
+@pytest.mark.parametrize("descartar", [True, False])
+def test_abrir_otra_imagen_con_marcas_de_semitonos_pregunta(qtbot, abierta, tmp_path, descartar):
+    _marcar_semitonos(qtbot, abierta)
+    preguntas = []
+    abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
+    assert abierta.abrir(_png(tmp_path / "otra.png", 50, 40)) is descartar
+    assert preguntas == ["arte ñ.png"]
+    assert "las marcas de Semitonos" in abierta.editar.ultimo_aviso_descarte
+    assert "la imagen editada" not in abierta.editar.ultimo_aviso_descarte
+    assert (abierta.editar.sesion.doc.path.name == "otra.png") is descartar
+
+
+def test_pegar_con_paleta_editada_pregunta(qtbot, abierta):
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
+
+    assert abierta.elegir_modo("vectorizar")
+    vectorizar = abierta.salidas["vectorizar"]
+    _al_dia(qtbot, vectorizar)
+    vectorizar.reemplazar_color(0, (9, 9, 9))
+    QApplication.clipboard().setImage(QImage(10, 10, QImage.Format.Format_RGB32))
+    preguntas = []
+    abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or False
+    assert not abierta.pegar()
+    assert preguntas == ["arte ñ.png"]
+    assert "la paleta editada de Vectorizar" in abierta.editar.ultimo_aviso_descarte
+
+
+def test_cerrar_con_marcas_exportadas_no_pregunta(qtbot, abierta, tmp_path):
+    semitonos = _marcar_semitonos(qtbot, abierta)
+    assert semitonos.exportar_en(tmp_path / "s.png") is not None
+    abierta.editar.responder_descartar = lambda nombre: pytest.fail("no debía preguntar")
+    assert abierta.close()
+
+
+# --- memoria al cambiar de documento ---
+
+
+def test_abrir_otra_imagen_suelta_las_salidas_y_el_documento_anterior(qtbot, abierta, tmp_path):
+    import gc
+    import weakref
+
+    assert abierta.elegir_modo("semitonos")
+    _al_dia(qtbot, abierta.salidas["semitonos"])
+    assert abierta.elegir_modo("vectorizar")
+    _al_dia(qtbot, abierta.salidas["vectorizar"])
+    assert abierta.elegir_modo("recortar")
+    anterior = weakref.ref(abierta.editar.sesion)
+    assert abierta.abrir(_png(tmp_path / "otra.png", 60, 40))
+    assert abierta.salidas["semitonos"].sesion is None and abierta.salidas["vectorizar"].sesion is None
+    assert abierta._origen == {}
+    gc.collect()
+    assert anterior() is None
+
+
+def test_las_salidas_leen_el_documento_sin_copiarlo(qtbot, abierta):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    assert semitonos.sesion.doc.rgb is abierta.editar.sesion.rgb
+    _al_dia(qtbot, semitonos)
+
+
+def test_con_poca_ram_dejar_semitonos_suelta_sus_caches(qtbot, abierta, monkeypatch):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    assert semitonos.sesion.bytes_en_cache > 0
+    monkeypatch.setattr("image_studio.ui.main_window.hay_holgura", lambda necesario: False)
+    assert abierta.elegir_modo("recortar")
+    assert semitonos.sesion.bytes_en_cache == 0
+    assert abierta.elegir_modo("semitonos")
+    semitonos.control_lpi.setValue(30)
+    _al_dia(qtbot, semitonos)
+
+
+# --- trabajo en segundo plano (fase 3) ---
+
+
+def test_abrir_un_archivo_grande_no_bloquea_y_llega_a_recientes(qtbot, ventana, tmp_path):
+    ruta = tmp_path / "grande.png"
+    Image.fromarray(np.full((1800, 2400, 3), 90, np.uint8)).save(ruta, compress_level=1)
+    assert ventana.abrir(ruta)
+    assert ventana.editar.ocupado and ventana.editar.sesion is None
+    assert not ventana.accion_abrir.isEnabled()
+    qtbot.waitUntil(lambda: ventana.editar.sesion is not None and not ventana.editar.ocupado, timeout=30000)
+    assert ventana.recientes.lista() == [ruta.resolve()]
+    assert ventana.accion_abrir.isEnabled() and ventana.editar.sesion.forma == (1800, 2400)
+
+
+def test_un_archivo_ilegible_grande_avisa(qtbot, ventana, tmp_path):
+    ruta = tmp_path / "roto.png"
+    Image.fromarray(np.zeros((1800, 2400, 3), np.uint8)).save(ruta, compress_level=1)
+    datos = ruta.read_bytes()
+    ruta.write_bytes(datos[: len(datos) // 2])  # cabecera buena, datos cortados
+    assert ventana.abrir(ruta)
+    qtbot.waitUntil(lambda: not ventana.editar.ocupado, timeout=30000)
+    assert ventana.editar.sesion is None and ventana.recientes.lista() == []
+    assert "roto.png" in ventana.editar.ultimo_mensaje
+
+
+def test_con_una_salida_ocupada_no_se_abre_ni_se_cambia_de_modo(qtbot, abierta, tmp_path):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    semitonos.ocupado = True
+    semitonos.estado_cambio.emit()
+    assert not abierta.accion_abrir.isEnabled() and not abierta.historial.isEnabled()
+    assert not abierta.abrir(_png(tmp_path / "otra.png", 40, 30))
+    assert not abierta.elegir_modo("recortar")
+    assert "Espera a que termine" in abierta.statusBar().currentMessage()
+    semitonos.ocupado = False
+    semitonos.estado_cambio.emit()
+    assert abierta.accion_abrir.isEnabled() and abierta.elegir_modo("recortar")
+
+
+@pytest.mark.parametrize("cancelable", [False, True])
+def test_el_aviso_de_ocupada_promete_esc_solo_si_cancela(qtbot, abierta, tmp_path, cancelable):
+    # Preparar la imagen de un modo no se cancela: el aviso no debe prometer que Esc la cancela.
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    soltar = threading.Event()
+    semitonos.en_segundo_plano("Trabajando...", soltar.wait, 10, al_terminar=lambda _: None,
+                               cancelable=cancelable)
+    try:
+        assert semitonos.cancelable is cancelable
+        assert not abierta.abrir(_png(tmp_path / "otra.png", 40, 30))
+        mensaje = abierta.statusBar().currentMessage()
+        assert mensaje.startswith("Espera a que termine la tarea en curso")
+        assert ("Esc" in mensaje) is cancelable
+        semitonos.accion_cancelar.trigger()  # Esc
+        assert semitonos.ocupado is not cancelable
+    finally:
+        soltar.set()
+    qtbot.waitUntil(lambda: not semitonos.ocupado, timeout=10000)
+    assert not semitonos.cancelable

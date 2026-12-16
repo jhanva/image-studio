@@ -78,3 +78,12 @@ def test_al_fallar_tambien_los_suelta(qtbot, monkeypatch):
     # El registro de pytest guarda la excepción, y con ella el objeto; el de la app no la guarda.
     monkeypatch.setattr(logging.getLogger("image_studio"), "propagate", False)
     assert not _vivo_tras_la_tarea(qtbot, fallar=True)
+
+
+def test_la_falta_de_memoria_se_dice_en_espanol():
+    from image_studio.core.memoria import MemoriaInsuficiente
+    from image_studio.workers.tasks import mensaje_de_error
+
+    assert mensaje_de_error(MemoryError()) == "No hay memoria suficiente para terminar la tarea"
+    assert mensaje_de_error(MemoriaInsuficiente("No hay memoria suficiente para x")) == "No hay memoria suficiente para x"
+    assert mensaje_de_error(ValueError("y")) == "ValueError: y"

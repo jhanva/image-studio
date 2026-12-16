@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -42,8 +42,8 @@ from image_studio.core.edit.settings import (
     Unidad,
     desde_px,
 )
-from image_studio.core.export import ExportSettings
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.export import ExportSettings, describir_tamano
+from image_studio.core.image_io import ImageDoc, ImageLoadError, load_image, tamano_imagen
 from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
@@ -52,7 +52,7 @@ from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.session import EditSession, Pincel
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
-from image_studio.tools.base import Tool, con_iconos
+from image_studio.tools.base import PIXELES_EN_HILO, Tool, con_iconos
 from image_studio.ui.tema import BLANCO, icono
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
 from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
@@ -65,10 +65,9 @@ from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.export_dialog import ExportDialog
 from image_studio.ui.preset_dialog import PresetDialog
-from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays
+from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays, rgba
 from image_studio.workers.tasks import ejecutar
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 300
 PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
 MODOS = ("recortar", "tono", "tamano", "quitar_fondo")
@@ -77,6 +76,7 @@ NOMBRES_MODO = {
 }
 ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
 PIXELES_APLICAR_EN_HILO = 4_000_000
+BYTES_VISTA = 8  # los dos buffers RGBA de la vista (antes y después) por píxel
 """Desde este tamaño, aplicar Quitar fondo calcula la limpieza de color en segundo plano."""
 
 # Pinceles del modo Quitar fondo: nombre, texto, atajo y modo del pincel (None: mover la vista).
@@ -192,12 +192,26 @@ class TonoInteraccion(InteraccionLienzo):
         super().desactivar()
 
 
+def _cargar_para_editar(ruta: Path):
+    """Carga la imagen y prepara lo que Editar necesita para mostrarla, fuera del hilo de la
+    interfaz. Un error de lectura se devuelve (no se lanza) para avisarlo en español."""
+    try:
+        doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
+    except ImageLoadError as exc:
+        return exc
+    antes = rgba(doc.rgb, doc.alpha)
+    return doc, (antes, antes.copy()), detectar_tablero(doc.rgb, doc.alpha)
+
+
 class EditTool(Tool):
     id = "editar"
     nombre = "Editar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+    contexto_atajos = Qt.ShortcutContext.WidgetWithChildrenShortcut
     # El documento cambió: abrir, aplicar o moverse en el historial (espacio de trabajo, spec 10.4).
     documento_cambio = Signal()
+    # Se abrió un archivo de disco (no pegado): la ventana lo agrega a recientes.
+    archivo_abierto = Signal(object)
 
     def __init__(self, cache: RemoverCache | None = None, presets: PresetStore | None = None, matter=None,
                  parent=None, preferencias: Preferencias | None = None):
@@ -226,6 +240,9 @@ class EditTool(Tool):
         self.responder_tablero: Callable[[], bool] | None = None
         # Respuesta a "hay cambios sin exportar": True los descarta. Las pruebas la fijan.
         self.responder_descartar: Callable[[str], bool] | None = None
+        # Cambios de otras herramientas que se pierden con el documento (la ventana lo fija).
+        self.otros_cambios: Callable[[], list[str]] | None = None
+        self.ultimo_aviso_descarte = ""
         # Paso del historial que coincide con lo último exportado (o con lo abierto).
         self._paso_exportado: object | None = None
         self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
@@ -318,20 +335,11 @@ class EditTool(Tool):
 
     # --- interfaz ---
 
-    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
-        accion = QAction(texto, self)
-        accion.setShortcuts([QKeySequence(a) for a in atajos])
-        accion.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        accion.setCheckable(marcable)
-        accion.triggered.connect(funcion)
-        self.addAction(accion)
-        return accion
-
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
         self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar())
         self.accion_pegar.setToolTip("Pegar una imagen del portapapeles (Ctrl+V)")
-        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
+        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self.exportar_dialogo())
         self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
         self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
         self.accion_aplicar = self._accion("Aplicar", ["Return", "Enter"], lambda *_: self.aplicar())
@@ -432,28 +440,56 @@ class EditTool(Tool):
             return False
         if not self.confirmar_descarte():
             return False
-        try:
-            doc = load_image(ruta)
-        except ImageLoadError as exc:
-            self.informar(str(exc))
-            return False
-        return self.abrir_documento(doc)
+        ruta = Path(ruta)
+        tamano = tamano_imagen(ruta)
+        if tamano is None or tamano[0] * tamano[1] < PIXELES_EN_HILO:
+            try:
+                doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
+            except ImageLoadError as exc:
+                self.informar(str(exc))
+                return False
+            if not self.abrir_documento(doc):
+                return False
+            self.archivo_abierto.emit(ruta)
+            return True
+        # Decodificar, preparar la vista y buscar el tablero tardan segundos con 48 MP: otro hilo.
+        self._ocupar(f"Abriendo {ruta.name}...")
+        ejecutar(
+            _cargar_para_editar, ruta,
+            al_terminar=lambda resultado: self._cargado(ruta, resultado),
+            al_fallar=self._tarea_fallida,
+        )
+        return True
 
-    def abrir_documento(self, doc: ImageDoc) -> bool:
+    def _cargado(self, ruta: Path, resultado) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._liberar()
+        if isinstance(resultado, ImageLoadError):
+            self.informar(str(resultado))
+            return
+        doc, vista, tablero = resultado
+        if self.abrir_documento(doc, vista, tablero):
+            self.archivo_abierto.emit(ruta)
+
+    def abrir_documento(self, doc: ImageDoc, vista=None, tablero=False) -> bool:
+        """`vista` (antes y después en RGBA) y `tablero` llegan ya calculados al abrir en segundo
+        plano; `tablero` False significa sin revisar."""
         if self.ocupado:
             self.informar("Espera a que termine la tarea en curso")
             return False
         self._vivo.detener()
         self.sesion = EditDocSession(doc)
         self._paso_exportado = self.sesion.actual
-        self._documento_cambiado(nuevo=True)
+        self._documento_cambiado(nuevo=True, vista=vista)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
-        self._revisar_tablero()
+        self._revisar_tablero(tablero)
         return True
 
-    def _revisar_tablero(self) -> None:
+    def _revisar_tablero(self, tablero=False) -> None:
         """Al abrir o pegar: si el fondo es un tablero dibujado, ofrece quitarlo (spec 12.3)."""
-        tablero = detectar_tablero(self.sesion.rgb, self.sesion.alpha)
+        if tablero is False:
+            tablero = detectar_tablero(self.sesion.rgb, self.sesion.alpha)
         if tablero is None or not (self.responder_tablero or self._preguntar_tablero)():
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -490,36 +526,25 @@ class EditTool(Tool):
         rgb, alfa = qimage_to_arrays(imagen)
         return self.abrir_documento(ImageDoc(Path("portapapeles.png"), rgb, alfa, None, None))
 
-    def _abrir_dialogo(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
-        if ruta:
-            self.abrir(Path(ruta))
-
-    def dragEnterEvent(self, evento) -> None:
-        if evento.mimeData().hasUrls():
-            evento.acceptProposedAction()
-
-    def dropEvent(self, evento) -> None:
-        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
-        if rutas:
-            self.abrir(rutas[0])
-
-    def _documento_cambiado(self, nuevo: bool = False) -> None:
+    def _documento_cambiado(self, nuevo: bool = False, vista=None) -> None:
         """La imagen actual cambió (abrir, aplicar o moverse en el historial): buffers y paneles."""
         forma_anterior = None if self._datos is None else self._datos.shape[:2]
-        self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma)
+        self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma, vista=vista)
         self._reiniciar_modos()
         self._llenar_historial()
         self._actualizar_estado()
         self._refrescar_revision()
         self.documento_cambio.emit()
 
-    def _preparar_buffers(self, ajustar: bool) -> None:
+    def _preparar_buffers(self, ajustar: bool, vista=None) -> None:
+        """`vista` es (antes, después) en RGBA ya preparados en otro hilo; sin ella se calculan."""
         sesion = self.sesion
         alto, ancho = sesion.forma
-        alpha = sesion.alpha if sesion.alpha is not None else np.ones((alto, ancho), np.float32)
-        self._antes = RgbaBuffer(sesion.rgb, alpha)
-        self._datos = self._antes.datos.copy()
+        if vista is None:
+            antes = rgba(sesion.rgb, sesion.alpha)
+            vista = antes, antes.copy()
+        self._antes = RgbaBuffer(None, None, vista[0])
+        self._datos = vista[1]
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
         self._gen_tono += 1
         self._gen_mostrada = self._gen_tono
@@ -593,16 +618,22 @@ class EditTool(Tool):
 
         Devuelve True si se puede seguir (no hay cambios o la persona los descarta).
         """
-        if not self.hay_sin_exportar:
+        if self.sesion is None:
+            return True
+        cambios = ["la imagen editada"] if self.hay_sin_exportar else []
+        if self.otros_cambios is not None:
+            cambios += self.otros_cambios()
+        if not cambios:
             return True
         nombre = self.sesion.doc.path.name
+        self.ultimo_aviso_descarte = (
+            f"{nombre} tiene cambios sin exportar ({', '.join(cambios)}). Si continúas se pierden."
+        )
         return (self.responder_descartar or self._preguntar_descartar)(nombre)
 
     def _preguntar_descartar(self, nombre: str) -> bool:
         caja = QMessageBox(
-            QMessageBox.Icon.Warning, "Cambios sin exportar",
-            f"{nombre} tiene cambios sin exportar. Si continúas se pierden.",
-            parent=self,
+            QMessageBox.Icon.Warning, "Cambios sin exportar", self.ultimo_aviso_descarte, parent=self,
         )
         descartar = caja.addButton("Descartar cambios", QMessageBox.ButtonRole.DestructiveRole)
         caja.setDefaultButton(caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
@@ -874,15 +905,7 @@ class EditTool(Tool):
         panel.fijar_ajustes(ajustes)
 
     def rect_visible(self) -> Rect | None:
-        if self.sesion is None:
-            return None
-        alto, ancho = self.sesion.forma
-        zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
-        x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
-        x1, y1 = min(ancho, int(zona.right()) + 2), min(alto, int(zona.bottom()) + 2)
-        if x0 >= x1 or y0 >= y1 or (x1 - x0) * (y1 - y0) >= ancho * alto * 0.6:
-            return None
-        return x0, y0, x1, y1
+        return None if self.sesion is None else self.lienzo.rect_visible(self.sesion.forma)
 
     @property
     def calculando(self) -> bool:
@@ -967,6 +990,10 @@ class EditTool(Tool):
     def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
         if self.sesion is None or self.ocupado:
             return None
+        ajustes = self.sesion.ajustes_para(ruta, ajustes)
+        ruta = self.confirmar_ruta(ruta, ajustes.formato)
+        if ruta is None:
+            return None
         paso = self.sesion.actual
         destino = self.escribir_archivo(ruta, lambda: self.sesion.exportar(ruta, ajustes))
         if destino is not None:
@@ -977,6 +1004,10 @@ class EditTool(Tool):
         """Como exportar_en, pero escribe en un hilo de trabajo: un WebP sin pérdida de 48 MP
         tarda unos 13 s y la ventana no debe congelarse. Mientras tanto el documento queda ocupado."""
         if self.sesion is None or self.ocupado:
+            return False
+        ajustes = self.sesion.ajustes_para(ruta, ajustes)
+        ruta = self.confirmar_ruta(ruta, ajustes.formato)
+        if ruta is None:
             return False
         sesion, paso = self.sesion, self.sesion.actual
 
@@ -1006,13 +1037,16 @@ class EditTool(Tool):
     def _informar_exportado(self, destino: Path, paso) -> None:
         """El paso exportado deja de contar como cambio sin exportar."""
         self._paso_exportado = paso
-        alto, ancho = paso.rgb.shape[:2]
-        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {paso.dpi:.0f} DPI)"
+        ancho, alto, dpi, formato = self.sesion.ultima_exportacion
+        texto = f"Exportado: {destino.name} ({describir_tamano(ancho, alto, dpi, formato)})"
         if self.sesion.ultimo_conteo_dtf is not None:
             texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
         self.informar(texto)
 
-    def _exportar_dialogo(self) -> None:
+    def acciones_exportar(self) -> list[QAction]:
+        return [self.accion_exportar]
+
+    def exportar_dialogo(self) -> None:
         """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
         if self.sesion is None:
             return
@@ -1115,10 +1149,12 @@ class EditTool(Tool):
         self.ocupado = True
         self.informar(mensaje)
         self._actualizar_estado()
+        self.estado_cambio.emit()
 
     def _liberar(self) -> None:
         self.ocupado = False
         self._actualizar_estado()
+        self.estado_cambio.emit()
 
     def quitar_fondo(self) -> None:
         if self.fondo is None or self.ocupado or self.fondo.trazo_abierto:

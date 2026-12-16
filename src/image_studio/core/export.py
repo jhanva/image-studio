@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -13,6 +16,12 @@ from PIL import Image
 from image_studio.core.mask_ops import content_bbox
 
 FORMATOS_SALIDA = {"png": "PNG", "webp": "WEBP", "jpg": "JPEG"}
+# Extensiones aceptadas por formato; la primera es la que se agrega si falta.
+EXTENSIONES = {"png": (".png",), "webp": (".webp",), "jpg": (".jpg", ".jpeg"), "svg": (".svg",)}
+# Extensiones que se reemplazan (y no se conservan) cuando no coinciden con el formato elegido.
+_EXTENSIONES_CONOCIDAS = frozenset(
+    {".png", ".webp", ".jpg", ".jpeg", ".svg", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".gif"}
+)
 BLANCO = (255, 255, 255)
 DPI_DTF = 300
 _CRUZ = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
@@ -104,11 +113,71 @@ def compose(
     return np.clip(mezcla + 0.5, 0, 255).astype(np.uint8)
 
 
-def save(
-    imagen: np.ndarray, path: str | Path, ajustes: ExportSettings, icc_profile: bytes | None = None
+FORMATOS_SIN_DPI = frozenset({"webp"})
+"""Pillow no escribe la resolución en WebP: quien lo abra no sabrá el tamaño de impresión."""
+
+
+def describir_tamano(ancho: int, alto: int, dpi: float | None, formato: str = "png") -> str:
+    """Tamaño real de lo exportado: píxeles y, si el formato guarda la resolución, centímetros."""
+    texto = f"{ancho}x{alto} px"
+    if formato in FORMATOS_SIN_DPI or not dpi:
+        return texto + (", sin DPI en WebP" if formato in FORMATOS_SIN_DPI else "")
+    return f"{texto}, {ancho / dpi * 2.54:.2f} x {alto / dpi * 2.54:.2f} cm a {dpi:.0f} DPI"
+
+
+class ExportacionCancelada(Exception):
+    """Se pidió cancelar antes de reemplazar el archivo de destino; el destino no cambió."""
+
+
+def ruta_definitiva(ruta: str | Path, formato: str) -> Path:
+    """La ruta que de verdad se escribe para ese formato.
+
+    Si la extensión ya es del formato (`.jpeg` vale para jpg) se respeta. Una extensión de imagen
+    de otro formato se reemplaza; cualquier otra (`diseño.v2`) se conserva y se agrega la del
+    formato, para no pisar otro archivo con un nombre que la persona no eligió.
+    """
+    ruta = Path(ruta)
+    extensiones = EXTENSIONES[formato]
+    sufijo = ruta.suffix.lower()
+    if sufijo in extensiones:
+        return ruta
+    if sufijo in _EXTENSIONES_CONOCIDAS:
+        return ruta.with_suffix(extensiones[0])
+    return ruta.with_name(ruta.name + extensiones[0])
+
+
+def guardar_atomico(
+    destino: str | Path, escribir: Callable[[Path], None], cancelado: Callable[[], bool] | None = None
 ) -> Path:
-    destino = Path(path).with_suffix("." + ajustes.formato)
+    """Escribe con `escribir(temporal)` en la misma carpeta y luego reemplaza el destino.
+
+    Un fallo a mitad de camino (disco lleno, memoria, cierre) nunca deja el destino a medias: o
+    queda el archivo anterior intacto o el nuevo completo. El temporal se borra si algo falla.
+    `cancelado` se consulta justo antes de reemplazar; si devuelve True, el destino no cambia y
+    se lanza ExportacionCancelada.
+    """
+    destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
+    temporal = destino.with_name(f".{destino.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        escribir(temporal)
+        if cancelado is not None and cancelado():
+            raise ExportacionCancelada(destino.name)
+        os.replace(temporal, destino)
+    except BaseException:
+        temporal.unlink(missing_ok=True)
+        raise
+    return destino
+
+
+def save(
+    imagen: np.ndarray,
+    path: str | Path,
+    ajustes: ExportSettings,
+    icc_profile: bytes | None = None,
+    cancelado: Callable[[], bool] | None = None,
+) -> Path:
+    destino = ruta_definitiva(path, ajustes.formato)
     opciones: dict = {}
     if ajustes.dpi:
         opciones["dpi"] = (ajustes.dpi, ajustes.dpi)
@@ -118,8 +187,10 @@ def save(
         opciones["lossless"] = True
     if ajustes.formato == "jpg":
         opciones.update(quality=95, subsampling=0)
-    Image.fromarray(imagen).save(destino, FORMATOS_SALIDA[ajustes.formato], **opciones)
-    return destino
+    pil = Image.fromarray(imagen)
+    return guardar_atomico(
+        destino, lambda temporal: pil.save(temporal, FORMATOS_SALIDA[ajustes.formato], **opciones), cancelado
+    )
 
 
 def _recortar(rgb: np.ndarray, alpha: np.ndarray, margen: int):

@@ -84,6 +84,11 @@ src/image_studio/
 - `core/vector` reutiliza `core/halftone/cleanup.py` para quitar el fondo sólido.
 - `panel` reutiliza `ui.canvas.CanvasView` y `workers.ejecutar`.
 - No hay módulo en `engines/`: el trazado no usa IA ni modelos.
+- La asignación de cada píxel a su color de la paleta mide distancias LAB por bloques de filas
+  (unos 260 000 píxeles por bloque) y no con una matriz de todos los píxeles por todos los
+  colores: con 4 MP y 16 colores, el pico de memoria de la cuantización bajó de 590 a 132 MB con
+  la misma paleta y los mismos índices. El aviso de posterización se guarda con la cuantización
+  y no se rehace al editar la paleta o el trazado.
 
 ### 3.3 Trazado
 
@@ -154,7 +159,7 @@ resultado de generación vieja se descarta, como en Semitonos.
 |---|---|
 | Foto o degradado | Aviso si la imagen tiene más de 64 colores distintos después de la limpieza y el error medio de cuantización es alto: el resultado se verá posterizado |
 | Texto muy pequeño (menos de 10 px de alto) | Quitar manchas y Suavizado pueden borrarlo; la ayuda sugiere bajarlos |
-| Imagen muy grande (más de 4 MP) | Se traza a 4 MP como máximo (Lanczos) para mantener el tiempo; el vector no pierde nitidez al imprimirse |
+| Imagen muy grande (más de 4 MP) | Se traza a 4 MP como máximo (Lanczos con el color premultiplicado por el alfa) para mantener el tiempo; el vector no pierde nitidez al imprimirse |
 | Imagen con alfa | Lo transparente queda fuera de la cuantización y del trazado |
 | Rutas con tildes y ñ | Se cargan y exportan correctamente |
 

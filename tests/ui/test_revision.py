@@ -89,3 +89,23 @@ def test_textos():
     assert texto_halo(0) == "Halo: sin píxeles semitransparentes"
     assert texto_finos(None, None, 0.8) == "Líneas finas: nada bajo 0.8 mm"
     assert texto_finos(0.5, None, 0.8) == "Líneas finas bajo 0.8 mm: trazo más fino 0.50 mm"
+
+
+def test_revision_grande_corre_en_segundo_plano_y_solo_cuenta_la_ultima(revision, qtbot):
+    grande = np.zeros((2100, 2000), np.float32)
+    grande[100:200, 100:300] = 0.5  # 20000 semitransparentes
+    revision.datos = grande
+    revision.accion_halo.setChecked(True)
+    assert revision.calculando
+    revision.datos = _alfa_con_borde_suave()
+    revision.refrescar()  # el pedido nuevo (chico, en el acto) deja sin efecto el anterior
+    assert not revision.calculando and revision.cantidad_halo == 80
+    from PySide6.QtCore import QThreadPool
+
+    QThreadPool.globalInstance().waitForDone(30000)
+    qtbot.wait(50)
+    assert revision.cantidad_halo == 80
+    revision.datos = grande
+    revision.refrescar()
+    qtbot.waitUntil(lambda: not revision.calculando, timeout=30000)
+    assert revision.cantidad_halo == 20000 and revision.capa.imagen.size().toTuple() == (2000, 2100)
