@@ -430,3 +430,32 @@ def test_sujeto_protegido_sale_solido_en_ninguno():
     assert (salida[50:150, 100:200, 3] == 255).all()
     fuera = salida[:, :90, 3]
     assert 0.1 < (fuera > 0).mean() < 0.6
+
+
+# --- fase 4: los parciales no rehacen trabajo de la imagen completa ---
+
+
+def test_un_trazo_no_recalcula_el_alfa_visible_de_toda_la_imagen():
+    sesion = HalftoneSession(_doc())
+    sesion.render()
+    antes = dict(sesion.contadores)
+    sesion.borrador.radio = 6
+    sesion.begin_stroke(120, 60)
+    sesion.move_stroke(140, 70)
+    rect, zona = sesion.render((100, 50, 200, 100))
+    assert sesion.contadores["visible"] == antes["visible"]
+    assert sesion.contadores["visible_parcial"] == antes.get("visible_parcial", 0) + 1
+    assert sesion.contadores["limpieza"] == antes["limpieza"]
+    sesion.end_stroke()
+    _, todo = sesion.render()
+    np.testing.assert_array_equal(zona, todo[50:100, 100:200])
+
+
+def test_la_sonda_no_depende_de_la_cache_completa():
+    sesion = HalftoneSession(_doc())
+    sesion.render()
+    antes = [sesion.sondear(x, y) for x, y in ((0, 0), (100, 60), (200, 120))]
+    sesion.liberar_caches()
+    despues = [sesion.sondear(x, y) for x, y in ((0, 0), (100, 60), (200, 120))]
+    assert despues == antes
+    assert sesion.contadores["visible"] == 1  # solo el del render completo inicial

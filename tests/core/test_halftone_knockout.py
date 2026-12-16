@@ -141,3 +141,16 @@ def test_s16_el_contraste_separa_los_tonos_medios(tinta):
     sin = coverage(grises, BLANCO, 1.0, 1.0, None, tinta)[0]
     con = coverage(grises, BLANCO, 1.0, 1.0, tone_lut(0, 50), tinta)[0]
     assert con[0] - con[1] > sin[0] - sin[1]
+
+
+@pytest.mark.parametrize("forma", [(1, 5), (2, 2), (3, 3), (40, 30), (2, 9)])
+def test_border_pixels_coincide_con_la_mascara_completa(forma):
+    from image_studio.core.halftone.knockout import border_pixels
+
+    rng = np.random.default_rng(sum(forma))
+    rgb = rng.integers(0, 256, (*forma, 3), dtype=np.uint8)
+    alpha = (rng.random(forma) > 0.3).astype(np.float32)
+    alto, ancho = forma
+    marco = np.zeros(forma, bool)
+    marco[0, :] = marco[-1, :] = marco[:, 0] = marco[:, -1] = True
+    np.testing.assert_array_equal(border_pixels(rgb, alpha), rgb[marco & (alpha > 0)])

@@ -193,6 +193,11 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 3. **Calcular en segundo plano**: primero el rectángulo visible del lienzo (más un margen igual a
    bordes limpios) y luego la imagen completa. Un resultado con generación vieja se descarta. El
    cálculo comprueba la generación entre etapas y abandona si quedó vieja.
+   El parcial solo hace trabajo global cuando la etapa lo exige (la limpieza del fondo inunda
+   desde el borde): el alfa visible y la cobertura se calculan en la zona ampliada si su caché no
+   está al día, y el color automático a eliminar lee solo el marco de 1 px. Con 48 MP, un parcial
+   de 1920x1080 durante un trazo de pincel bajó de 273 a 121 ms; el resultado es idéntico al de la
+   imagen completa (pruebas S20 y de fase 4).
 4. **Ver** en modo **Camiseta** (fondo del color de la camiseta, editable, por defecto el color a
    eliminar) o **Transparente** (tablero), con antes/después, zoom y ajuste a la ventana.
 5. **Cuentagotas**: un clic en el lienzo toma el color a eliminar o agrega un color a borrar.
@@ -203,6 +208,9 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
    `HalftoneSettings`, no los trazos.
 8. **Exportar** PNG RGBA con 300 DPI en los metadatos, a la resolución de impresión y sin
    recorte. Si el resultado no tiene ningún píxel con tinta, se avisa antes de guardar.
+   Desde 4 MP se calcula y escribe en otro hilo, con los ajustes del momento del clic; el PNG
+   lleva el perfil de color del documento y se escribe en un temporal que reemplaza al destino
+   al terminar. Esc cancela sin tocar el destino.
 
 ### 3.8 Casos límite
 

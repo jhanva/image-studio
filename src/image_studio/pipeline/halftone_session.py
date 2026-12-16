@@ -348,17 +348,20 @@ class HalftoneSession(SesionPorEtapas):
         )
         self.ultimo_fondo = limpieza.fondo
         clave_visible = (clave_limpieza, v_marcas, ajustes.semitransparencia)
-        visible = self._cache(
-            "visible",
-            clave_visible,
-            lambda: visible_alpha(alpha, limpieza.eliminado, marcas, ajustes.semitransparencia),
-            generacion,
-        )
-        if not self._vigente(generacion):
-            return None
         k = knockout_color(ajustes, rgb, alpha)
         clave_cov = (clave_visible, _clave(ajustes, _COBERTURA), k)
         completo = rect == (0, 0, ancho, alto)
+        guardada = self._guardada("cobertura")
+        con_cache = completo or (guardada is not None and guardada[0] == clave_cov)
+        if con_cache:
+            visible = self._cache(
+                "visible",
+                clave_visible,
+                lambda: visible_alpha(alpha, limpieza.eliminado, marcas, ajustes.semitransparencia),
+                generacion,
+            )
+        if not self._vigente(generacion):
+            return None
         # El paso 8b mira hasta d px alrededor: la salida parcial se calcula sobre un rectángulo
         # ampliado y se recorta, así coincide con la imagen completa.
         d_punto, d_hueco = min_feature_px(ajustes)
@@ -370,21 +373,26 @@ class HalftoneSession(SesionPorEtapas):
         if ajustes.desgaste > 0:
             clave_ruido = ((alto, ancho), ajustes.escala_desgaste_mm, ajustes.semilla)
             ruido = self._cache("ruido", clave_ruido, lambda: wear_noise((alto, ancho), ajustes), generacion)
-        guardada = self._guardada("cobertura")
-        if completo or (guardada is not None and guardada[0] == clave_cov):
+        if con_cache:
             cov = self._cache(
                 "cobertura", clave_cov, lambda: coverage_map(rgb, visible, marcas, ajustes, k, ruido), generacion
             )[zona]
+            visible_zona = visible[zona]
         else:
-            # Vista parcial sin caché: la cobertura solo depende de vecinos a bordes_limpios px.
+            # Vista parcial sin caché: la cobertura solo depende de vecinos a bordes_limpios px, y
+            # el alfa visible es píxel a píxel; los dos se calculan solo en la zona ampliada. Antes
+            # el alfa visible se rehacía en toda la imagen en cada trazo de pincel.
             m = ajustes.bordes_limpios_px + 1
             ex0, ey0, ex1, ey1 = max(0, ax0 - m), max(0, ay0 - m), min(ancho, ax1 + m), min(alto, ay1 + m)
             extendida = (slice(ey0, ey1), slice(ex0, ex1))
+            visible_ext = self._visible_en(extendida, clave_visible, alpha, limpieza, marcas, ajustes)
             cov = coverage_map(
-                rgb[extendida], visible[extendida], marcas[extendida], ajustes, k,
+                rgb[extendida], visible_ext, marcas[extendida], ajustes, k,
                 None if ruido is None else ruido[extendida],
             )
-            cov = cov[ay0 - ey0 : ay1 - ey0, ax0 - ex0 : ax1 - ex0]
+            interior = (slice(ay0 - ey0, ay1 - ey0), slice(ax0 - ex0, ax1 - ex0))
+            cov = cov[interior]
+            visible_zona = visible_ext[interior]
             self.contadores["cobertura_parcial"] += 1
         if not self._vigente(generacion):
             return None
@@ -400,13 +408,21 @@ class HalftoneSession(SesionPorEtapas):
             self.contadores["umbral_parcial"] += 1
         salida = compose_output(
             rgb[zona], cov, umbral, k, restore_strength(ajustes), ink_color(ajustes),
-            visible[zona] > 0, d_punto, d_hueco,
+            visible_zona > 0, d_punto, d_hueco,
         )
         salida = salida[y0 - ay0 : y1 - ay0, x0 - ax0 : x1 - ax0]
         self.contadores["salida"] += 1
         if not self._vigente(generacion):
             return None
         return rect, salida
+
+    def _visible_en(self, zona, clave_visible, alpha, limpieza, marcas, ajustes) -> np.ndarray:
+        """Alfa visible de una zona: del caché si está al día, si no calculado solo ahí."""
+        guardada = self._guardada("visible")
+        if guardada is not None and guardada[0] == clave_visible:
+            return guardada[1][zona]
+        self.contadores["visible_parcial"] += 1
+        return visible_alpha(alpha[zona], limpieza.eliminado[zona], marcas[zona], ajustes.semitransparencia)
 
     def sondear(self, x: int, y: int) -> Sonda | None:
         """Lo que pasa en un píxel (spec 9.8): coincide con la salida completa.
@@ -417,21 +433,28 @@ class HalftoneSession(SesionPorEtapas):
         alto, ancho = self.forma
         if not (0 <= x < ancho and 0 <= y < alto):
             return None
-        _, rgba = self.render((x, y, x + 1, y + 1))
-        ajustes = self.ajustes
-        visible = self._guardada("visible")[1]
-        ruido_guardado = self._guardada("ruido") if ajustes.desgaste > 0 else None
+        ajustes, rgb, alpha, marcas = self.ajustes, self.rgb, self.alpha, self.marcas
+        _, rgba = self.render((x, y, x + 1, y + 1), ajustes=ajustes)
         m = ajustes.bordes_limpios_px + 1
         ex0, ey0, ex1, ey1 = max(0, x - m), max(0, y - m), min(ancho, x + m + 1), min(alto, y + m + 1)
         ventana = (slice(ey0, ey1), slice(ex0, ex1))
-        k = knockout_color(ajustes, self.rgb, self.alpha)
-        ruido = None if ruido_guardado is None else ruido_guardado[1][ventana]
-        cov = coverage_map(self.rgb[ventana], visible[ventana], self.marcas[ventana], ajustes, k, ruido)
+        # El render de 1x1 dejó la limpieza en caché; el alfa visible y la cobertura se miran solo
+        # en la ventana, sin depender de que la imagen completa siga en caché.
+        clave_limpieza = (self._version_imagen, _clave(ajustes, _LIMPIEZA))
+        limpieza = self._cache("limpieza", clave_limpieza, lambda: cleanup_mask(rgb, alpha, ajustes), None)
+        clave_visible = (clave_limpieza, self._version_marcas, ajustes.semitransparencia)
+        visible = self._visible_en(ventana, clave_visible, alpha, limpieza, marcas, ajustes)
+        ruido = None
+        if ajustes.desgaste > 0:
+            clave_ruido = ((alto, ancho), ajustes.escala_desgaste_mm, ajustes.semilla)
+            ruido = self._cache("ruido", clave_ruido, lambda: wear_noise((alto, ancho), ajustes), None)[ventana]
+        k = knockout_color(ajustes, rgb, alpha)
+        cov = coverage_map(rgb[ventana], visible, marcas[ventana], ajustes, k, ruido)
         return Sonda(
-            rgb=tuple(int(c) for c in self.rgb[y, x]),
+            rgb=tuple(int(c) for c in rgb[y, x]),
             cobertura=float(cov[y - ey0, x - ex0]),
             tinta=bool(rgba[0, 0, 3] > 0),
-            visible=bool(visible[y, x] > 0),
+            visible=bool(visible[y - ey0, x - ex0] > 0),
         )
 
     def export(self, ruta: str | Path, cancelado=None) -> Path:
