@@ -476,7 +476,7 @@ el golden set no debe empeorar.
 
 ### Flujo git
 
-Gitflow con `main` (publicado) y `develop` (integración). Ramas `feature/`, `fix/` o `agent/`
+Gitflow con `main` (publicado) y `develop` (integración). Ramas `feature/`, `fix/` o `docs/`
 desde `develop`; PR con squash hacia `develop`; publicación con merge commit `develop` a `main` y
 etiqueta `vX.Y.Z`. Commits en Conventional Commits, en español, sin atribución de asistentes. La
 versión vive solo en `pyproject.toml`.
