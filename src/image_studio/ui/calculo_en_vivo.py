@@ -9,6 +9,8 @@ Reglas:
 
 El panel aporta dos funciones que lanzan el trabajo en segundo plano y llama a `terminado()`
 cuando ese trabajo acaba, haya servido o no. Sin función completa, el parcial es todo el cálculo.
+Si un parcial resultó ser la imagen entera y sigue vigente, el panel llama antes a
+`completo_listo()` y el completo no se repite.
 """
 
 from __future__ import annotations
@@ -59,6 +61,16 @@ class CalculoEnVivo(QObject):
             self._lanzar_parcial()
         elif self._falta_completo and not self.en_gesto and not self._espera.isActive():
             self._espera.start()
+
+    def completo_listo(self) -> None:
+        """El cálculo que acaba cubrió la imagen entera con lo vigente: el completo ya no hace falta.
+
+        Pasa cuando se ve toda la imagen y el parcial es la imagen completa. Un cambio que llegó
+        durante el cálculo sigue pendiente y vuelve a pedir el completo.
+        """
+        if not self._pendiente:
+            self._falta_completo = False
+            self._espera.stop()
 
     def iniciar_gesto(self) -> None:
         self._gestos += 1

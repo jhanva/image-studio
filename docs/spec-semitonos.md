@@ -564,7 +564,8 @@ de espera de los paneles de Semitonos y Vectorizar:
    último (el más reciente gana; los intermedios se descartan).
 3. **La imagen completa** se calcula solo tras 400 ms sin cambios y nunca durante un gesto en
    curso (arrastre de una barra o de una interacción del lienzo). Un cambio la abandona entre
-   etapas, como ya ocurre con la generación (3.7).
+   etapas, como ya ocurre con la generación (3.7). Si se ve toda la imagen, el cálculo del
+   rectángulo visible ya es la imagen completa: si sigue vigente al terminar, no se repite.
 4. Mientras dura un gesto, la barra de estado no muestra tiempos, para no distraer.
 
 Vectorizar no tiene cálculo parcial: usa la regla 2 (el más reciente gana) con la imagen

@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor
 from image_studio.core.halftone.render import BORRAR, PROTEGER
 from image_studio.core.halftone.settings import KnockoutMode, Pattern, TintMode
 from image_studio.pipeline.halftone_presets import HalftonePresetStore
-from image_studio.tools.halftone.panel import HalftoneTool
+from image_studio.tools.halftone.panel import ESPERA_COMPLETO_MS, HalftoneTool
 
 
 def _diseno(ruta, ancho=480, alto=320):
@@ -51,6 +51,16 @@ def test_abrir_muestra_la_vista_previa(abierta):
     assert datos[0, 0, 3] == 0  # el negro de la camiseta se elimina
     assert datos[160, 400, 3] == 255  # el blanco queda sólido
     assert "Vista previa actualizada" in abierta.ultimo_mensaje
+
+
+def test_con_la_imagen_entera_a_la_vista_no_se_calcula_dos_veces(abierta, qtbot):
+    # El parcial de la imagen entera ya dejó la vista al día: el completo de después sobraba.
+    salidas = abierta.sesion.contadores["salida"]
+    abierta.control_lpi.setValue(30)
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    assert abierta.sesion.contadores["salida"] == salidas + 1
+    qtbot.wait(ESPERA_COMPLETO_MS + 300)
+    assert not abierta.calculando and abierta.sesion.contadores["salida"] == salidas + 1
 
 
 def test_mover_un_control_recalcula(abierta, qtbot):

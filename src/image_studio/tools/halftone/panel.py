@@ -571,6 +571,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
             return  # el panel se cerró mientras se calculaba
         mostrado = self._mostrar(sesion, generacion, resultado)
         if mostrado and completo and generacion == sesion.generacion:
+            # Con la imagen entera a la vista el parcial ya fue el cálculo completo: no se repite.
+            self._vivo.completo_listo()
             self.generacion_completa = generacion
             self.ultimo_tiempo_ms = tiempo_ms
             mensaje = f"Vista previa actualizada en {tiempo_ms:.0f} ms"
