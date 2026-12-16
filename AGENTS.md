@@ -3,6 +3,8 @@
 Estas reglas aplican a todo el repositorio desde Claude Code y Codex. El flujo detallado de
 ramas, commits, pull requests y versiones vive en [docs/repo-workflow.md](docs/repo-workflow.md).
 El alcance y el diseño de la app viven en [docs/spec.md](docs/spec.md).
+Para preparar diseños DTF manejando la app (semitonos, proteger texto, verificar el PNG), seguir
+[docs/guia-semitonos-dtf.md](docs/guia-semitonos-dtf.md).
 
 ## Alcance
 

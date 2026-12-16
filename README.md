@@ -251,6 +251,10 @@ Prepara diseños para DTF o sublimación: elimina el color de la camiseta y conv
 semitono los colores cercanos a él, para un tacto más suave y menos tinta. Para usar un recorte,
 se quita el fondo en el modo Fondo y se pasa a **Semitonos**: trama la imagen editada.
 
+La teoría del DTF, qué preset usar en cada caso, cómo proteger el texto y cómo verificar el PNG
+están en la [guía de semitonos para DTF](docs/guia-semitonos-dtf.md), pensada también para
+agentes que manejan la app con control del equipo.
+
 Se abre un diseño, se ajusta con las barras del panel o directamente sobre la imagen, y se
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
 imagen completa cuando se deja de mover.
@@ -274,7 +278,7 @@ plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva su
 | **Ajuste fino** | Descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y punto y hueco mínimos (mm) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
 | **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
-| **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
+| **Impresión** | Ancho en centímetros a 300 DPI, sin máximo (una imagen de más de 76,2 cm se abre a 76,2) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño. **Proteger sujeto con IA** marca con Proteger a los personajes y objetos que detecta BiRefNet, con un margen en mm para encoger o expandir la zona; se suma a las marcas, se deshace con Ctrl+Z y se corrige con los pinceles |
 
 **Modo de tinta.** Con **Color original**, cada punto conserva el color del arte. Con **Tinta
@@ -346,7 +350,7 @@ ampliada para ver la suavidad de las curvas) y se exporta.
 | **Limpieza** | Quitar artefactos de compresión, quitar el fondo sólido, quitarlo también dentro del arte (el interior de letras como O, A o D) y tolerancia |
 | **Colores** | Cantidad; la paleta muestra cada color y su porcentaje. **Reemplazar...** cambia un color, **Fusionar con...** une dos y **Restablecer** vuelve a la paleta detectada |
 | **Trazado** | Suavizado, quitar manchas, esquinas (más alto marca más vértices) y precisión de las curvas |
-| **Impresión** | Ancho en pulgadas para el PNG a 300 DPI (60 MP como máximo) |
+| **Impresión** | Ancho en centímetros para el PNG a 300 DPI, sin máximo |
 
 Pedir más colores de los que tiene el logo no ensucia el resultado: los píxeles de borde
 (mezclas entre colores vecinos o con el fondo) se reparten entre los colores reales. Con texto
@@ -492,7 +496,6 @@ versión vive solo en `pyproject.toml`.
 | Hay GPU NVIDIA pero la app usa CPU | VRAM insuficiente o driver sin CUDA | `image-studio-cli.exe diagnostico` muestra el equipo detectado y el motivo |
 | Quitar fondo es lento | Equipo sin GPU NVIDIA de 8 GB | Usar el modelo rápido (ISNet) |
 | Semitonos muestra patrones raros con la imagen reducida | Moiré de pantalla al ajustar a la ventana | Revisar al 100% (Ctrl+1); la exportación es a resolución completa |
-| Semitonos limita el ancho de impresión | La imagen superaría 60 MP | Reducir el ancho; a 300 DPI equivale a unas 20x30 pulgadas |
 | El resultado de Semitonos no tiene tinta | El color a eliminar coincide con todo el arte | Revisar el color a eliminar; la exportación avisa antes de guardar |
 
 ## Estado y hoja de ruta
