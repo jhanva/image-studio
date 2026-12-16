@@ -113,6 +113,18 @@ def compose(
     return np.clip(mezcla + 0.5, 0, 255).astype(np.uint8)
 
 
+FORMATOS_SIN_DPI = frozenset({"webp"})
+"""Pillow no escribe la resolución en WebP: quien lo abra no sabrá el tamaño de impresión."""
+
+
+def describir_tamano(ancho: int, alto: int, dpi: float | None, formato: str = "png") -> str:
+    """Tamaño real de lo exportado: píxeles y, si el formato guarda la resolución, centímetros."""
+    texto = f"{ancho}x{alto} px"
+    if formato in FORMATOS_SIN_DPI or not dpi:
+        return texto + (", sin DPI en WebP" if formato in FORMATOS_SIN_DPI else "")
+    return f"{texto}, {ancho / dpi * 2.54:.2f} x {alto / dpi * 2.54:.2f} cm a {dpi:.0f} DPI"
+
+
 class ExportacionCancelada(Exception):
     """Se pidió cancelar antes de reemplazar el archivo de destino; el destino no cambió."""
 

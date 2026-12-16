@@ -85,7 +85,7 @@ def test_exportar_semitonos_en_segundo_plano(semitonos, qtbot, tmp_path):
     assert semitonos.ocupado and semitonos.ultimo_mensaje.startswith("Exportando salida.png")
     assert not semitonos.exportar_en_segundo_plano(tmp_path / "otra.png")  # una a la vez
     qtbot.waitUntil(lambda: not semitonos.ocupado, timeout=60000)
-    assert semitonos.ultimo_mensaje == f"Exportado: salida.png ({ANCHO}x{ALTO} a 300 DPI)"
+    assert semitonos.ultimo_mensaje == f"Exportado: salida.png ({ANCHO}x{ALTO} px, 20.32 x 15.24 cm a 300 DPI)"
     with Image.open(destino) as imagen:
         assert imagen.size == (ANCHO, ALTO) and round(imagen.info["dpi"][0]) == 300
 
@@ -176,7 +176,7 @@ def test_abrir_y_exportar_vector_en_segundo_plano(vectorizar, qtbot, tmp_path):
         assert vectorizar.ocupado
         qtbot.waitUntil(lambda: not vectorizar.ocupado, timeout=60000)
         assert (tmp_path / nombre).exists()
-    assert "PNG guardado a 300 DPI" in vectorizar.ultimo_mensaje
+    assert "PNG guardado" in vectorizar.ultimo_mensaje and "cm a 300 DPI" in vectorizar.ultimo_mensaje
 
 
 def test_revisar_finos_grande_en_segundo_plano(vectorizar, qtbot, tmp_path):

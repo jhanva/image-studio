@@ -14,6 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from image_studio.core.edit.resize import remuestrear_premultiplicado
 from image_studio.core.brush import Rect, brush_profile, footprint_rect, huella_en, stroke_points, union
 from image_studio.core.export import ExportSettings, save
 from image_studio.core.halftone.cleanup import CleanupResult, cleanup_mask
@@ -135,9 +136,8 @@ def remuestrear(rgb: np.ndarray, alpha: np.ndarray, pulgadas: float) -> ImagenIm
     pulgadas, (alto, ancho) = forma_impresion((ancho_src, alto_src), pulgadas)
     if (ancho, alto) == (ancho_src, alto_src):
         return ImagenImpresion(pulgadas, rgb, alpha)
-    rgb_r = cv2.resize(rgb, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
-    alfa = cv2.resize(alpha, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
-    return ImagenImpresion(pulgadas, rgb_r, np.clip(alfa, 0.0, 1.0, out=alfa))
+    rgb_r, alfa = remuestrear_premultiplicado(rgb, alpha, (ancho, alto), cv2.INTER_LANCZOS4)
+    return ImagenImpresion(pulgadas, rgb_r, alfa)
 
 
 @dataclass(frozen=True)

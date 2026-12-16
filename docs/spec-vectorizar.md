@@ -159,7 +159,7 @@ resultado de generación vieja se descarta, como en Semitonos.
 |---|---|
 | Foto o degradado | Aviso si la imagen tiene más de 64 colores distintos después de la limpieza y el error medio de cuantización es alto: el resultado se verá posterizado |
 | Texto muy pequeño (menos de 10 px de alto) | Quitar manchas y Suavizado pueden borrarlo; la ayuda sugiere bajarlos |
-| Imagen muy grande (más de 4 MP) | Se traza a 4 MP como máximo (Lanczos) para mantener el tiempo; el vector no pierde nitidez al imprimirse |
+| Imagen muy grande (más de 4 MP) | Se traza a 4 MP como máximo (Lanczos con el color premultiplicado por el alfa) para mantener el tiempo; el vector no pierde nitidez al imprimirse |
 | Imagen con alfa | Lo transparente queda fuera de la cuantización y del trazado |
 | Rutas con tildes y ñ | Se cargan y exportan correctamente |
 

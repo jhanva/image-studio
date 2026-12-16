@@ -79,3 +79,40 @@ def sin_tareas_vivas():
     from PySide6.QtCore import QThreadPool
 
     QThreadPool.globalInstance().waitForDone(30000)
+
+
+def _perfil_rgb(primarios, gamma: float = 2.2, nombre: str = "Prueba RGB amplio") -> bytes:
+    """Perfil ICC v2 RGB mínimo (matriz y curvas), como un Adobe RGB, sin archivos externos."""
+    import struct
+
+    def s15(v):
+        return struct.pack(">i", round(v * 65536))
+
+    def xyz(x, y, z):
+        return b"XYZ " + b"\0" * 4 + s15(x) + s15(y) + s15(z)
+
+    curva = b"curv" + b"\0" * 4 + struct.pack(">IH", 1, round(gamma * 256)) + b"\0\0"
+    texto = nombre.encode("ascii") + b"\0"
+    desc = b"desc" + b"\0" * 4 + struct.pack(">I", len(texto)) + texto + b"\0" * 78
+    tags = [(b"desc", desc), (b"wtpt", xyz(0.9642, 1.0, 0.8249))]
+    tags += [(e, xyz(*p)) for e, p in zip((b"rXYZ", b"gXYZ", b"bXYZ"), primarios)]
+    tags += [(e, curva) for e in (b"rTRC", b"gTRC", b"bTRC")]
+    tags.append((b"cprt", b"text" + b"\0" * 4 + b"libre\0"))
+    tabla, cuerpo = struct.pack(">I", len(tags)), b""
+    inicio = 128 + 4 + 12 * len(tags)
+    for etiqueta, datos in tags:
+        datos += b"\0" * (-len(datos) % 4)
+        tabla += etiqueta + struct.pack(">II", inicio + len(cuerpo), len(datos))
+        cuerpo += datos
+    cabecera = (
+        struct.pack(">I", 128 + len(tabla) + len(cuerpo)) + b"lcms" + bytes([2, 0x10, 0, 0])
+        + b"mntrRGB XYZ " + b"\0" * 12 + b"acspMSFT" + b"\0" * 24 + s15(0.9642) + s15(1.0) + s15(0.8249)
+        + b"\0" * 48
+    )
+    return cabecera + tabla + cuerpo
+
+
+@pytest.fixture
+def perfil_rgb_amplio() -> bytes:
+    """Primarios de Adobe RGB (1998) adaptados a D50: un perfil RGB que no es sRGB."""
+    return _perfil_rgb(((0.6097, 0.3111, 0.0195), (0.2053, 0.6257, 0.0609), (0.1492, 0.0632, 0.7446)))

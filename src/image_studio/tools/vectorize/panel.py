@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.core.edit.settings import CM_POR_PULGADA
-from image_studio.core.export import ruta_definitiva
+from image_studio.core.export import describir_tamano, ruta_definitiva
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
@@ -476,7 +476,7 @@ class VectorizeTool(Tool):
         if destino is None:
             return None
         self._paleta_sin_exportar = False
-        self.informar(f"SVG guardado: {destino}")
+        self.informar(f"SVG guardado: {destino} ({self._tamano_exportado('svg')})")
         return destino
 
     def exportar_png_en(self, ruta: Path) -> Path | None:
@@ -489,7 +489,7 @@ class VectorizeTool(Tool):
         if destino is None:
             return None
         self._paleta_sin_exportar = False
-        self.informar(f"PNG guardado a 300 DPI: {destino}")
+        self.informar(f"PNG guardado: {destino} ({self._tamano_exportado('png')})")
         return destino
 
     def exportar_en_segundo_plano(self, ruta: str | Path) -> bool:
@@ -508,10 +508,11 @@ class VectorizeTool(Tool):
                 return sesion.export_png(ruta, ancho_pulgadas, cancelado)
             return sesion.export_svg(ruta, ancho_pulgadas, cancelado)
 
+        tamano = self._tamano_exportado(formato)
+
         def exportado(destino: Path) -> None:
             self._paleta_sin_exportar = False
-            texto = "PNG guardado a 300 DPI" if formato == "png" else "SVG guardado"
-            self.informar(f"{texto}: {destino}")
+            self.informar(f"{formato.upper()} guardado: {destino} ({tamano})")
 
         self.exportar_en_hilo(ruta, escribir, exportado)
         return True
@@ -531,6 +532,15 @@ class VectorizeTool(Tool):
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
         if ruta:
             self.exportar_en_segundo_plano(ruta_definitiva(ruta, "png"))
+
+    def _tamano_exportado(self, formato: str) -> str:
+        """Tamaño real: el PNG en píxeles a 300 DPI; el SVG en centímetros (escala sin pérdida)."""
+        ancho_px, alto_px = self.sesion.tamano_impresion(self.ancho_pulgadas)
+        if formato == "png":
+            return describir_tamano(ancho_px, alto_px, 300)
+        alto, ancho = self.sesion.forma
+        cm = self.ancho_pulgadas * 2.54
+        return f"{cm:.2f} x {cm * alto / ancho:.2f} cm"
 
     def _resolucion_ok(self) -> bool:
         """Aviso de baja resolución con la imagen editada al ancho de impresión (spec 12.2)."""

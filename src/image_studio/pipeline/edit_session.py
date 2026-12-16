@@ -74,6 +74,8 @@ class EditDocSession:
         self.max_bytes = max_bytes
         self.descartados = 0
         self.ultimo_conteo_dtf: int | None = None
+        # (ancho, alto, dpi, formato) de lo último exportado: el tamaño real, con recorte y margen.
+        self.ultima_exportacion: tuple[int, int, int, str] | None = None
         dpi = float(doc.dpi[0]) if doc.dpi else DPI_POR_DEFECTO
         # Sin copias: el documento recién abierto es solo de esta sesión y ningún paso se modifica
         # en el lugar (cada operación crea arreglos nuevos). Con 48 MP, copiar costaba 137 MB.
@@ -259,4 +261,6 @@ class EditDocSession:
         informe: dict = {}
         imagen = compose(self.rgb, alpha, ajustes, informe)
         self.ultimo_conteo_dtf = informe.get("semitransparentes")
-        return save(imagen, ruta, ajustes, self.doc.icc_profile)
+        destino = save(imagen, ruta, ajustes, self.doc.icc_profile)
+        self.ultima_exportacion = (imagen.shape[1], imagen.shape[0], ajustes.dpi, ajustes.formato)
+        return destino

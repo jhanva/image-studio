@@ -7,12 +7,14 @@ se guarda si su generación sigue siendo la actual.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from image_studio.core.color import a_srgb
+from image_studio.core.edit.resize import remuestrear_premultiplicado
 from image_studio.core.export import ExportSettings, guardar_atomico, ruta_definitiva, save
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.settings import HalftoneSettings
@@ -65,8 +67,7 @@ class VectorSession(SesionPorEtapas):
         if alto * ancho > MAX_PIXELES_TRAZADO:
             escala = math.sqrt(MAX_PIXELES_TRAZADO / (alto * ancho))
             tamano = (max(1, int(ancho * escala)), max(1, int(alto * escala)))
-            rgb = cv2.resize(rgb, tamano, interpolation=cv2.INTER_LANCZOS4)
-            alpha = np.clip(cv2.resize(alpha, tamano, interpolation=cv2.INTER_LANCZOS4), 0.0, 1.0)
+            rgb, alpha = remuestrear_premultiplicado(rgb, alpha, tamano, cv2.INTER_LANCZOS4)
         self.rgb, self.alpha = rgb, alpha
 
     @property
@@ -171,12 +172,18 @@ class VectorSession(SesionPorEtapas):
 
     def export_png(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
         imagen = self.render_impresion(ancho_pulgadas)
-        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI), cancelado=cancelado)
+        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI), self.doc.icc_profile, cancelado)
 
     def export_svg(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
         resultado = self.calcular()
         alto, ancho = self.forma
-        texto = to_svg(resultado.capas, ancho, alto, ancho_pulgadas)
+        # SVG no lleva perfil de color: sus colores se leen como sRGB. Con un perfil RGB distinto
+        # (Adobe RGB, por ejemplo) se convierten, para que se vean como el PNG con su perfil.
+        capas = resultado.capas
+        if self.doc.icc_profile:
+            colores = a_srgb(np.array([c.color for c in capas], np.uint8).reshape(-1, 3), self.doc.icc_profile)
+            capas = [replace(c, color=tuple(int(v) for v in col)) for c, col in zip(capas, colores)]
+        texto = to_svg(capas, ancho, alto, ancho_pulgadas)
         return guardar_atomico(
             ruta_definitiva(ruta, "svg"), lambda temporal: temporal.write_text(texto, encoding="utf-8"), cancelado
         )

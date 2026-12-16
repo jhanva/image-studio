@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 
 from image_studio.core.brush import Rect
 from image_studio.core.edit.settings import CM_POR_PULGADA
-from image_studio.core.export import ExportSettings, save
+from image_studio.core.export import ExportSettings, describir_tamano, save
 from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
 from image_studio.core.halftone.preview import distance_view
@@ -980,7 +980,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def _exportado(self, destino: Path, forma) -> None:
         self._marcas_sin_exportar = False
-        self.informar(f"Exportado: {destino.name} ({forma[1]}x{forma[0]} a 300 DPI)")
+        self.informar(f"Exportado: {destino.name} ({describir_tamano(forma[1], forma[0], DPI_IMPRESION)})")
 
     def _confirmar_sin_tinta(self) -> bool:
         respuesta = QMessageBox.question(

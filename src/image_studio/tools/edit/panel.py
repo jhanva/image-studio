@@ -42,7 +42,7 @@ from image_studio.core.edit.settings import (
     Unidad,
     desde_px,
 )
-from image_studio.core.export import ExportSettings
+from image_studio.core.export import ExportSettings, describir_tamano
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image, tamano_imagen
 from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
@@ -1068,8 +1068,8 @@ class EditTool(Tool):
     def _informar_exportado(self, destino: Path, paso) -> None:
         """El paso exportado deja de contar como cambio sin exportar."""
         self._paso_exportado = paso
-        alto, ancho = paso.rgb.shape[:2]
-        texto = f"Exportado: {destino.name} ({ancho}x{alto} a {paso.dpi:.0f} DPI)"
+        ancho, alto, dpi, formato = self.sesion.ultima_exportacion
+        texto = f"Exportado: {destino.name} ({describir_tamano(ancho, alto, dpi, formato)})"
         if self.sesion.ultimo_conteo_dtf is not None:
             texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
         self.informar(texto)

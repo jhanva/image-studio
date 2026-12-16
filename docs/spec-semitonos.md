@@ -175,7 +175,7 @@ src/image_studio/
 
 | Etapa | Contenido | Se recalcula cuando cambia |
 |---|---|---|
-| E1 Imagen de impresión | RGB y alfa remuestreados (Lanczos) al ancho de impresión a 300 DPI | Ancho de impresión |
+| E1 Imagen de impresión | RGB y alfa remuestreados (Lanczos, con el color premultiplicado por el alfa para que lo transparente no tiña los bordes) al ancho de impresión a 300 DPI | Ancho de impresión |
 | E2 Visible | Alfa tras limpieza, Borrar y modo de semitransparencia | E1, limpieza, `EraseMask` (zona tocada), semitransparencia |
 | E3 Cobertura | `cov` `float32` tras pasos 2 a 7 de 3.1 | E2, color a eliminar, alcance, peso, descartar, bordes limpios, Proteger |
 | E4 Umbral | Campo de umbral `uint16` HxW | Tamaño de E1, LPI, ángulo, patrón, ajustar a la rejilla |

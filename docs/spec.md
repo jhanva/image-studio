@@ -149,7 +149,9 @@ Una imagen:
 
 1. **Cargar**: aplicar orientación EXIF, convertir a RGB 8-bit, conservar el alfa original si existe.
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
-   perfil RGB viaja hasta la exportación. No hay techo de tamaño (se quitó el límite de 178 MP de
+   perfil RGB viaja hasta la exportación: lo llevan el PNG, JPG o WebP de Editar y los PNG de
+   Semitonos y Vectorizar; el SVG, que no admite perfil, recibe sus colores convertidos a sRGB.
+   No hay techo de tamaño (se quitó el límite de 178 MP de
    Pillow): lo que cabe depende de la memoria libre. Antes de decodificar se estima la memoria que
    necesitan la imagen y la vista y, si no cabe en lo que el sistema puede asignar, se avisa sin
    intentarlo; lo mismo antes de cambiar el ancho de impresión de Semitonos y de dibujar el vector
@@ -370,6 +372,9 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   última exportación y la paleta editada de Vectorizar (reemplazos o fusiones) sin exportar.
 - Si el sistema rechaza el archivo de salida (solo lectura, abierto en otro programa, disco
   lleno), la barra de estado lo dice y nada se da por exportado.
+- Al exportar, la barra de estado dice el tamaño real del archivo escrito: píxeles (con el recorte
+  al contenido y el margen ya aplicados) y, si el formato guarda la resolución, centímetros y DPI
+  (los del diálogo, o los del documento). WebP no guarda DPI y se dice.
 - Toda exportación (PNG, JPG, WebP, SVG y la carta de calibración) se escribe en un temporal de
   la misma carpeta que reemplaza al destino solo al terminar: un fallo o un cierre a mitad de
   camino nunca deja un archivo a medias ni borra el anterior.
