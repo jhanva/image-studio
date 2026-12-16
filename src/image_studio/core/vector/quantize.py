@@ -9,6 +9,9 @@ Color = tuple[int, int, int]
 _COLORES_FOTO = 64
 _ERROR_FOTO = 4.0
 _MEZCLA_RGB = 30.0
+_PUNTOS_BLOQUE = 1 << 18
+"""Píxeles por bloque al medir distancias a la paleta: con 16 colores, unos 16 MB por bloque en
+vez de una matriz de N x colores (con 4 MP visibles, cerca de 1 GB en temporales)."""
 
 
 def clean(rgb: np.ndarray) -> np.ndarray:
@@ -46,18 +49,32 @@ def _a_lab(rgb: np.ndarray) -> np.ndarray:
 def _asignar(lab: np.ndarray, centros: np.ndarray, visible: np.ndarray) -> tuple[np.ndarray, float]:
     """Índice del centro más cercano por píxel (-1 en lo invisible) y error medio en ΔE.
 
-    Distancia al cuadrado con producto de matrices: |x|^2 - 2 x.c + |c|^2.
+    Distancia al cuadrado con producto de matrices: |x|^2 - 2 x.c + |c|^2, por bloques de filas
+    para no armar la matriz de todos los píxeles por todos los colores. Cada píxel se calcula
+    igual que en una sola pasada; el error medio se acumula en float64.
     """
     indices = np.full(visible.shape, -1, np.int16)
-    puntos = lab[visible].astype(np.float32)
-    if len(puntos) == 0:
-        return indices, 0.0
+    alto, ancho = visible.shape
     c = centros.astype(np.float32)
-    d2 = (puntos * puntos).sum(1, keepdims=True) - 2.0 * (puntos @ c.T) + (c * c).sum(1)[None, :]
-    mejor = d2.argmin(1)
-    minimo = np.sqrt(np.maximum(d2[np.arange(len(puntos)), mejor], 0.0))
-    indices[visible] = mejor.astype(np.int16)
-    return indices, float(minimo.mean())
+    c2 = (c * c).sum(1)[None, :]
+    menos_2ct = -2.0 * c.T
+    suma, total = 0.0, 0
+    filas = max(1, _PUNTOS_BLOQUE // max(1, ancho))
+    for y in range(0, alto, filas):
+        franja = visible[y : y + filas]
+        puntos = lab[y : y + filas][franja]
+        if len(puntos) == 0:
+            continue
+        d2 = puntos @ menos_2ct
+        d2 += (puntos * puntos).sum(1, keepdims=True)
+        d2 += c2
+        mejor = d2.argmin(1)
+        minimo = np.take_along_axis(d2, mejor[:, None], 1)[:, 0]
+        np.maximum(minimo, 0.0, out=minimo)
+        suma += float(np.sqrt(minimo, out=minimo).sum(dtype=np.float64))
+        total += len(puntos)
+        indices[y : y + filas][franja] = mejor
+    return indices, (suma / total if total else 0.0)
 
 
 def _distancia_a_segmento(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
@@ -109,16 +126,20 @@ def kmeans_lab(
     `fondo` es el color de fondo quitado: los bordes entre el arte y ese fondo también son mezclas.
     """
     lab = _a_lab(rgb)
-    muestras = lab[visible]
-    if len(muestras) == 0:
+    # Posiciones de lo visible en orden de filas: sirven para muestrear sin copiar todo el LAB.
+    visibles = np.flatnonzero(visible.ravel())
+    if len(visibles) == 0:
         return np.zeros((0, 3), np.uint8), np.full(visible.shape, -1, np.int16), 0.0
-    distintos = _distintos(rgb[visible], colores, semilla)
+    lab_plano = lab.reshape(-1, 3)
+    distintos = _distintos(rgb.reshape(-1, 3)[visibles], colores, semilla)
     if distintos is not None:
         centros = _a_lab(distintos[None])[0]
     else:
         rng = np.random.default_rng(semilla)
-        if len(muestras) > max_muestras:
-            muestras = muestras[rng.choice(len(muestras), max_muestras, replace=False)]
+        if len(visibles) > max_muestras:
+            muestras = lab_plano[visibles[rng.choice(len(visibles), max_muestras, replace=False)]]
+        else:
+            muestras = lab_plano[visibles]
         cv2.setRNGSeed(semilla)
         criterio = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.05)
         _, _, centros = cv2.kmeans(
@@ -134,11 +155,11 @@ def kmeans_lab(
     # El color de cada entrada es la media RGB del 50% de sus píxeles más cercanos al centro:
     # fiel al original, sin mezclar canales y sin el sesgo de los píxeles de borde. Se calcula sobre
     # una muestra de hasta max_muestras píxeles visibles.
-    posiciones = np.flatnonzero(visible.ravel())
+    posiciones = visibles
     if len(posiciones) > max_muestras:
         posiciones = np.random.default_rng(semilla).choice(posiciones, max_muestras, replace=False)
     grupo_m = indices.ravel()[posiciones]
-    lab_m = lab.reshape(-1, 3)[posiciones]
+    lab_m = lab_plano[posiciones]
     rgb_m = rgb.reshape(-1, 3)[posiciones]
     distancia_m = np.linalg.norm(lab_m - centros[grupo_m], axis=1)
     usados = np.unique(indices[indices >= 0])

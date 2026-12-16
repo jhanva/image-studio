@@ -84,6 +84,11 @@ src/image_studio/
 - `core/vector` reutiliza `core/halftone/cleanup.py` para quitar el fondo sólido.
 - `panel` reutiliza `ui.canvas.CanvasView` y `workers.ejecutar`.
 - No hay módulo en `engines/`: el trazado no usa IA ni modelos.
+- La asignación de cada píxel a su color de la paleta mide distancias LAB por bloques de filas
+  (unos 260 000 píxeles por bloque) y no con una matriz de todos los píxeles por todos los
+  colores: con 4 MP y 16 colores, el pico de memoria de la cuantización bajó de 590 a 132 MB con
+  la misma paleta y los mismos índices. El aviso de posterización se guarda con la cuantización
+  y no se rehace al editar la paleta o el trazado.
 
 ### 3.3 Trazado
 

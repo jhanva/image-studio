@@ -133,3 +133,19 @@ def test_imagen_que_es_toda_fondo_no_falla(tmp_path):
     resultado = sesion.calcular()
     assert resultado.capas == [] and len(resultado.paleta) == 0
     assert sesion.export_svg(tmp_path / "vacio.svg", 1.0).exists()
+
+
+def test_el_aviso_de_posterizacion_no_se_rehace_al_editar_la_paleta(tmp_path, monkeypatch):
+    from image_studio.pipeline import vector_session
+
+    llamadas = []
+    original = vector_session.posterization_warning
+    monkeypatch.setattr(vector_session, "posterization_warning", lambda *a: llamadas.append(1) or original(*a))
+    rgb = np.zeros((60, 60, 3), np.uint8)
+    rgb[10:50, 10:30] = (200, 30, 30)
+    rgb[10:50, 30:50] = (30, 30, 200)
+    sesion = VectorSession(ImageDoc(tmp_path / "x.png", rgb, None, None, None))
+    sesion.calcular()
+    sesion.reemplazar(0, (1, 2, 3))
+    sesion.calcular()
+    assert llamadas == [1]

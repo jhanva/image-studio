@@ -131,11 +131,8 @@ class VectorSession(SesionPorEtapas):
         if not self._vigente(generacion):
             return None
         clave_cuant = (clave_limpieza, ajustes.colores)
-        paleta, indices, error = self._cache(
-            "cuantizacion",
-            clave_cuant,
-            lambda: kmeans_lab(rgb, visible, ajustes.colores, fondo=fondo),
-            generacion,
+        paleta, indices, error, aviso = self._cache(
+            "cuantizacion", clave_cuant, lambda: self._cuantizar(rgb, visible, ajustes.colores, fondo), generacion
         )
         if not self._vigente(generacion):
             return None
@@ -147,8 +144,14 @@ class VectorSession(SesionPorEtapas):
         capas = self._cache("trazado", clave_trazado, lambda: trace(indices_p, paleta_p, ajustes), generacion)
         if not self._vigente(generacion):
             return None
-        aviso = posterization_warning(rgb, visible, error)
         return VectorResult(capas, paleta_p, indices_p, error, aviso)
+
+    @staticmethod
+    def _cuantizar(rgb: np.ndarray, visible: np.ndarray, colores: int, fondo: Color | None):
+        """Paleta, índices, error y el aviso de posterización, que depende de lo mismo: se guarda
+        con la cuantización en vez de rehacerse en cada edición de la paleta o del trazado."""
+        paleta, indices, error = kmeans_lab(rgb, visible, colores, fondo=fondo)
+        return paleta, indices, error, posterization_warning(rgb, visible, error)
 
     # --- vista y exportación ---
 
