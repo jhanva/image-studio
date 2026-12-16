@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.core.image_io import FORMATOS_ENTRADA
+from image_studio.core.memoria import hay_holgura
 from image_studio.pipeline.recientes import RecentStore
 from image_studio.tools.base import Tool
 from image_studio.tools.edit.panel import ATAJOS_MODO, MODOS, NOMBRES_MODO, EditTool
@@ -44,6 +45,8 @@ ICONOS_MODO = {
 }
 LADO_ICONO = 18
 ANCHO_HISTORIAL = 200
+MEMORIA_LIBRE_DESEADA = 2 * 2**30
+"""Al dejar Semitonos o Vectorizar con menos RAM libre que esto, sus cachés se sueltan."""
 
 
 class MainWindow(QMainWindow):
@@ -226,6 +229,14 @@ class MainWindow(QMainWindow):
 
     def _documento_cambio(self) -> None:
         """Editar abrió, aplicó o se movió en el historial."""
+        sesion = self.editar.sesion
+        for modo in SALIDAS:
+            origen = self._origen.get(modo)
+            if origen is not None and origen[0] is not sesion:
+                # Otra imagen: lo de la anterior (su historial entero, vía el paso guardado, y lo
+                # calculado por la salida) se suelta ya, no al volver a ese modo.
+                del self._origen[modo]
+                self.salidas[modo].liberar_documento()
         if self.modo in SALIDAS:
             self.sincronizar(self.modo)
         self.setWindowTitle(f"{self.editar.sesion.doc.path.name} - Image Studio")
@@ -254,8 +265,10 @@ class MainWindow(QMainWindow):
                 return False
         elif self.editar.ocupado:
             return False
-        self.modo = modo
+        anterior, self.modo = self.modo, modo
         self._deshecho.clear()
+        if anterior in SALIDAS and not hay_holgura(MEMORIA_LIBRE_DESEADA):
+            self.salidas[anterior].liberar_caches()
         if modo in SALIDAS:
             self.sincronizar(modo)
         self._mostrar_pagina()
@@ -270,13 +283,15 @@ class MainWindow(QMainWindow):
         paso = sesion.actual
         salida = self.salidas[modo]
         origen = self._origen.get(modo)
+        # Sin copia: ningún paso del historial se modifica en el lugar y las salidas solo leen.
+        doc = sesion.documento_compartido()
         if origen is None or origen[0] is not sesion:
-            salida.abrir_documento(sesion.documento())
+            salida.abrir_documento(doc)
         elif origen[1] is not paso:
             if hasattr(salida, "cambiar_documento"):
-                salida.cambiar_documento(sesion.documento(), sesion.transformacion(origen[1], paso))
+                salida.cambiar_documento(doc, sesion.transformacion(origen[1], paso))
             else:
-                salida.abrir_documento(sesion.documento())
+                salida.abrir_documento(doc)
         self._origen[modo] = (sesion, paso)
 
     def actual(self) -> QWidget:

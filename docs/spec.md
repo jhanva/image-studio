@@ -150,7 +150,10 @@ Una imagen:
 1. **Cargar**: aplicar orientación EXIF, convertir a RGB 8-bit, conservar el alfa original si existe.
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
    perfil RGB viaja hasta la exportación. No hay techo de tamaño (se quitó el límite de 178 MP de
-   Pillow); si no hay memoria suficiente, se avisa con un mensaje.
+   Pillow): lo que cabe depende de la memoria libre. Antes de decodificar se estima la memoria que
+   necesitan la imagen y la vista y, si no cabe en lo que el sistema puede asignar, se avisa sin
+   intentarlo; lo mismo antes de cambiar el ancho de impresión de Semitonos y de dibujar el vector
+   al tamaño de impresión (`core/memoria.py`).
 2. **Segmentar**: BiRefNet a 1024x1024 y máscara escalada a la resolución original.
 3. **Trimap**: franja de incertidumbre alrededor del borde (ancho configurable) marcada como desconocido.
 4. **Matting** (si el preset lo activa): a resolución completa, solo sobre la franja desconocida,
@@ -390,6 +393,10 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   desde cualquier modo.
 - La paleta editada de Vectorizar (reemplazar y fusionar colores) se reinicia cuando cambia la
   imagen; los demás ajustes se conservan.
+- Abrir o pegar otra imagen suelta en el acto el documento anterior, su historial y lo calculado
+  por Semitonos y Vectorizar. Las salidas leen la imagen del paso sin copiarla. Al dejar Semitonos
+  o Vectorizar con menos de 2 GB de RAM libre, sus cachés de cálculo se sueltan (lo mostrado queda
+  y se recalcula lo necesario al volver a cambiar un ajuste).
 
 ### 10.5 Marcas de Semitonos
 

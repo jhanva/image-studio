@@ -34,6 +34,7 @@ from image_studio.core.halftone.settings import DPI_IMPRESION, HalftoneSettings,
 from image_studio.core.halftone.subject import mm_a_px, subject_marks
 from image_studio.core.history import MaskHistory
 from image_studio.core.image_io import ImageDoc
+from image_studio.core.memoria import exigir
 from image_studio.pipeline.etapas import SesionPorEtapas
 from image_studio.pipeline.settings import PipelineSettings
 
@@ -42,6 +43,10 @@ ANCHO_INICIAL_MAX_PULGADAS = 30.0
 """Ancho con que se abre una imagen más grande. Es solo el valor inicial: no hay techo."""
 ANCHO_MAX_CASILLA = 2000.0
 """Máximo de la casilla de ancho (50 m): Qt exige uno; en la práctica no limita."""
+BYTES_POR_PIXEL_IMPRESION = 36
+"""Memoria por píxel de impresión medida con la herramienta abierta: imagen y alfa remuestreados,
+marcas, cachés de las etapas (limpieza, alfa visible, cobertura y umbral), los dos buffers de la
+vista y los temporales del cálculo completo."""
 
 _LIMPIEZA = ("quitar_fondo", "fondo_interior", "colores_borrar", "tolerancia", "encoger_px")
 _COBERTURA = (
@@ -82,6 +87,71 @@ class Borrador:
     """En píxeles de impresión."""
 
 
+def _alfa_de(doc: ImageDoc) -> np.ndarray:
+    """Alfa float32 del documento sin copiarlo si ya lo es; opaco si no tiene."""
+    if doc.alpha is None:
+        return np.ones(doc.rgb.shape[:2], np.float32)
+    return doc.alpha.astype(np.float32, copy=False)
+
+
+def forma_impresion(tamano_doc: tuple[int, int], pulgadas: float) -> tuple[float, tuple[int, int]]:
+    """Pulgadas efectivas (con el mínimo) y forma (alto, ancho) de la imagen de impresión."""
+    pulgadas = max(pulgadas, ANCHO_MIN_PULGADAS)
+    ancho_src, alto_src = tamano_doc
+    ancho = max(1, round(pulgadas * DPI_IMPRESION))
+    alto = max(1, round(ancho * alto_src / ancho_src))
+    return pulgadas, (alto, ancho)
+
+
+def exigir_memoria_impresion(forma: tuple[int, int], forma_actual: tuple[int, int] | None = None) -> None:
+    """Avisa antes de remuestrear si la imagen de impresión no cabe en la memoria libre.
+
+    Solo cuenta lo que crece respecto de la imagen actual: achicarla siempre se puede.
+    """
+    actual = 0 if forma_actual is None else forma_actual[0] * forma_actual[1]
+    crecimiento = forma[0] * forma[1] - actual
+    if crecimiento > 0:
+        alto, ancho = forma
+        cm = ancho / DPI_IMPRESION * 2.54
+        exigir(crecimiento * BYTES_POR_PIXEL_IMPRESION, f"un ancho de {cm:.1f} cm ({ancho}x{alto} px)")
+
+
+@dataclass(frozen=True)
+class ImagenImpresion:
+    """La imagen remuestreada a la resolución de impresión, lista para instalar en la sesión."""
+
+    pulgadas: float
+    rgb: np.ndarray
+    alpha: np.ndarray
+
+    @property
+    def forma(self) -> tuple[int, int]:
+        return self.alpha.shape
+
+
+def remuestrear(rgb: np.ndarray, alpha: np.ndarray, pulgadas: float) -> ImagenImpresion:
+    """Función pura: no toca ninguna sesión, así que puede correr en otro hilo."""
+    alto_src, ancho_src = alpha.shape
+    pulgadas, (alto, ancho) = forma_impresion((ancho_src, alto_src), pulgadas)
+    if (ancho, alto) == (ancho_src, alto_src):
+        return ImagenImpresion(pulgadas, rgb, alpha)
+    rgb_r = cv2.resize(rgb, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
+    alfa = cv2.resize(alpha, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
+    return ImagenImpresion(pulgadas, rgb_r, np.clip(alfa, 0.0, 1.0, out=alfa))
+
+
+@dataclass(frozen=True)
+class CambioImagen:
+    """Todo lo que cambia al pasar a otra imagen, calculado sin tocar la sesión (spec 10.5)."""
+
+    doc: ImageDoc
+    alpha_origen: np.ndarray
+    impresion: ImagenImpresion
+    marcas: np.ndarray | None
+    """Marcas llevadas a la imagen nueva; None si se conservan tal cual, con su historial."""
+    conservadas: bool
+
+
 def _doc_a_impresion(forma_impresion: tuple[int, int], forma_doc: tuple[int, int]) -> np.ndarray:
     """Afín 3x3 de índices de píxel del documento a los de la imagen de impresión remuestreada."""
     sx = forma_impresion[1] / forma_doc[1]
@@ -115,16 +185,14 @@ class HalftoneSession(SesionPorEtapas):
         self._semitransparencias: tuple[np.ndarray, bool] | None = None
         # Spec 12.2: máscara de la IA a resolución del documento, válida mientras la imagen no cambie.
         self.sujeto_ia: np.ndarray | None = None
-        self._alpha_origen = (
-            doc.alpha.astype(np.float32) if doc.alpha is not None
-            else np.ones(doc.rgb.shape[:2], np.float32)
-        )
-        self.ancho_pulgadas = 0.0
-        self.rgb = doc.rgb
-        self.alpha = self._alpha_origen
+        self._alpha_origen = _alfa_de(doc)
+        pulgadas = min(doc.size[0] / DPI_IMPRESION, ANCHO_INICIAL_MAX_PULGADAS)
+        exigir_memoria_impresion(forma_impresion(doc.size, pulgadas)[1])
+        impresion = remuestrear(doc.rgb, self._alpha_origen, pulgadas)
+        self.rgb, self.alpha = impresion.rgb, impresion.alpha
+        self.ancho_pulgadas = impresion.pulgadas
         self.marcas = np.zeros(self.alpha.shape, np.uint8)
         self.history = MaskHistory(self.marcas)
-        self.set_ancho(min(doc.size[0] / DPI_IMPRESION, ANCHO_INICIAL_MAX_PULGADAS))
 
     @property
     def hay_semitransparencias(self) -> bool:
@@ -149,76 +217,105 @@ class HalftoneSession(SesionPorEtapas):
         alto, ancho = self.forma
         return 0, 0, ancho, alto
 
+    def preparar_ancho(self, pulgadas: float) -> ImagenImpresion | None:
+        """La imagen de impresión para ese ancho, o None si la forma no cambia.
+
+        No toca la sesión: el remuestreo, lo caro, puede correr en otro hilo mientras la vista
+        sigue con la imagen actual. Lanza MemoriaInsuficiente si la imagen nueva no cabe.
+        """
+        pulgadas, forma = forma_impresion(self.doc.size, pulgadas)
+        if forma == self.forma:
+            return None
+        exigir_memoria_impresion(forma, self.forma)
+        return remuestrear(self.doc.rgb, self._alpha_origen, pulgadas)
+
+    def aplicar_ancho(self, impresion: ImagenImpresion | None, pulgadas: float) -> None:
+        """Instala lo que dio preparar_ancho. Las marcas se llevan por vecino más cercano y su
+        historial se reinicia si la forma cambia."""
+        if self.trazo_abierto:
+            raise RuntimeError("Hay un trazo en curso")
+        if impresion is not None and impresion.forma != self.forma:
+            self._instalar_impresion(impresion)
+            alto, ancho = impresion.forma
+            self.marcas = cv2.resize(self.marcas, (ancho, alto), interpolation=cv2.INTER_NEAREST)
+            self.history = MaskHistory(self.marcas)
+        self.ancho_pulgadas = max(pulgadas, ANCHO_MIN_PULGADAS)
+
     def set_ancho(self, pulgadas: float) -> None:
         """Remuestrea a la resolución de impresión (sin máximo; el mínimo es ANCHO_MIN_PULGADAS)."""
         if self.trazo_abierto:
             raise RuntimeError("Hay un trazo en curso")
-        pulgadas = max(pulgadas, ANCHO_MIN_PULGADAS)
-        ancho_src, alto_src = self.doc.size
-        ancho = max(1, round(pulgadas * DPI_IMPRESION))
-        alto = max(1, round(ancho * alto_src / ancho_src))
-        if (alto, ancho) != self.forma or self.ancho_pulgadas == 0.0:
-            if (ancho, alto) == (ancho_src, alto_src):
-                self.rgb, self.alpha = self.doc.rgb, self._alpha_origen
-            else:
-                self.rgb = cv2.resize(self.doc.rgb, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
-                alfa = cv2.resize(self._alpha_origen, (ancho, alto), interpolation=cv2.INTER_LANCZOS4)
-                self.alpha = np.clip(alfa, 0.0, 1.0)
-            if self.marcas.shape != (alto, ancho):
-                self.marcas = cv2.resize(self.marcas, (ancho, alto), interpolation=cv2.INTER_NEAREST)
-                self.history = MaskHistory(self.marcas)
-            self._version_imagen += 1
-            self._version_marcas += 1
-            self.contadores["imagen"] += 1
-            self.nueva_generacion()
-        self.ancho_pulgadas = pulgadas
+        self.aplicar_ancho(self.preparar_ancho(pulgadas), pulgadas)
+
+    def _instalar_impresion(self, impresion: ImagenImpresion) -> None:
+        self.rgb, self.alpha = impresion.rgb, impresion.alpha
+        self.ancho_pulgadas = impresion.pulgadas
+        self._version_imagen += 1
+        self._version_marcas += 1
+        self.contadores["imagen"] += 1
+        self.nueva_generacion()
+
+    def preparar_cambio(self, doc: ImageDoc, matriz: np.ndarray | None) -> CambioImagen:
+        """Calcula el cambio a otra imagen sin tocar la sesión (puede correr en otro hilo).
+
+        `matriz` es la afín 3x3 de índices de píxel de la imagen nueva a los de la anterior, o None
+        si no hay forma de relacionarlas: entonces las marcas se borran. El ancho de impresión
+        conserva las pulgadas por píxel de la imagen. Mientras corre, las marcas no deben cambiar.
+        """
+        marcas = self.marcas
+        forma_vieja = self.forma
+        ancho_doc_viejo, alto_doc_viejo = self.doc.size
+        pulgadas = doc.size[0] * self.ancho_pulgadas / ancho_doc_viejo
+        exigir_memoria_impresion(forma_impresion(doc.size, pulgadas)[1], forma_vieja)
+        alpha_origen = _alfa_de(doc)
+        impresion = remuestrear(doc.rgb, alpha_origen, pulgadas)
+        alto, ancho = impresion.forma
+        identidad = matriz is not None and np.allclose(matriz, np.eye(3)) and doc.size == (ancho_doc_viejo, alto_doc_viejo)
+        hay_marcas = bool(marcas.any())
+        if identidad and impresion.forma == forma_vieja:
+            nuevas = None
+        elif matriz is None or not hay_marcas:
+            nuevas = np.zeros((alto, ancho), np.uint8)
+        else:
+            # Impresión nueva -> documento nuevo -> documento viejo -> impresión vieja.
+            total = (
+                _doc_a_impresion(forma_vieja, (alto_doc_viejo, ancho_doc_viejo))
+                @ matriz
+                @ np.linalg.inv(_doc_a_impresion((alto, ancho), doc.rgb.shape[:2]))
+            )
+            nuevas = cv2.warpAffine(
+                marcas,
+                total[:2],
+                (ancho, alto),
+                flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0,
+            )
+        return CambioImagen(doc, alpha_origen, impresion, nuevas, matriz is not None or not hay_marcas)
+
+    def aplicar_cambio(self, cambio: CambioImagen) -> bool:
+        """Instala lo que dio preparar_cambio. Devuelve True si las marcas se conservaron."""
+        if self.trazo_abierto:
+            self.end_stroke()
+        self.doc = cambio.doc
+        self.sujeto_ia = None
+        self._alpha_origen = cambio.alpha_origen
+        self._instalar_impresion(cambio.impresion)
+        if cambio.marcas is not None:
+            self.marcas = cambio.marcas
+            self.history = MaskHistory(self.marcas)
+        self._version_marcas += 1
+        self.nueva_generacion()
+        return cambio.conservadas
 
     def cambiar_imagen(self, doc: ImageDoc, matriz: np.ndarray | None) -> bool:
         """Cambia la imagen conservando ajustes y marcas (espacio de trabajo, spec 10.5).
 
-        `matriz` es la afín 3x3 de índices de píxel de la imagen nueva a los de la anterior, o None
-        si no hay forma de relacionarlas: entonces las marcas se borran. El ancho de impresión
-        conserva las pulgadas por píxel de la imagen. Devuelve True si las marcas se conservaron.
+        Devuelve True si las marcas se conservaron.
         """
         if self.trazo_abierto:
             self.end_stroke()
-        marcas, historial = self.marcas, self.history
-        forma_vieja = self.forma
-        ancho_doc_viejo, alto_doc_viejo = self.doc.size
-        pulgadas_por_px = self.ancho_pulgadas / ancho_doc_viejo
-        self.doc = doc
-        self.sujeto_ia = None
-        self._alpha_origen = (
-            doc.alpha.astype(np.float32) if doc.alpha is not None else np.ones(doc.rgb.shape[:2], np.float32)
-        )
-        self.ancho_pulgadas = 0.0  # fuerza el remuestreo aunque la forma de impresión coincida
-        self.set_ancho(doc.size[0] * pulgadas_por_px)
-        alto, ancho = self.forma
-        identidad = matriz is not None and np.allclose(matriz, np.eye(3)) and doc.size == (ancho_doc_viejo, alto_doc_viejo)
-        if identidad and self.forma == forma_vieja:
-            self.marcas, self.history = marcas, historial
-        else:
-            if matriz is None or not marcas.any():
-                self.marcas = np.zeros((alto, ancho), np.uint8)
-            else:
-                # Impresión nueva -> documento nuevo -> documento viejo -> impresión vieja.
-                total = (
-                    _doc_a_impresion(forma_vieja, (alto_doc_viejo, ancho_doc_viejo))
-                    @ matriz
-                    @ np.linalg.inv(_doc_a_impresion((alto, ancho), doc.rgb.shape[:2]))
-                )
-                self.marcas = cv2.warpAffine(
-                    marcas,
-                    total[:2],
-                    (ancho, alto),
-                    flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
-                    borderMode=cv2.BORDER_CONSTANT,
-                    borderValue=0,
-                )
-            self.history = MaskHistory(self.marcas)
-        self._version_marcas += 1
-        self.nueva_generacion()
-        return matriz is not None or not marcas.any()
+        return self.aplicar_cambio(self.preparar_cambio(doc, matriz))
 
     # --- ajustes y generación ---
 

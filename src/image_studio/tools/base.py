@@ -129,6 +129,13 @@ class Tool(QWidget):
         """
         return None
 
+    def liberar_documento(self) -> None:
+        """Suelta la imagen y todo lo calculado sobre ella: la ventana abrió otra (spec 10.4)."""
+
+    def liberar_caches(self) -> int:
+        """Suelta lo calculado que se puede rehacer, sin cambiar lo que se ve; devuelve los bytes."""
+        return 0
+
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""
         return False

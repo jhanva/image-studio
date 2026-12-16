@@ -77,6 +77,7 @@ NOMBRES_MODO = {
 }
 ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
 PIXELES_APLICAR_EN_HILO = 4_000_000
+BYTES_VISTA = 8  # los dos buffers RGBA de la vista (antes y después) por píxel
 """Desde este tamaño, aplicar Quitar fondo calcula la limpieza de color en segundo plano."""
 
 # Pinceles del modo Quitar fondo: nombre, texto, atajo y modo del pincel (None: mover la vista).
@@ -436,7 +437,7 @@ class EditTool(Tool):
         if not self.confirmar_descarte():
             return False
         try:
-            doc = load_image(ruta)
+            doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
         except ImageLoadError as exc:
             self.informar(str(exc))
             return False

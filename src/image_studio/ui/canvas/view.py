@@ -110,6 +110,11 @@ class CanvasView(QGraphicsView):
         self.scene().setSceneRect(self.capa.boundingRect())
         self.ajustar()
 
+    def vaciar(self) -> None:
+        """Deja el lienzo sin imagen y suelta las QImage (y los arreglos que las respaldan)."""
+        self.capa.set_images(None, None)
+        self.scene().setSceneRect(QRectF())
+
     def ajustar(self) -> None:
         self.ajustada = True
         if not self.capa.boundingRect().isEmpty():

@@ -362,9 +362,10 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def _preparar_buffers(self, ajustar: bool = True) -> None:
         alto, ancho = self.sesion.forma
         previos = self._datos
-        # Con la misma forma se deja el resultado anterior a la vista hasta que llegue el nuevo.
+        # Con la misma forma se deja el resultado anterior a la vista hasta que llegue el nuevo; el
+        # arreglo se reutiliza (copiarlo costaba 4 bytes por píxel de impresión).
         if previos is not None and previos.shape[:2] == (alto, ancho):
-            self._datos = previos.copy()
+            self._datos = previos
         else:
             self._datos = np.zeros((alto, ancho, 4), np.uint8)
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
@@ -901,6 +902,24 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def preset_activo(self) -> HalftoneSettings | None:
         return self._presets.todos().get(self.combo_preset.currentText())
+
+    def liberar_documento(self) -> None:
+        if self.sesion is not None and self.sesion.trazo_abierto:
+            self.sesion.end_stroke()
+            self._vivo.terminar_gesto()
+        self._vivo.detener()
+        self.sesion = None
+        self._datos = self._vista = self._antes = None
+        self._datos_distancia = self._vista_distancia = None
+        self.vista_distancia_lista = False
+        self._marcas_sin_exportar = False
+        self.generacion_completa = self._generacion_mostrada = -1
+        self.lienzo.vaciar()
+        self.etiqueta_pixeles.setText("")
+        self._actualizar_estado()
+
+    def liberar_caches(self) -> int:
+        return 0 if self.sesion is None else self.sesion.liberar_caches()
 
     def cambios_sin_exportar(self) -> str | None:
         """Las marcas de Borrar y Proteger se pierden con la imagen (spec 10.4)."""

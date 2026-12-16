@@ -171,6 +171,8 @@ def apply_palette(
     indices: np.ndarray, paleta: np.ndarray, reemplazos: dict[int, Color], fusiones: dict[int, int]
 ) -> tuple[np.ndarray, np.ndarray]:
     """Aplica fusiones (índice -> índice destino) y reemplazos de color, y compacta la paleta."""
+    if len(paleta) == 0:  # nada visible (todo era fondo): sin colores que aplicar
+        return np.full(indices.shape, -1, np.int16), paleta.copy()
     destino = np.arange(len(paleta))
     for origen, hacia in fusiones.items():
         destino[destino == origen] = hacia

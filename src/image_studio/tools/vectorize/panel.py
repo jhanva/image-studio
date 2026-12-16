@@ -413,8 +413,8 @@ class VectorizeTool(Tool):
         resultado = self.sesion.calcular()
         if resultado is None:
             return None
-        ancho_px, alto_px = self.sesion.tamano_impresion(self.ancho_pulgadas)
-        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.sesion.forma[1])
+        imagen = self.sesion.render_impresion(self.ancho_pulgadas, resultado)
+        alto_px, ancho_px = imagen.shape[:2]
         dpi = ancho_px / self.ancho_pulgadas
         return imagen[..., 3].astype(np.float32) / 255.0, (alto_px, ancho_px), dpi
 
@@ -531,6 +531,23 @@ class VectorizeTool(Tool):
             accion.setEnabled(lista)
         for boton in (self.boton_reemplazar, self.boton_fusionar, self.boton_restablecer):
             boton.setEnabled(lista)
+
+    def liberar_documento(self) -> None:
+        self._vivo.detener()
+        self.sesion = None
+        self._datos = self._vista = self._antes = None
+        self._paleta = np.zeros((0, 3), np.uint8)
+        self._paleta_sin_exportar = False
+        self.generacion_vista = -1
+        self.lienzo.vaciar()
+        self.revision.capa.set_imagen(None)
+        self.lista_paleta.clear()
+        self.aviso.hide()
+        self._actualizar_pixeles()
+        self._actualizar_estado()
+
+    def liberar_caches(self) -> int:
+        return 0 if self.sesion is None else self.sesion.liberar_caches()
 
     def cambios_sin_exportar(self) -> str | None:
         """Los reemplazos y fusiones de la paleta se pierden con la imagen (spec 10.4)."""

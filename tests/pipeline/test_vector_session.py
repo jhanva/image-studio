@@ -1,4 +1,5 @@
 from pathlib import Path
+import pytest
 
 import cv2
 import numpy as np
@@ -114,3 +115,21 @@ def test_quitar_el_fondo_tambien_dentro_del_arte():
 def test_el_png_de_impresion_no_tiene_techo():
     # 40 pulgadas de un cuadrado: 12000 x 12000 = 144 MP, antes se reducía en silencio a 60 MP.
     assert VectorSession(_doc()).tamano_impresion(40) == (12000, 12000)
+
+
+def test_png_que_no_cabe_en_memoria_avisa_antes_de_dibujar(tmp_path, monkeypatch):
+    from image_studio.core import memoria
+    from image_studio.core.memoria import EstadoMemoria, MemoriaInsuficiente
+
+    sesion = VectorSession(ImageDoc(tmp_path / "x.png", np.zeros((40, 40, 3), np.uint8), None, None, None))
+    monkeypatch.setattr(memoria, "estado_memoria", lambda: EstadoMemoria(2**28, 2**28))
+    with pytest.raises(MemoriaInsuficiente, match="dibujar el vector"):
+        sesion.export_png(tmp_path / "enorme.png", 500.0)
+    assert not (tmp_path / "enorme.png").exists()
+
+
+def test_imagen_que_es_toda_fondo_no_falla(tmp_path):
+    sesion = VectorSession(ImageDoc(tmp_path / "x.png", np.full((30, 30, 3), 90, np.uint8), None, None, None))
+    resultado = sesion.calcular()
+    assert resultado.capas == [] and len(resultado.paleta) == 0
+    assert sesion.export_svg(tmp_path / "vacio.svg", 1.0).exists()

@@ -14,6 +14,13 @@ class _Senales(QObject):
     avance = Signal(object)
 
 
+def mensaje_de_error(exc: Exception) -> str:
+    """Texto para la barra de estado. La falta de memoria se dice en español y sin el tipo."""
+    if isinstance(exc, MemoryError):
+        return str(exc) or "No hay memoria suficiente para terminar la tarea"
+    return f"{type(exc).__name__}: {exc}"
+
+
 class Tarea(QRunnable):
     def __init__(self, funcion: Callable, *args, con_avance: bool = False):
         super().__init__()
@@ -31,7 +38,7 @@ class Tarea(QRunnable):
         except Exception as exc:  # el error se muestra en la interfaz, no se pierde en el hilo
             logging.getLogger("image_studio").exception("Tarea en segundo plano: %s", getattr(self.funcion, "__qualname__", self.funcion))
             self._soltar()
-            self.senales.fallo.emit(f"{type(exc).__name__}: {exc}")
+            self.senales.fallo.emit(mensaje_de_error(exc))
             return
         self._soltar()
         self.senales.listo.emit(resultado)

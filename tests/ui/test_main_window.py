@@ -301,3 +301,43 @@ def test_cerrar_con_marcas_exportadas_no_pregunta(qtbot, abierta, tmp_path):
     assert semitonos.exportar_en(tmp_path / "s.png") is not None
     abierta.editar.responder_descartar = lambda nombre: pytest.fail("no debía preguntar")
     assert abierta.close()
+
+
+# --- memoria al cambiar de documento ---
+
+
+def test_abrir_otra_imagen_suelta_las_salidas_y_el_documento_anterior(qtbot, abierta, tmp_path):
+    import gc
+    import weakref
+
+    assert abierta.elegir_modo("semitonos")
+    _al_dia(qtbot, abierta.salidas["semitonos"])
+    assert abierta.elegir_modo("vectorizar")
+    _al_dia(qtbot, abierta.salidas["vectorizar"])
+    assert abierta.elegir_modo("recortar")
+    anterior = weakref.ref(abierta.editar.sesion)
+    assert abierta.abrir(_png(tmp_path / "otra.png", 60, 40))
+    assert abierta.salidas["semitonos"].sesion is None and abierta.salidas["vectorizar"].sesion is None
+    assert abierta._origen == {}
+    gc.collect()
+    assert anterior() is None
+
+
+def test_las_salidas_leen_el_documento_sin_copiarlo(qtbot, abierta):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    assert semitonos.sesion.doc.rgb is abierta.editar.sesion.rgb
+    _al_dia(qtbot, semitonos)
+
+
+def test_con_poca_ram_dejar_semitonos_suelta_sus_caches(qtbot, abierta, monkeypatch):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    assert semitonos.sesion.bytes_en_cache > 0
+    monkeypatch.setattr("image_studio.ui.main_window.hay_holgura", lambda necesario: False)
+    assert abierta.elegir_modo("recortar")
+    assert semitonos.sesion.bytes_en_cache == 0
+    assert abierta.elegir_modo("semitonos")
+    semitonos.control_lpi.setValue(30)
+    _al_dia(qtbot, semitonos)

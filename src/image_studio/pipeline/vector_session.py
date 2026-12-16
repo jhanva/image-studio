@@ -17,6 +17,7 @@ from image_studio.core.export import ExportSettings, guardar_atomico, ruta_defin
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.settings import HalftoneSettings
 from image_studio.core.image_io import ImageDoc
+from image_studio.core.memoria import exigir
 from image_studio.core.vector.quantize import (
     Color,
     apply_palette,
@@ -157,10 +158,16 @@ class VectorSession(SesionPorEtapas):
         alto_px = max(1, round(ancho_px * alto / ancho))
         return ancho_px, alto_px
 
-    def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
-        resultado = self.calcular()
+    def render_impresion(self, ancho_pulgadas: float, resultado: VectorResult | None = None) -> np.ndarray:
+        """RGBA del vector al ancho de impresión, a 300 DPI. Avisa antes si no cabe en memoria."""
+        resultado = resultado or self.calcular()
         ancho_px, alto_px = self.tamano_impresion(ancho_pulgadas)
-        imagen = render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
+        # RGBA, la máscara de cada capa y la copia que hace el PNG.
+        exigir(ancho_px * alto_px * 10, f"dibujar el vector a {ancho_pulgadas * 2.54:.1f} cm ({ancho_px}x{alto_px} px)")
+        return render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
+
+    def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+        imagen = self.render_impresion(ancho_pulgadas)
         return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI))
 
     def export_svg(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
