@@ -438,7 +438,7 @@ src/image_studio/
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
 tests/                    pruebas por capa; tests/golden para el set de calidad privado
-scripts/                  build.ps1, benchmark.py, bench_halftone.py, bench_editar.py
+scripts/                  build.ps1, verificar.ps1, verificar_entorno.py, bench_estabilidad.py y otros bench_*.py
 packaging/                PyInstaller (image_studio.spec), Inno Setup (instalador.iss), lanzador
 docs/
   spec.md                 diseño del MVP de quitar fondos
@@ -460,7 +460,7 @@ Las reglas completas están en [AGENTS.md](AGENTS.md) y el flujo en
 1. Escribir su spec en `docs/` y su plan en `docs/plans/`.
 2. Poner la lógica sin Qt en `core/` o `pipeline/`, con pruebas.
 3. Crear el panel en `tools/<herramienta>/` como subclase de `Tool` (`id`, `nombre`, icono y
-   mensajes de estado).
+   mensajes de estado) e implementar el contrato público documentado en `tools/base.py`.
 4. Registrarla en `crear_herramientas` de `ui/app.py`.
 5. Documentarla en este README y en `CHANGELOG.md`.
 
@@ -469,6 +469,13 @@ Las reglas completas están en [AGENTS.md](AGENTS.md) y el flujo en
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m pytest
 ```
+
+`.\scripts\verificar.ps1` hace lo mismo de forma reproducible: primero comprueba que `.venv`
+coincide con `requirements-dev.txt` (`scripts\verificar_entorno.py`: versiones fijadas, paquetes
+de más, un `onnxruntime` de CPU que tapa al de GPU) y luego corre las pruebas. `-SinEntorno`
+salta la comprobación; `-Benchmarks` además mide tiempos, bloqueo de la ventana y memoria del
+flujo completo (`scripts\bench_estabilidad.py`, 2 y 12 MP por defecto, `-Mp 2,12,24,48` para
+más) y guarda el resultado en la carpeta temporal del sistema. No instala ni publica nada.
 
 Las pruebas usan imágenes sintéticas. El golden set con fotos reales vive fuera del repo; para
 correrlo, definir `IMAGE_STUDIO_GOLDEN_DIR`. Si un cambio toca `engines/`, `pipeline/` o modelos,
