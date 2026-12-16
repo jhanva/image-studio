@@ -16,10 +16,12 @@ el hilo de la interfaz no atendió eventos (un temporizador de 10 ms). Por encim
 ventana se siente trabada. El pico de memoria es el *peak working set* del proceso. Las imágenes
 van a la carpeta temporal del sistema. Un tamaño que no cabe en la memoria libre se omite.
 
-Equipo: Intel Core i5-10400, 16 GB de RAM, Windows 11. GPU RTX 3050 sin usar: en el `.venv` de la
-medición un `onnxruntime` de CPU tapaba al de GPU (lo detecta `scripts/verificar_entorno.py`) y
-estos pasos no usan modelos. La memoria libre del equipo varió entre corridas (de 8,3 a 4,7 GB),
-así que los tiempos totales de 48 MP tienen bastante ruido; el bloqueo y la memoria no.
+Equipo: Intel Core i5-10400, 16 GB de RAM, Windows 11, GPU NVIDIA RTX 3050 de 8 GB. Estos pasos no
+usan modelos. Durante las tablas de antes y después, en el `.venv` de la medición un `onnxruntime`
+de CPU tapaba al de GPU (lo detecta `scripts/verificar_entorno.py`); después se corrigió el
+entorno y los modelos se midieron aparte con GPU (sección "Modelos de segmentación con GPU"). La
+memoria libre del equipo varió entre corridas (de 8,3 a 4,7 GB), así que los tiempos totales de
+48 MP tienen bastante ruido; el bloqueo y la memoria no.
 
 ## Bloqueo máximo de la interfaz (ms, antes -> después)
 
@@ -109,5 +111,57 @@ variación entre corridas sin poder afirmarlo con una sola medición.
 | Vectorizar, cuantización de 4 MP a 16 colores: pico de memoria | 590 MB | 132 MB (misma paleta) |
 | 100 MP solo núcleo (cargar, Semitonos, cálculo y PNG): pico | 3196 MB | 2815 MB |
 
-El flujo completo con la ventana a 100 MP se omitió: con la memoria libre del equipo durante la
-medición no cabía con margen. El golden set no se corrió (`IMAGE_STUDIO_GOLDEN_DIR` sin definir).
+En la primera ronda el flujo completo con la ventana a 100 MP se omitió porque con la memoria
+libre de ese momento no cabía con margen; se midió después (sección "Flujo completo a 100 MP").
+
+## Repetición a 48 MP
+
+Tres corridas adicionales del bench a 48 MP, para ver la variación entre
+corridas que las tablas anteriores (una corrida por tamaño) no muestran:
+
+| Corrida | Abrir: tiempo total (ms) | Abrir: bloqueo máximo (ms) | Pico del proceso (MB) |
+|---|---|---|---|
+| 1 | 1772 | 65 | 2798 |
+| 2 | 1731 | 48 | 2799 |
+| 3 | 1781 | 60 | 2799 |
+
+El bloqueo de Abrir queda entre 48 y 65 ms en las tres; los 522 ms de la corrida aislada de la
+sección anterior no se repitieron. El pico de memoria varía menos de 1 MB.
+
+## Flujo completo a 100 MP
+
+Una corrida aislada y supervisada del bench con una imagen sintética de 100 MP, la ventana real
+con la plataforma `offscreen` de Qt (sin pantalla). Pico del proceso: 4894 MiB.
+
+| Paso | Tiempo total (ms) | Bloqueo máximo (ms) |
+|---|---|---|
+| Abrir | 4591 | 85 |
+| Pasar a Semitonos | 7153 | 43 |
+| Cambiar el ancho | 5041 | 85 |
+| Exportar Semitonos | 3394 | 34 |
+| Pasar a Vectorizar | 5801 | 51 |
+| Exportar SVG | 44 | 41 |
+| Exportar PNG del vector | 769 | 20 |
+| Revisar líneas finas del vector | 902 | 24 |
+| Exportar Editar | 5122 | 46 |
+| Abrir otra imagen con Semitonos activo | 11470 | 259 |
+
+Todos los pasos quedan por debajo de unos 100 ms de bloqueo salvo abrir otra imagen con
+Semitonos activo (259 ms). Es una sola corrida: los tiempos totales no indican variación.
+
+## Modelos de segmentación con GPU
+
+Con el entorno corregido: `onnxruntime-gpu` 1.31 con el proveedor CUDA activo y sin caída a CPU.
+Imagen sintética de 2000x1500, cuatro pasadas seguidas por modelo; la primera incluye la
+preparación de la sesión.
+
+| Modelo | Pasada 1 (s) | Pasada 2 (s) | Pasada 3 (s) | Pasada 4 (s) | VRAM total observada (MiB) |
+|---|---|---|---|---|---|
+| BiRefNet liviano | 1,177 | 0,667 | 0,668 | 0,667 | 6710 |
+| BiRefNet (general) | 1,750 | 1,318 | 1,318 | 1,346 | 7630 |
+| ISNet | 0,613 | 0,169 | 0,160 | 0,161 | 1496 |
+
+La VRAM es la ocupación total de la GPU observada durante cada modelo, incluidos otros procesos
+del equipo; no es el consumo aislado del modelo. No se cambió ningún modelo.
+
+El golden set no se corrió (`IMAGE_STUDIO_GOLDEN_DIR` sin definir).
