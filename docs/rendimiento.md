@@ -51,11 +51,45 @@ así que los tiempos totales de 48 MP tienen bastante ruido; el bloqueo y la mem
 | Exportar Editar | 206 -> 178 | 946 -> 907 | 1782 -> 1579 | 3201 -> 2979 |
 | Abrir otra imagen con Semitonos activo | 381 -> 283 | 2073 -> 2196 | 4272 -> 3814 | 8258 -> 6887 |
 
-Cambiar el ancho tarda más en total porque ahora remuestrea con el color premultiplicado por el
-alfa (de 48 a 30 MP: 0,4 s antes, 1,2 s ahora), que evita el halo oscuro en los bordes
-semitransparentes. Corre en otro hilo: la ventana no se traba. El total de exportar Semitonos a
-48 MP no cambia en la medición aislada (100 MP: 6,1 s antes, 6,4 s después); la diferencia de la
-tabla es ruido por la memoria libre.
+Esta tabla no alcanza para atribuir a una sola causa la subida de cambiar el ancho y de exportar
+Semitonos a 24 y 48 MP: cada tamaño se midió una vez y la memoria libre varió entre corridas. Lo
+que sí se midió aparte se resume en la sección siguiente.
+
+## Cambiar el ancho y exportar Semitonos a 48 MP
+
+Desglose medido en este equipo, sin ventana, con la imagen sintética de 48 MP (8000x6000) llevada
+a 6400x4800 (el 80 % del ancho inicial, como el bench); mínimo de 3 repeticiones:
+
+| Parte | ms |
+|---|---|
+| Remuestreo anterior (color sin premultiplicar y alfa, Lanczos) | 398 |
+| Remuestreo actual (color premultiplicado por el alfa) | 863 |
+| de eso: premultiplicar / remuestrear el color / remuestrear el alfa / despremultiplicar | 307 / 183 / 72 / 288 |
+| Cálculo completo de Semitonos con las etapas en frío | 3671 |
+
+El remuestreo premultiplicado (evita el halo oscuro en los bordes semitransparentes) suma unos
+0,5 s a 48 MP; no explica por sí solo la diferencia de la tabla anterior.
+
+Trazando la ventana real apareció trabajo repetido: cuando la imagen entera está a la vista, el
+cálculo parcial ya es la imagen completa y deja la vista al día, pero 400 ms después se lanzaba
+igual un cálculo completo idéntico. En el bench ese cálculo sobrante caía dentro de los pasos
+siguientes: al cambiar el ancho corría sobre la imagen anterior a la par del remuestreo y
+retrasaba el cálculo de la nueva; al exportar corría a la par del cálculo de la exportación. Ahora
+no se repite (`CalculoEnVivo.completo_listo`); la imagen calculada es la misma.
+
+Tiempo total con el bench, antes y después de esa corrección, corridas consecutivas en el mismo
+equipo (antes: solo 48 MP, con unos 7,7 GB libres; después: 5,4 a 5,3 GB libres):
+
+| Paso | 2 MP | 12 MP | 24 MP | 48 MP |
+|---|---|---|---|---|
+| Cambiar el ancho | 305 | 1322 | 2350 | 6283 -> 3756 |
+| Exportar Semitonos | 205 | 957 | 2029 | 3544 -> 2684 |
+
+Con la corrección, los totales de 48 MP quedan cerca de los de antes de la ronda (3837 y 3270 ms
+en la primera tabla). El resto de la corrida no cambió de forma apreciable, salvo el bloqueo de
+Abrir a 48 MP, que dio 522 ms en esta corrida y entre 54 y 82 ms en las anteriores: la
+corrección no toca ese paso (ocurre antes de que exista Semitonos), así que se toma como
+variación entre corridas sin poder afirmarlo con una sola medición.
 
 ## Memoria (MB, antes -> después)
 
