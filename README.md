@@ -446,6 +446,7 @@ docs/
   spec-editar.md          diseño de la herramienta Editar
   plans/                  planes de implementación por hito
   repo-workflow.md        gitflow, commits, PR y versiones
+  rendimiento.md          mediciones de tiempos, bloqueo de la ventana y memoria
 AGENTS.md                 reglas de trabajo para agentes
 CHANGELOG.md              cambios por versión
 ```
