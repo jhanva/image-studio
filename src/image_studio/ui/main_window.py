@@ -75,6 +75,7 @@ class MainWindow(QMainWindow):
             herramienta.integrar()
             self.pila.addWidget(herramienta)
             herramienta.mensaje.connect(self.statusBar().showMessage)
+            herramienta.estado_cambio.connect(self._refrescar)
 
         self.historial = editar.historial
         self.columna_historial = QWidget()
@@ -99,6 +100,7 @@ class MainWindow(QMainWindow):
         self._crear_barra()
         editar.otros_cambios = self._cambios_de_salidas
         editar.documento_cambio.connect(self._documento_cambio)
+        editar.archivo_abierto.connect(self.recientes.agregar)
         acciones = [
             editar.accion_abrir, editar.accion_deshacer, editar.accion_rehacer, editar.accion_exportar,
             semitonos.accion_deshacer, semitonos.accion_rehacer, semitonos.accion_exportar,
@@ -199,14 +201,25 @@ class MainWindow(QMainWindow):
     def hay_documento(self) -> bool:
         return self.editar.sesion is not None
 
+    @property
+    def ocupada(self) -> bool:
+        """Alguna herramienta trabaja en segundo plano (abrir, preparar, exportar)."""
+        return any(h.ocupado for h in self._herramientas)
+
+    def _avisar_ocupada(self) -> bool:
+        if self.ocupada:
+            self.statusBar().showMessage("Espera a que termine la tarea en curso (Esc la cancela)")
+        return self.ocupada
+
     def abrir(self, ruta: str | Path) -> bool:
-        ruta = Path(ruta)
-        if not self.editar.abrir(ruta):
+        """Abre la imagen; las grandes se cargan en segundo plano y llegan a recientes al abrirse."""
+        if self._avisar_ocupada():
             return False
-        self.recientes.agregar(ruta)
-        return True
+        return self.editar.abrir(Path(ruta))
 
     def pegar(self) -> bool:
+        if self._avisar_ocupada():
+            return False
         return self.editar.pegar()
 
     def _cambios_de_salidas(self) -> list[str]:
@@ -257,6 +270,8 @@ class MainWindow(QMainWindow):
         """Cambia de modo; al salir de un modo de Editar con un ajuste sin aplicar, pregunta."""
         if not self.hay_documento or modo == self.modo:
             return modo == self.modo
+        if self._avisar_ocupada():
+            return False
         if modo in MODOS:
             if not self.editar.pedir_modo(modo):
                 return False
@@ -336,6 +351,8 @@ class MainWindow(QMainWindow):
         return accion.isEnabled()
 
     def deshacer(self) -> None:
+        if self.ocupada:
+            return
         if self._deshace_trazos():
             self.salidas["semitonos"].deshacer()
             self._deshecho.append("trazo")
@@ -346,6 +363,8 @@ class MainWindow(QMainWindow):
 
     def rehacer(self) -> None:
         """Rehace en el orden inverso a lo deshecho; si eso ya no se puede, lo otro."""
+        if self.ocupada:
+            return
         documento = self.editar.accion_rehacer.isEnabled()
         trazo = self._deshace_trazos(rehacer=True)
         primero = self._deshecho.pop() if self._deshecho else "trazo"
@@ -356,7 +375,9 @@ class MainWindow(QMainWindow):
 
     def _refrescar(self) -> None:
         hay = self.hay_documento
-        libre = self.editar.accion_abrir.isEnabled()  # Editar lo deshabilita durante una tarea
+        # Editar deshabilita abrir durante sus tareas; las salidas avisan con estado_cambio.
+        libre = self.editar.accion_abrir.isEnabled() and not any(s.ocupado for s in self.salidas.values())
+        self.historial.setEnabled(libre)
         self.accion_abrir.setEnabled(libre)
         self.boton_abrir.setEnabled(libre)
         self.accion_pegar.setEnabled(libre)
@@ -369,8 +390,8 @@ class MainWindow(QMainWindow):
         else:
             exportar = self.editar.accion_exportar.isEnabled()
         self.accion_exportar.setEnabled(hay and exportar)
-        self.accion_deshacer.setEnabled(self._deshace_trazos() or self.editar.accion_deshacer.isEnabled())
-        self.accion_rehacer.setEnabled(self._deshace_trazos(rehacer=True) or self.editar.accion_rehacer.isEnabled())
+        self.accion_deshacer.setEnabled(libre and (self._deshace_trazos() or self.editar.accion_deshacer.isEnabled()))
+        self.accion_rehacer.setEnabled(libre and (self._deshace_trazos(rehacer=True) or self.editar.accion_rehacer.isEnabled()))
 
     # --- ventana ---
 

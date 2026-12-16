@@ -341,3 +341,43 @@ def test_con_poca_ram_dejar_semitonos_suelta_sus_caches(qtbot, abierta, monkeypa
     assert abierta.elegir_modo("semitonos")
     semitonos.control_lpi.setValue(30)
     _al_dia(qtbot, semitonos)
+
+
+# --- trabajo en segundo plano (fase 3) ---
+
+
+def test_abrir_un_archivo_grande_no_bloquea_y_llega_a_recientes(qtbot, ventana, tmp_path):
+    ruta = tmp_path / "grande.png"
+    Image.fromarray(np.full((1800, 2400, 3), 90, np.uint8)).save(ruta, compress_level=1)
+    assert ventana.abrir(ruta)
+    assert ventana.editar.ocupado and ventana.editar.sesion is None
+    assert not ventana.accion_abrir.isEnabled()
+    qtbot.waitUntil(lambda: ventana.editar.sesion is not None and not ventana.editar.ocupado, timeout=30000)
+    assert ventana.recientes.lista() == [ruta.resolve()]
+    assert ventana.accion_abrir.isEnabled() and ventana.editar.sesion.forma == (1800, 2400)
+
+
+def test_un_archivo_ilegible_grande_avisa(qtbot, ventana, tmp_path):
+    ruta = tmp_path / "roto.png"
+    Image.fromarray(np.zeros((1800, 2400, 3), np.uint8)).save(ruta, compress_level=1)
+    datos = ruta.read_bytes()
+    ruta.write_bytes(datos[: len(datos) // 2])  # cabecera buena, datos cortados
+    assert ventana.abrir(ruta)
+    qtbot.waitUntil(lambda: not ventana.editar.ocupado, timeout=30000)
+    assert ventana.editar.sesion is None and ventana.recientes.lista() == []
+    assert "roto.png" in ventana.editar.ultimo_mensaje
+
+
+def test_con_una_salida_ocupada_no_se_abre_ni_se_cambia_de_modo(qtbot, abierta, tmp_path):
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    semitonos.ocupado = True
+    semitonos.estado_cambio.emit()
+    assert not abierta.accion_abrir.isEnabled() and not abierta.historial.isEnabled()
+    assert not abierta.abrir(_png(tmp_path / "otra.png", 40, 30))
+    assert not abierta.elegir_modo("recortar")
+    assert "Espera a que termine" in abierta.statusBar().currentMessage()
+    semitonos.ocupado = False
+    semitonos.estado_cambio.emit()
+    assert abierta.accion_abrir.isEnabled() and abierta.elegir_modo("recortar")

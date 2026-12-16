@@ -379,6 +379,16 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   reemplazarla.
 - Exportar desde el diálogo de Editar escribe en segundo plano (un WebP sin pérdida de 48 MP
   tarda unos 13 s) y el documento queda ocupado mientras tanto.
+- Desde 4 MP, también corren fuera del hilo de la interfaz: abrir un archivo (decodificar,
+  preparar la vista y buscar el tablero), preparar la imagen en Semitonos y Vectorizar (al
+  abrirla o cuando cambia el paso del documento), cambiar el ancho de impresión de Semitonos,
+  exportar en Semitonos y Vectorizar (calcular y escribir) y las revisiones de halo y líneas finas
+  (al tamaño de impresión). Por debajo de 4 MP tardan decenas de ms y se hacen en el acto.
+- Mientras una herramienta trabaja así queda ocupada: la barra de estado dice qué hace, sus
+  ajustes no se pueden mover (lo exportado es lo pedido al hacer clic) y la ventana no abre,
+  pega, cambia de modo ni se mueve en el historial. Un trabajo nuevo deja sin efecto el anterior
+  (solo se muestra el último). Esc cancela una exportación (el destino queda como estaba) o un
+  cambio de ancho (vuelve el ancho anterior).
 - Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
   plano (unos 2 s con 48 MP), con el documento ocupado.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.

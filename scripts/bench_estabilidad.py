@@ -197,18 +197,21 @@ def medir_tamano(mp: float, carpeta: Path) -> dict:
     salida = carpeta / f"salida-{mp:g}mp"
     salida.mkdir(exist_ok=True)
     destino = salida / "semitonos.png"
+    # Lo que hace el diálogo de exportar: en segundo plano si la herramienta lo permite.
+    exportar_s = getattr(semitonos, "exportar_en_segundo_plano", semitonos.exportar_en)
     medir(
-        "exportar_semitonos", lambda: semitonos.exportar_en(destino, lambda: True),
+        "exportar_semitonos", lambda: exportar_s(destino, lambda: True),
         lambda: destino.exists() and libre(semitonos),
     )
     medir(
         "vectorizar", lambda: ventana.elegir_modo("vectorizar"),
         lambda: vectorizar.sesion is not None and vectorizar.vista_al_dia and libre(vectorizar),
     )
+    exportar_v = getattr(vectorizar, "exportar_en_segundo_plano", vectorizar.exportar_en)
     svg = salida / "vector.svg"
-    medir("exportar_svg", lambda: vectorizar.exportar_en(svg), lambda: svg.exists() and libre(vectorizar))
+    medir("exportar_svg", lambda: exportar_v(svg), lambda: svg.exists() and libre(vectorizar))
     png_v = salida / "vector.png"
-    medir("exportar_png_vector", lambda: vectorizar.exportar_en(png_v), lambda: png_v.exists() and libre(vectorizar))
+    medir("exportar_png_vector", lambda: exportar_v(png_v), lambda: png_v.exists() and libre(vectorizar))
     medir(
         "finos_vector", lambda: vectorizar.revision.accion_finos.setChecked(True),
         lambda: not getattr(vectorizar.revision, "calculando", False),

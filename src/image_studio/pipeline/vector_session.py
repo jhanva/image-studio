@@ -166,14 +166,14 @@ class VectorSession(SesionPorEtapas):
         exigir(ancho_px * alto_px * 10, f"dibujar el vector a {ancho_pulgadas * 2.54:.1f} cm ({ancho_px}x{alto_px} px)")
         return render(resultado.capas, ancho_px, alto_px, ancho_px / self.forma[1])
 
-    def export_png(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+    def export_png(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
         imagen = self.render_impresion(ancho_pulgadas)
-        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI))
+        return save(imagen, ruta, ExportSettings(formato="png", dpi=DPI), cancelado=cancelado)
 
-    def export_svg(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
+    def export_svg(self, ruta: str | Path, ancho_pulgadas: float, cancelado=None) -> Path:
         resultado = self.calcular()
         alto, ancho = self.forma
         texto = to_svg(resultado.capas, ancho, alto, ancho_pulgadas)
         return guardar_atomico(
-            ruta_definitiva(ruta, "svg"), lambda temporal: temporal.write_text(texto, encoding="utf-8")
+            ruta_definitiva(ruta, "svg"), lambda temporal: temporal.write_text(texto, encoding="utf-8"), cancelado
         )

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import errno
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from shiboken6 import isValid
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
@@ -13,8 +15,12 @@ from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
 from image_studio.core.export import ExportacionCancelada, ruta_definitiva
 from image_studio.core.revision_dtf import aviso_resolucion, dpi_reales
 from image_studio.ui.tema import icono
+from image_studio.workers.tasks import ejecutar
 
 LADO_ICONO_BARRA = 18
+PIXELES_EN_HILO = 4_000_000
+"""Desde este tamaño, abrir, remuestrear y exportar corren en otro hilo y la ventana no se congela;
+por debajo tardan unas decenas de ms y se hacen en el acto (más simple de seguir y de probar)."""
 
 
 def con_iconos(entradas: list[tuple[QAction, str] | None]) -> list[QAction | None]:
@@ -54,10 +60,16 @@ class Tool(QWidget):
     nombre: str = ""
     icono_estandar = QStyle.StandardPixmap.SP_FileIcon
     mensaje = Signal(str)
+    # La herramienta pasó a estar ocupada o libre: la ventana habilita o deshabilita lo común.
+    estado_cambio = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.ultimo_mensaje = ""
+        # Hay un trabajo en segundo plano (preparar la imagen, exportar): lo común se deshabilita.
+        self.ocupado = False
+        self._trabajo = 0
+        self._cancelacion: threading.Event | None = None
         # Respuesta al aviso de baja resolución: True exporta igual. Las pruebas la fijan.
         self.responder_resolucion: Callable[[str], bool] | None = None
         # Respuesta a "ese archivo ya existe" cuando la ruta final no es la elegida en el diálogo.
@@ -135,6 +147,114 @@ class Tool(QWidget):
     def liberar_caches(self) -> int:
         """Suelta lo calculado que se puede rehacer, sin cambiar lo que se ve; devuelve los bytes."""
         return 0
+
+    # --- trabajo en segundo plano ---
+
+    def _actualizar_estado(self) -> None:
+        """Habilita o deshabilita los controles según el estado; cada herramienta lo redefine."""
+
+    def en_segundo_plano(
+        self,
+        mensaje: str,
+        funcion: Callable,
+        *args,
+        al_terminar: Callable[[object], None],
+        al_fallar: Callable[[str], None] | None = None,
+        al_avanzar: Callable[[object], None] | None = None,
+    ) -> int:
+        """Corre `funcion(*args)` en otro hilo con la herramienta ocupada y devuelve su número.
+
+        Solo cuenta el último trabajo: si mientras tanto se lanza otro, se cancela o se suelta el
+        documento, el resultado del anterior se descarta sin tocar nada.
+        """
+        self._trabajo += 1
+        numero = self._trabajo
+        self.ocupado = True
+        if mensaje:
+            self.informar(mensaje)
+        self._actualizar_estado()
+        self.estado_cambio.emit()
+
+        def vigente() -> bool:
+            return isValid(self) and numero == self._trabajo
+
+        def terminar(resultado) -> None:
+            if not vigente():
+                return
+            self._desocupar()
+            al_terminar(resultado)
+
+        def fallar(texto: str) -> None:
+            if not vigente():
+                return
+            self._desocupar()
+            if al_fallar is not None:
+                al_fallar(texto)
+            else:
+                self.informar(f"Error: {texto}")
+
+        avanzar = None
+        if al_avanzar is not None:
+            avanzar = lambda dato: vigente() and al_avanzar(dato)  # noqa: E731
+        ejecutar(funcion, *args, al_terminar=terminar, al_fallar=fallar, al_avanzar=avanzar)
+        return numero
+
+    def _desocupar(self) -> None:
+        self.ocupado = False
+        self._cancelacion = None
+        self._actualizar_estado()
+        self.estado_cambio.emit()
+
+    def descartar_trabajo(self) -> None:
+        """El resultado del trabajo en curso ya no sirve (por ejemplo, se soltó el documento)."""
+        if self.ocupado:
+            self._trabajo += 1
+            self._desocupar()
+
+    def cancelar_trabajo(self) -> bool:
+        """Cancela el trabajo en curso (Esc). Una exportación cancelada no toca el destino."""
+        if not self.ocupado:
+            return False
+        if self._cancelacion is not None:
+            self._cancelacion.set()
+        self.descartar_trabajo()
+        self.informar("Cancelado")
+        return True
+
+    def exportar_en_hilo(
+        self,
+        ruta: str | Path,
+        escribir: Callable[[Callable[[], bool], Callable[[str], None]], Path],
+        al_exportar: Callable[[Path], None],
+    ) -> int:
+        """Exporta en otro hilo: `escribir(cancelado, reportar)` devuelve la ruta escrita.
+
+        Los fallos del sistema se avisan como en escribir_archivo; cancelar (Esc) deja el destino
+        como estaba gracias al guardado atómico.
+        """
+        nombre = Path(ruta).name
+        cancelacion = threading.Event()
+
+        def trabajo(reportar):
+            try:
+                return escribir(cancelacion.is_set, reportar)
+            except (OSError, ExportacionCancelada) as exc:  # se avisa en el hilo principal
+                return exc
+
+        def listo(resultado) -> None:
+            if isinstance(resultado, ExportacionCancelada):
+                self.informar("Exportación cancelada")
+            elif isinstance(resultado, OSError):
+                self.avisar_error_de_escritura(ruta, resultado)
+            elif resultado is not None:
+                al_exportar(resultado)
+
+        numero = self.en_segundo_plano(
+            f"Exportando {nombre}...", trabajo, al_terminar=listo,
+            al_avanzar=lambda texto: self.informar(f"Exportando {nombre}: {texto}..."),
+        )
+        self._cancelacion = cancelacion
+        return numero
 
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""

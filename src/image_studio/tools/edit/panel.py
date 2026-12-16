@@ -43,7 +43,7 @@ from image_studio.core.edit.settings import (
     desde_px,
 )
 from image_studio.core.export import ExportSettings
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image, tamano_imagen
 from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
@@ -52,7 +52,7 @@ from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
 from image_studio.pipeline.session import EditSession, Pincel
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
-from image_studio.tools.base import Tool, con_iconos
+from image_studio.tools.base import PIXELES_EN_HILO, Tool, con_iconos
 from image_studio.ui.tema import BLANCO, icono
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
 from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
@@ -65,7 +65,7 @@ from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.export_dialog import ExportDialog
 from image_studio.ui.preset_dialog import PresetDialog
-from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays
+from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays, rgba
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
@@ -193,12 +193,25 @@ class TonoInteraccion(InteraccionLienzo):
         super().desactivar()
 
 
+def _cargar_para_editar(ruta: Path):
+    """Carga la imagen y prepara lo que Editar necesita para mostrarla, fuera del hilo de la
+    interfaz. Un error de lectura se devuelve (no se lanza) para avisarlo en español."""
+    try:
+        doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
+    except ImageLoadError as exc:
+        return exc
+    antes = rgba(doc.rgb, doc.alpha)
+    return doc, (antes, antes.copy()), detectar_tablero(doc.rgb, doc.alpha)
+
+
 class EditTool(Tool):
     id = "editar"
     nombre = "Editar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
     # El documento cambió: abrir, aplicar o moverse en el historial (espacio de trabajo, spec 10.4).
     documento_cambio = Signal()
+    # Se abrió un archivo de disco (no pegado): la ventana lo agrega a recientes.
+    archivo_abierto = Signal(object)
 
     def __init__(self, cache: RemoverCache | None = None, presets: PresetStore | None = None, matter=None,
                  parent=None, preferencias: Preferencias | None = None):
@@ -436,28 +449,56 @@ class EditTool(Tool):
             return False
         if not self.confirmar_descarte():
             return False
-        try:
-            doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
-        except ImageLoadError as exc:
-            self.informar(str(exc))
-            return False
-        return self.abrir_documento(doc)
+        ruta = Path(ruta)
+        tamano = tamano_imagen(ruta)
+        if tamano is None or tamano[0] * tamano[1] < PIXELES_EN_HILO:
+            try:
+                doc = load_image(ruta, extra_por_pixel=BYTES_VISTA)
+            except ImageLoadError as exc:
+                self.informar(str(exc))
+                return False
+            if not self.abrir_documento(doc):
+                return False
+            self.archivo_abierto.emit(ruta)
+            return True
+        # Decodificar, preparar la vista y buscar el tablero tardan segundos con 48 MP: otro hilo.
+        self._ocupar(f"Abriendo {ruta.name}...")
+        ejecutar(
+            _cargar_para_editar, ruta,
+            al_terminar=lambda resultado: self._cargado(ruta, resultado),
+            al_fallar=self._tarea_fallida,
+        )
+        return True
 
-    def abrir_documento(self, doc: ImageDoc) -> bool:
+    def _cargado(self, ruta: Path, resultado) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._liberar()
+        if isinstance(resultado, ImageLoadError):
+            self.informar(str(resultado))
+            return
+        doc, vista, tablero = resultado
+        if self.abrir_documento(doc, vista, tablero):
+            self.archivo_abierto.emit(ruta)
+
+    def abrir_documento(self, doc: ImageDoc, vista=None, tablero=False) -> bool:
+        """`vista` (antes y después en RGBA) y `tablero` llegan ya calculados al abrir en segundo
+        plano; `tablero` False significa sin revisar."""
         if self.ocupado:
             self.informar("Espera a que termine la tarea en curso")
             return False
         self._vivo.detener()
         self.sesion = EditDocSession(doc)
         self._paso_exportado = self.sesion.actual
-        self._documento_cambiado(nuevo=True)
+        self._documento_cambiado(nuevo=True, vista=vista)
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
-        self._revisar_tablero()
+        self._revisar_tablero(tablero)
         return True
 
-    def _revisar_tablero(self) -> None:
+    def _revisar_tablero(self, tablero=False) -> None:
         """Al abrir o pegar: si el fondo es un tablero dibujado, ofrece quitarlo (spec 12.3)."""
-        tablero = detectar_tablero(self.sesion.rgb, self.sesion.alpha)
+        if tablero is False:
+            tablero = detectar_tablero(self.sesion.rgb, self.sesion.alpha)
         if tablero is None or not (self.responder_tablero or self._preguntar_tablero)():
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -508,22 +549,25 @@ class EditTool(Tool):
         if rutas:
             self.abrir(rutas[0])
 
-    def _documento_cambiado(self, nuevo: bool = False) -> None:
+    def _documento_cambiado(self, nuevo: bool = False, vista=None) -> None:
         """La imagen actual cambió (abrir, aplicar o moverse en el historial): buffers y paneles."""
         forma_anterior = None if self._datos is None else self._datos.shape[:2]
-        self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma)
+        self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma, vista=vista)
         self._reiniciar_modos()
         self._llenar_historial()
         self._actualizar_estado()
         self._refrescar_revision()
         self.documento_cambio.emit()
 
-    def _preparar_buffers(self, ajustar: bool) -> None:
+    def _preparar_buffers(self, ajustar: bool, vista=None) -> None:
+        """`vista` es (antes, después) en RGBA ya preparados en otro hilo; sin ella se calculan."""
         sesion = self.sesion
         alto, ancho = sesion.forma
-        alpha = sesion.alpha if sesion.alpha is not None else np.ones((alto, ancho), np.float32)
-        self._antes = RgbaBuffer(sesion.rgb, alpha)
-        self._datos = self._antes.datos.copy()
+        if vista is None:
+            antes = rgba(sesion.rgb, sesion.alpha)
+            vista = antes, antes.copy()
+        self._antes = RgbaBuffer(None, None, vista[0])
+        self._datos = vista[1]
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
         self._gen_tono += 1
         self._gen_mostrada = self._gen_tono
@@ -1133,10 +1177,12 @@ class EditTool(Tool):
         self.ocupado = True
         self.informar(mensaje)
         self._actualizar_estado()
+        self.estado_cambio.emit()
 
     def _liberar(self) -> None:
         self.ocupado = False
         self._actualizar_estado()
+        self.estado_cambio.emit()
 
     def quitar_fondo(self) -> None:
         if self.fondo is None or self.ocupado or self.fondo.trazo_abierto:

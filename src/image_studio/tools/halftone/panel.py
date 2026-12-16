@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -42,20 +43,44 @@ from image_studio.core.halftone.settings import (
     mm_a_px,
 )
 from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.memoria import MemoriaInsuficiente
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
-from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador, detectar_sujeto
-from image_studio.tools.base import Tool, con_iconos
+from image_studio.pipeline.halftone_session import (
+    Borrador,
+    HalftoneSession,
+    ModoBorrador,
+    detectar_sujeto,
+    forma_impresion,
+)
+from image_studio.tools.base import PIXELES_EN_HILO, Tool, con_iconos
 from image_studio.tools.halftone.controles import ControlesSemitonos
 from image_studio.tools.halftone.interacciones import Lupa, ToleranciaInteraccion, TonoInteraccion, TramaInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
 from image_studio.ui.canvas.comparador import Comparador
 from image_studio.ui.canvas.view import CanvasView
-from image_studio.ui.qt_image import RgbaBuffer
+from image_studio.ui.qt_image import RgbaBuffer, rgba
 from image_studio.ui.widgets import muestra_color
 from image_studio.workers.tasks import ejecutar
 
 FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 400
+
+def _sesion_con_vista(doc: ImageDoc, ajustes: HalftoneSettings) -> tuple[HalftoneSession, np.ndarray]:
+    """La sesión y el RGBA del original para la vista, calculados fuera del hilo de la interfaz."""
+    sesion = HalftoneSession(doc, ajustes)
+    return sesion, rgba(sesion.rgb, sesion.alpha)
+
+
+@dataclass(frozen=True)
+class _SinTinta:
+    salida: np.ndarray
+
+
+@dataclass(frozen=True)
+class _Escrito:
+    ruta: Path
+    forma: tuple
+
 
 class HalftoneTool(ControlesSemitonos, Tool):
     id = "semitonos"
@@ -149,6 +174,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_distancia = self._accion("Vista a distancia", ["D"], lambda *_: None, marcable=True)
         self.accion_distancia.toggled.connect(self._alternar_distancia)
         self.accion_carta = self._accion("Carta de calibración...", [], lambda *_: self._carta_dialogo())
+        self.accion_cancelar = self._accion("Cancelar", ["Esc"], lambda *_: self._escape())
         self.accion_ajustar = self._accion("Ajustar", ["Ctrl+0"], lambda *_: self.lienzo.ajustar())
         self.accion_100 = self._accion("100%", ["Ctrl+1"], lambda *_: self.lienzo.zoom_real())
         self._accion("Pincel menor", ["["], lambda *_: self._cambiar_pincel(-0.1))
@@ -320,46 +346,97 @@ class HalftoneTool(ControlesSemitonos, Tool):
         return self.abrir_documento(doc)
 
     def abrir_documento(self, doc: ImageDoc) -> bool:
+        """Abre la imagen. Desde PIXELES_EN_HILO el remuestreo corre en otro hilo: la imagen
+        anterior se suelta antes, la herramienta queda ocupada y la vista llega al terminar."""
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
             self._vivo.terminar_gesto()
         self._vivo.detener()
-        self.sesion = HalftoneSession(doc, self.ajustes_actuales())
-        self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
-        self.casilla_ancho.blockSignals(False)
+        self.descartar_trabajo()
+        ajustes = self.ajustes_actuales()
+        if not self._en_hilo(doc, forma_impresion(doc.size, doc.size[0] / DPI_IMPRESION)[1]):
+            try:
+                self._instalar_sesion(HalftoneSession(doc, ajustes))
+            except MemoriaInsuficiente as exc:
+                self.informar(str(exc))
+                return False
+            return True
+        self.liberar_documento()
+        self.en_segundo_plano(
+            f"Preparando {doc.path.name} para Semitonos...", _sesion_con_vista, doc, ajustes,
+            al_terminar=lambda resultado: self._instalar_sesion(*resultado),
+        )
+        return True
+
+    def _instalar_sesion(self, sesion: HalftoneSession, antes: np.ndarray | None = None) -> None:
+        self.sesion = sesion
+        self._mostrar_ancho()
         self._datos = None  # una imagen nueva no muestra el resultado de la anterior
         self._marcas_sin_exportar = False
-        self._preparar_buffers()
-        self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
+        self._preparar_buffers(antes=antes)
+        self.informar(f"{sesion.doc.path.name}: {sesion.doc.size[0]}x{sesion.doc.size[1]}")
         self._cambio()
         self._actualizar_estado()
-        return True
+
+    @staticmethod
+    def _en_hilo(doc: ImageDoc, forma: tuple[int, int]) -> bool:
+        return max(doc.size[0] * doc.size[1], forma[0] * forma[1]) >= PIXELES_EN_HILO
 
     def cambiar_documento(self, doc: ImageDoc, matriz) -> bool:
         """La imagen del espacio de trabajo cambió (spec 10.4): conserva ajustes y lleva las marcas.
 
         `matriz` va de los píxeles de la imagen nueva a los de la anterior, o es None si no se
-        pueden relacionar. Sin sesión, abre el documento.
+        pueden relacionar. Sin sesión, abre el documento. Con imágenes grandes el remuestreo y el
+        traslado de las marcas corren en otro hilo; mientras tanto se ve la imagen anterior y no
+        se puede pintar.
         """
-        if self.sesion is None:
+        if self.sesion is None or self.ocupado:
             return self.abrir_documento(doc)
         if self.sesion.trazo_abierto:
+            self.sesion.end_stroke()
             self._vivo.terminar_gesto()
         self._vivo.detener()
-        forma = self.sesion.forma
-        conservadas = self.sesion.cambiar_imagen(doc, matriz)
-        self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
-        self.casilla_ancho.blockSignals(False)
-        self._preparar_buffers(ajustar=self.sesion.forma != forma)
+        sesion = self.sesion
+        pulgadas = doc.size[0] * sesion.ancho_pulgadas / sesion.doc.size[0]
+        if not self._en_hilo(doc, forma_impresion(doc.size, pulgadas)[1]):
+            try:
+                cambio = sesion.preparar_cambio(doc, matriz)
+            except MemoriaInsuficiente as exc:
+                self.informar(str(exc))
+                return self.abrir_documento(doc)
+            self._cambio_listo(sesion, cambio, None)
+            return True
+
+        def preparar():
+            cambio = sesion.preparar_cambio(doc, matriz)
+            return cambio, rgba(cambio.impresion.rgb, cambio.impresion.alpha)
+
+        self.en_segundo_plano(
+            f"Preparando {doc.path.name} para Semitonos...", preparar,
+            al_terminar=lambda resultado: self._cambio_listo(sesion, *resultado),
+            al_fallar=lambda texto: (self.informar(texto), self.abrir_documento(doc)),
+        )
+        return True
+
+    def _cambio_listo(self, sesion: HalftoneSession, cambio, antes: np.ndarray | None) -> None:
+        if sesion is not self.sesion:
+            return
+        forma = sesion.forma
+        conservadas = sesion.aplicar_cambio(cambio)
+        self._mostrar_ancho()
+        self._preparar_buffers(ajustar=sesion.forma != forma, antes=antes)
         if not conservadas:
             self.informar("La imagen cambió de una forma que no se puede seguir: se borraron las marcas de Semitonos")
         self._cambio()
         self._actualizar_estado()
-        return True
 
-    def _preparar_buffers(self, ajustar: bool = True) -> None:
+    def _mostrar_ancho(self) -> None:
+        self.casilla_ancho.blockSignals(True)
+        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
+        self.casilla_ancho.blockSignals(False)
+
+    def _preparar_buffers(self, ajustar: bool = True, antes: np.ndarray | None = None) -> None:
+        """Buffers de la vista. `antes` es el RGBA del original ya preparado en otro hilo."""
         alto, ancho = self.sesion.forma
         previos = self._datos
         # Con la misma forma se deja el resultado anterior a la vista hasta que llegue el nuevo; el
@@ -369,7 +446,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
         else:
             self._datos = np.zeros((alto, ancho, 4), np.uint8)
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
-        self._antes = RgbaBuffer(self.sesion.rgb, self.sesion.alpha)
+        if antes is None or antes.shape[:2] != (alto, ancho):
+            antes = None
+        self._antes = RgbaBuffer(self.sesion.rgb, self.sesion.alpha, antes)
         if ajustar:
             self.lienzo.set_images(self._vista, self._antes.imagen)
         else:
@@ -386,20 +465,63 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.etiqueta_pixeles.setText(f"{ancho} x {alto}")
 
     def cambiar_ancho(self, cm: float) -> None:
-        if self.sesion is None or self.sesion.trazo_abierto:
+        """Remuestrea al ancho de impresión. Con imágenes grandes corre en otro hilo; Esc lo cancela
+        y deja el ancho anterior. Si no cabe en memoria, se avisa y la casilla vuelve atrás."""
+        if self.sesion is None or self.sesion.trazo_abierto or self.ocupado:
             return
-        historial = self.sesion.history.puede_deshacer or self.sesion.history.puede_rehacer
-        forma = self.sesion.forma
-        self.sesion.set_ancho(cm / CM_POR_PULGADA)
-        self.casilla_ancho.blockSignals(True)
-        self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
-        self.casilla_ancho.blockSignals(False)
-        if self.sesion.forma != forma:
-            self._preparar_buffers()
+        sesion, pulgadas = self.sesion, cm / CM_POR_PULGADA
+        forma = forma_impresion(sesion.doc.size, pulgadas)[1]
+        if not self._en_hilo(sesion.doc, forma) and sesion.forma[0] * sesion.forma[1] < PIXELES_EN_HILO:
+            try:
+                impresion = sesion.preparar_ancho(pulgadas)
+            except MemoriaInsuficiente as exc:
+                self._ancho_fallido(str(exc))
+                return
+            self._ancho_listo(sesion, pulgadas, impresion, None)
+            return
+
+        def preparar():
+            impresion = sesion.preparar_ancho(pulgadas)
+            return impresion, None if impresion is None else rgba(impresion.rgb, impresion.alpha)
+
+        self.en_segundo_plano(
+            f"Cambiando el ancho a {cm:.2f} cm...", preparar,
+            al_terminar=lambda resultado: self._ancho_listo(sesion, pulgadas, *resultado),
+            al_fallar=self._ancho_fallido,
+        )
+
+    def _ancho_listo(self, sesion: HalftoneSession, pulgadas: float, impresion, antes) -> None:
+        if sesion is not self.sesion:
+            return
+        historial = sesion.history.puede_deshacer or sesion.history.puede_rehacer
+        forma = sesion.forma
+        sesion.aplicar_ancho(impresion, pulgadas)
+        self._mostrar_ancho()
+        if sesion.forma != forma:
+            self._preparar_buffers(antes=antes)
+            mensaje = f"Ancho de impresión: {sesion.forma[1]}x{sesion.forma[0]} px"
             if historial:
-                self.informar("Al cambiar el ancho se reinició el historial de borradores")
+                mensaje = "Al cambiar el ancho se reinició el historial de borradores"
+            self.informar(mensaje)
             self.programar()
         self._actualizar_estado()
+
+    def _ancho_fallido(self, texto: str) -> None:
+        self.informar(texto)
+        if self.sesion is not None:
+            self._mostrar_ancho()
+        self._actualizar_estado()
+
+    def cancelar_trabajo(self) -> bool:
+        cancelado = super().cancelar_trabajo()
+        if cancelado and self.sesion is not None:
+            self._mostrar_ancho()  # un cambio de ancho cancelado deja el anterior
+        return cancelado
+
+    def _escape(self) -> None:
+        if self.lienzo.cancelar_gesto():
+            return
+        self.cancelar_trabajo()
 
     def _abrir_dialogo(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir diseño", "", FILTRO_IMAGENES)
@@ -678,7 +800,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         return max(0.5, self.casilla_pincel.value() / CM_POR_PULGADA * DPI_IMPRESION / 2)
 
     def _trazo_inicio(self, punto: QPointF) -> None:
-        if self.sesion is None:
+        if self.sesion is None or self.ocupado:
             return
         if self._cuentagotas is not None:
             self.tomar_color(punto.x(), punto.y())
@@ -709,7 +831,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
     # Proteger sujeto con IA (spec 12.2)
 
     def proteger_sujeto(self) -> None:
-        if self.sesion is None or self.sesion.trazo_abierto or self._detectando:
+        if self.sesion is None or self.sesion.trazo_abierto or self._detectando or self.ocupado:
             return
         if self.sesion.sujeto_ia is not None:
             self._aplicar_sujeto()  # misma imagen: sin repetir la inferencia
@@ -768,7 +890,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._actualizar_estado()
 
     def deshacer(self) -> None:
-        if self.sesion is None or self.sesion.trazo_abierto or not self.sesion.history.puede_deshacer:
+        if self.sesion is None or self.ocupado or self.sesion.trazo_abierto or not self.sesion.history.puede_deshacer:
             return
         self.sesion.undo()
         self._marcas_sin_exportar = True
@@ -776,7 +898,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._actualizar_estado()
 
     def rehacer(self) -> None:
-        if self.sesion is None or self.sesion.trazo_abierto or not self.sesion.history.puede_rehacer:
+        if self.sesion is None or self.ocupado or self.sesion.trazo_abierto or not self.sesion.history.puede_rehacer:
             return
         self.sesion.redo()
         self._marcas_sin_exportar = True
@@ -784,7 +906,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._actualizar_estado()
 
     def limpiar_borradores(self) -> None:
-        if self.sesion is None or self.sesion.trazo_abierto:
+        if self.sesion is None or self.ocupado or self.sesion.trazo_abierto:
             return
         self.sesion.clear_marks()
         self._marcas_sin_exportar = True
@@ -793,28 +915,72 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     # Exportar
 
-    def exportar_en(self, ruta: str | Path, confirmar_sin_tinta: Callable[[], bool] | None = None) -> Path | None:
-        if self.sesion is None:
+    def _preparar_exportacion(self, ruta: str | Path):
+        """Ruta definitiva y ajustes congelados al momento del clic; None si no se exporta."""
+        if self.sesion is None or self.ocupado:
             return None
         ruta = self.confirmar_ruta(ruta, "png")
         if ruta is None:
             return None
         if self.sesion.trazo_abierto:
             self.sesion.end_stroke()
-        self.sesion.set_ajustes(self.ajustes_actuales())
-        _, salida = self.sesion.render()
-        if not HalftoneSession.hay_tinta(salida):
-            confirmar = confirmar_sin_tinta or self._confirmar_sin_tinta
-            if not confirmar():
-                return None
-        destino = self.escribir_archivo(
-            ruta, lambda: save(salida, Path(ruta), ExportSettings(formato="png", dpi=DPI_IMPRESION))
-        )
-        if destino is None:
+            self._vivo.terminar_gesto()
+        ajustes = self.ajustes_actuales()
+        self.sesion.set_ajustes(ajustes)
+        return ruta, ajustes
+
+    def exportar_en(self, ruta: str | Path, confirmar_sin_tinta: Callable[[], bool] | None = None) -> Path | None:
+        """Calcula la imagen completa y escribe el PNG en el acto (scripts y pruebas)."""
+        preparada = self._preparar_exportacion(ruta)
+        if preparada is None:
             return None
-        self._marcas_sin_exportar = False
-        self.informar(f"Exportado: {destino.name} ({salida.shape[1]}x{salida.shape[0]} a 300 DPI)")
+        ruta, ajustes = preparada
+        sesion = self.sesion
+        _, salida = sesion.render(ajustes=ajustes)
+        if not HalftoneSession.hay_tinta(salida) and not (confirmar_sin_tinta or self._confirmar_sin_tinta)():
+            return None
+        destino = self.escribir_archivo(ruta, lambda: sesion.guardar(salida, ruta))
+        if destino is not None:
+            self._exportado(destino, salida.shape)
         return destino
+
+    def exportar_en_segundo_plano(
+        self, ruta: str | Path, confirmar_sin_tinta: Callable[[], bool] | None = None
+    ) -> bool:
+        """Como exportar_en, pero el cálculo y la escritura corren en otro hilo (spec 10.4):
+        con 48 MP tardan segundos. Mientras tanto la herramienta queda ocupada; Esc cancela."""
+        preparada = self._preparar_exportacion(ruta)
+        if preparada is None:
+            return False
+        ruta, ajustes = preparada
+        sesion = self.sesion
+
+        def calcular_y_guardar(cancelado, reportar):
+            reportar("calculando")
+            _, salida = sesion.render(ajustes=ajustes)
+            if not HalftoneSession.hay_tinta(salida):
+                return _SinTinta(salida)
+            reportar("escribiendo")
+            return _Escrito(sesion.guardar(salida, ruta, cancelado), salida.shape)
+
+        def al_exportar(resultado) -> None:
+            if isinstance(resultado, _SinTinta):
+                if (confirmar_sin_tinta or self._confirmar_sin_tinta)():
+                    salida = resultado.salida
+                    self.exportar_en_hilo(
+                        ruta,
+                        lambda cancelado, _reportar: _Escrito(sesion.guardar(salida, ruta, cancelado), salida.shape),
+                        al_exportar,
+                    )
+                return
+            self._exportado(resultado.ruta, resultado.forma)
+
+        self.exportar_en_hilo(ruta, calcular_y_guardar, al_exportar)
+        return True
+
+    def _exportado(self, destino: Path, forma) -> None:
+        self._marcas_sin_exportar = False
+        self.informar(f"Exportado: {destino.name} ({forma[1]}x{forma[0]} a 300 DPI)")
 
     def _confirmar_sin_tinta(self) -> bool:
         respuesta = QMessageBox.question(
@@ -830,13 +996,15 @@ class HalftoneTool(ControlesSemitonos, Tool):
         sugerido = str(self.sesion.doc.path.with_name(self.sesion.doc.path.stem + "-semitonos.png"))
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar PNG", sugerido, "PNG (*.png)")
         if ruta:
-            self.exportar_en(Path(ruta))
+            self.exportar_en_segundo_plano(Path(ruta))
 
     # Estado
 
     def _actualizar_estado(self) -> None:
-        hay = self.sesion is not None
+        hay = self.sesion is not None and not self.ocupado
         libre = hay and not self.sesion.trazo_abierto
+        # Mientras se prepara o se exporta, los ajustes quedan quietos: lo exportado es lo pedido.
+        self.controles.setEnabled(not self.ocupado)
         self.accion_exportar.setEnabled(hay)
         self.accion_deshacer.setEnabled(libre and self.sesion.history.puede_deshacer)
         self.accion_rehacer.setEnabled(libre and self.sesion.history.puede_rehacer)
@@ -904,6 +1072,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         return self._presets.todos().get(self.combo_preset.currentText())
 
     def liberar_documento(self) -> None:
+        self.descartar_trabajo()
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
             self._vivo.terminar_gesto()

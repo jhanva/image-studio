@@ -69,3 +69,13 @@ def archivo_bloqueado(tmp_path):
     ruta.chmod(stat.S_IREAD)
     yield ruta
     ruta.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.fixture(autouse=True)
+def sin_tareas_vivas():
+    """Ninguna tarea en segundo plano sobrevive a su prueba: una que termina después de cerrar la
+    aplicación escribe en señales ya borradas, y una que sigue corriendo compite con la siguiente."""
+    yield
+    from PySide6.QtCore import QThreadPool
+
+    QThreadPool.globalInstance().waitForDone(30000)

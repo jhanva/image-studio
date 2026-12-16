@@ -12,14 +12,22 @@ def _alfa8(alpha: np.ndarray) -> np.ndarray:
     return np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
+def rgba(rgb: np.ndarray, alpha: np.ndarray | None) -> np.ndarray:
+    """RGBA uint8 de la vista. Sin Qt: se puede preparar en otro hilo y pasar a RgbaBuffer."""
+    alto, ancho = rgb.shape[:2]
+    datos = np.empty((alto, ancho, 4), np.uint8)
+    datos[..., :3] = rgb
+    datos[..., 3] = 255 if alpha is None else _alfa8(alpha)
+    return datos
+
+
 class RgbaBuffer:
     """Arreglo RGBA que respalda un QImage sin copia: actualizar el arreglo actualiza la imagen."""
 
-    def __init__(self, rgb: np.ndarray, alpha: np.ndarray):
-        alto, ancho = alpha.shape
-        self.datos = np.empty((alto, ancho, 4), np.uint8)
-        self.datos[..., :3] = rgb
-        self.datos[..., 3] = _alfa8(alpha)
+    def __init__(self, rgb: np.ndarray | None, alpha: np.ndarray | None, datos: np.ndarray | None = None):
+        """Con `datos` (de rgba(), ya preparados) no recalcula nada."""
+        self.datos = rgba(rgb, alpha) if datos is None else datos
+        alto, ancho = self.datos.shape[:2]
         self.imagen = QImage(self.datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
 
     def update(self, rgb: np.ndarray, alpha: np.ndarray, rect: Rect) -> None:

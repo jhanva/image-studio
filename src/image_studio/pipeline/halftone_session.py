@@ -325,9 +325,14 @@ class HalftoneSession(SesionPorEtapas):
 
     # --- cálculo ---
 
-    def render(self, rect: Rect | None = None, generacion: int | None = None):
-        """Devuelve (rect, RGBA) o None si la generación quedó vieja durante el cálculo."""
-        ajustes, rgb, alpha, marcas = self.ajustes, self.rgb, self.alpha, self.marcas
+    def render(self, rect: Rect | None = None, generacion: int | None = None, ajustes: HalftoneSettings | None = None):
+        """Devuelve (rect, RGBA) o None si la generación quedó vieja durante el cálculo.
+
+        `ajustes` fija con qué se calcula (la exportación usa los del momento del clic aunque
+        luego cambien); sin ellos, los actuales de la sesión.
+        """
+        ajustes = ajustes or self.ajustes
+        rgb, alpha, marcas = self.rgb, self.alpha, self.marcas
         v_img, v_marcas = self._version_imagen, self._version_marcas
         alto, ancho = alpha.shape
         if rect is None:
@@ -429,9 +434,13 @@ class HalftoneSession(SesionPorEtapas):
             visible=bool(visible[y, x] > 0),
         )
 
-    def export(self, ruta: str | Path) -> Path:
+    def export(self, ruta: str | Path, cancelado=None) -> Path:
         _, salida = self.render()
-        return save(salida, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION))
+        return self.guardar(salida, ruta, cancelado)
+
+    def guardar(self, salida: np.ndarray, ruta: str | Path, cancelado=None) -> Path:
+        """PNG a 300 DPI con el perfil de color del documento, como la exportación de Editar."""
+        return save(salida, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION), self.doc.icc_profile, cancelado)
 
     @staticmethod
     def hay_tinta(salida: np.ndarray) -> bool:

@@ -142,6 +142,15 @@ def _dpi(valor) -> tuple[float, float] | None:
     return float(valor[0]), float(valor[1])
 
 
+def tamano_imagen(path: str | Path) -> tuple[int, int] | None:
+    """(ancho, alto) leyendo solo la cabecera, o None si el archivo no se puede leer."""
+    try:
+        with Image.open(path) as imagen:
+            return imagen.size
+    except (OSError, UnidentifiedImageError, ValueError):
+        return None
+
+
 def load_thumbnail(path: str | Path, lado: int) -> np.ndarray:
     """Miniatura RGBA uint8 que cabe en un cuadrado de `lado` px, para la lista de recientes.
 

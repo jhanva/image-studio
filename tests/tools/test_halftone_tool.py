@@ -516,9 +516,11 @@ def test_exportar_a_un_archivo_bloqueado_avisa(abierta, archivo_bloqueado):
     assert abierta.exportar_carta(archivo_bloqueado) is None
 
 
-def test_el_ancho_y_el_pincel_se_ven_en_centimetros(abierta):
+def test_el_ancho_y_el_pincel_se_ven_en_centimetros(abierta, qtbot):
     assert abierta.casilla_ancho.suffix() == " cm" and abierta.casilla_pincel.suffix() == " cm"
-    abierta.casilla_ancho.setValue(30.0)
+    abierta.casilla_ancho.setValue(30.0)  # 8 MP: se remuestrea en otro hilo
+    assert abierta.ocupado
+    qtbot.waitUntil(lambda: not abierta.ocupado and abierta.vista_al_dia, timeout=30000)
     assert abierta.sesion.ancho_pulgadas == pytest.approx(30 / 2.54)
     assert abierta.sesion.forma[1] == 3543  # 30 cm a 300 DPI
     abierta.casilla_pincel.setValue(2.54)
