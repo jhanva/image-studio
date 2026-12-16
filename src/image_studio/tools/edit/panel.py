@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -43,7 +43,7 @@ from image_studio.core.edit.settings import (
     desde_px,
 )
 from image_studio.core.export import ExportSettings, describir_tamano
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image, tamano_imagen
+from image_studio.core.image_io import ImageDoc, ImageLoadError, load_image, tamano_imagen
 from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
 from image_studio.pipeline.edit_session import EditDocSession
@@ -68,7 +68,6 @@ from image_studio.ui.preset_dialog import PresetDialog
 from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays, rgba
 from image_studio.workers.tasks import ejecutar
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 300
 PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
 MODOS = ("recortar", "tono", "tamano", "quitar_fondo")
@@ -208,6 +207,7 @@ class EditTool(Tool):
     id = "editar"
     nombre = "Editar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+    contexto_atajos = Qt.ShortcutContext.WidgetWithChildrenShortcut
     # El documento cambió: abrir, aplicar o moverse en el historial (espacio de trabajo, spec 10.4).
     documento_cambio = Signal()
     # Se abrió un archivo de disco (no pegado): la ventana lo agrega a recientes.
@@ -335,20 +335,11 @@ class EditTool(Tool):
 
     # --- interfaz ---
 
-    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
-        accion = QAction(texto, self)
-        accion.setShortcuts([QKeySequence(a) for a in atajos])
-        accion.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        accion.setCheckable(marcable)
-        accion.triggered.connect(funcion)
-        self.addAction(accion)
-        return accion
-
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
         self.accion_pegar = self._accion("Pegar", ["Ctrl+V"], lambda *_: self.pegar())
         self.accion_pegar.setToolTip("Pegar una imagen del portapapeles (Ctrl+V)")
-        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
+        self.accion_exportar = self._accion("Exportar...", ["Ctrl+Shift+S"], lambda *_: self.exportar_dialogo())
         self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
         self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
         self.accion_aplicar = self._accion("Aplicar", ["Return", "Enter"], lambda *_: self.aplicar())
@@ -534,20 +525,6 @@ class EditTool(Tool):
             return False
         rgb, alfa = qimage_to_arrays(imagen)
         return self.abrir_documento(ImageDoc(Path("portapapeles.png"), rgb, alfa, None, None))
-
-    def _abrir_dialogo(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
-        if ruta:
-            self.abrir(Path(ruta))
-
-    def dragEnterEvent(self, evento) -> None:
-        if evento.mimeData().hasUrls():
-            evento.acceptProposedAction()
-
-    def dropEvent(self, evento) -> None:
-        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
-        if rutas:
-            self.abrir(rutas[0])
 
     def _documento_cambiado(self, nuevo: bool = False, vista=None) -> None:
         """La imagen actual cambió (abrir, aplicar o moverse en el historial): buffers y paneles."""
@@ -928,15 +905,7 @@ class EditTool(Tool):
         panel.fijar_ajustes(ajustes)
 
     def rect_visible(self) -> Rect | None:
-        if self.sesion is None:
-            return None
-        alto, ancho = self.sesion.forma
-        zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
-        x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
-        x1, y1 = min(ancho, int(zona.right()) + 2), min(alto, int(zona.bottom()) + 2)
-        if x0 >= x1 or y0 >= y1 or (x1 - x0) * (y1 - y0) >= ancho * alto * 0.6:
-            return None
-        return x0, y0, x1, y1
+        return None if self.sesion is None else self.lienzo.rect_visible(self.sesion.forma)
 
     @property
     def calculando(self) -> bool:
@@ -1074,7 +1043,10 @@ class EditTool(Tool):
             texto += f". Preparado para DTF: {self.sesion.ultimo_conteo_dtf} píxeles semitransparentes binarizados"
         self.informar(texto)
 
-    def _exportar_dialogo(self) -> None:
+    def acciones_exportar(self) -> list[QAction]:
+        return [self.accion_exportar]
+
+    def exportar_dialogo(self) -> None:
         """Diálogo de exportación completo (spec-editar 8.4): formato, fondo, margen y DTF."""
         if self.sesion is None:
             return

@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from shiboken6 import isValid
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QImage
 from PySide6.QtWidgets import (
     QColorDialog,
     QFileDialog,
@@ -42,7 +42,7 @@ from image_studio.core.halftone.settings import (
     TintMode,
     mm_a_px,
 )
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.image_io import ImageDoc
 from image_studio.core.memoria import MemoriaInsuficiente
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, PRESET_INICIAL, HalftonePresetStore
 from image_studio.pipeline.halftone_session import (
@@ -62,7 +62,6 @@ from image_studio.ui.qt_image import RgbaBuffer, rgba
 from image_studio.ui.widgets import muestra_color
 from image_studio.workers.tasks import ejecutar
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ESPERA_COMPLETO_MS = 400
 
 def _sesion_con_vista(doc: ImageDoc, ajustes: HalftoneSettings) -> tuple[HalftoneSession, np.ndarray]:
@@ -86,6 +85,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
     id = "semitonos"
     nombre = "Semitonos"
     icono_estandar = QStyle.StandardPixmap.SP_DialogApplyButton
+    titulo_abrir = "Abrir diseño"
 
     def __init__(self, presets: HalftonePresetStore | None = None, motor=None, parent=None):
         """`motor` es el RemoverCache compartido con Editar; sin él se crea al pedir la IA."""
@@ -151,17 +151,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     # Interfaz
 
-    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
-        accion = QAction(texto, self)
-        accion.setShortcuts([QKeySequence(a) for a in atajos])
-        accion.setCheckable(marcable)
-        accion.triggered.connect(funcion)
-        self.addAction(accion)
-        return accion
-
     def _crear_barra(self) -> None:
         self.accion_abrir = self._accion("Abrir...", ["Ctrl+O"], lambda *_: self._abrir_dialogo())
-        self.accion_exportar = self._accion("Exportar PNG...", ["Ctrl+Shift+S"], lambda *_: self._exportar_dialogo())
+        self.accion_exportar = self._accion("Exportar PNG...", ["Ctrl+Shift+S"], lambda *_: self.exportar_dialogo())
         self.accion_deshacer = self._accion("Deshacer", ["Ctrl+Z"], lambda *_: self.deshacer())
         self.accion_rehacer = self._accion("Rehacer", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda *_: self.rehacer())
         self.accion_limpiar = self._accion("Limpiar borradores", [], lambda *_: self.limpiar_borradores())
@@ -336,14 +328,6 @@ class HalftoneTool(ControlesSemitonos, Tool):
             self.guardar_preset(nombre)
 
     # Abrir
-
-    def abrir(self, ruta: str | Path) -> bool:
-        try:
-            doc = load_image(ruta)
-        except ImageLoadError as exc:
-            self.informar(str(exc))
-            return False
-        return self.abrir_documento(doc)
 
     def abrir_documento(self, doc: ImageDoc) -> bool:
         """Abre la imagen. Desde PIXELES_EN_HILO el remuestreo corre en otro hilo: la imagen
@@ -523,20 +507,6 @@ class HalftoneTool(ControlesSemitonos, Tool):
             return
         self.cancelar_trabajo()
 
-    def _abrir_dialogo(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir diseño", "", FILTRO_IMAGENES)
-        if ruta:
-            self.abrir(Path(ruta))
-
-    def dragEnterEvent(self, evento) -> None:
-        if evento.mimeData().hasUrls():
-            evento.acceptProposedAction()
-
-    def dropEvent(self, evento) -> None:
-        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
-        if rutas:
-            self.abrir(rutas[0])
-
     # Cálculo en segundo plano
 
     def programar(self) -> None:
@@ -547,15 +517,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def rect_visible(self) -> Rect | None:
         """Rectángulo visible de la imagen, o None si se ve casi toda (o no hay imagen)."""
-        if self.sesion is None:
-            return None
-        alto, ancho = self.sesion.forma
-        zona = self.lienzo.mapToScene(self.lienzo.viewport().rect()).boundingRect()
-        x0, y0 = max(0, int(zona.left()) - 1), max(0, int(zona.top()) - 1)
-        x1, y1 = min(ancho, int(zona.right()) + 2), min(alto, int(zona.bottom()) + 2)
-        if x0 >= x1 or y0 >= y1 or (x1 - x0) * (y1 - y0) >= ancho * alto * 0.6:
-            return None
-        return x0, y0, x1, y1
+        return None if self.sesion is None else self.lienzo.rect_visible(self.sesion.forma)
 
     @property
     def calculando(self) -> bool:
@@ -988,7 +950,13 @@ class HalftoneTool(ControlesSemitonos, Tool):
         )
         return respuesta == QMessageBox.StandardButton.Yes
 
-    def _exportar_dialogo(self) -> None:
+    def acciones_exportar(self) -> list[QAction]:
+        return [self.accion_exportar]
+
+    def puede_deshacer_propio(self, rehacer: bool = False) -> bool:
+        return (self.accion_rehacer if rehacer else self.accion_deshacer).isEnabled()
+
+    def exportar_dialogo(self) -> None:
         if self.sesion is None:
             return
         if not self.confirmar_resolucion(self.sesion.doc.size, self.sesion.ancho_pulgadas):

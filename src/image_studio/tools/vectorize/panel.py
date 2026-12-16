@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from shiboken6 import isValid
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
+from PySide6.QtGui import QAction, QColor, QImage
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from image_studio.core.edit.settings import CM_POR_PULGADA
 from image_studio.core.export import describir_tamano, ruta_definitiva
-from image_studio.core.image_io import FORMATOS_ENTRADA, ImageDoc, ImageLoadError, load_image
+from image_studio.core.image_io import ImageDoc
 from image_studio.core.vector.settings import VectorSettings
 from image_studio.core.vector.svg import render
 from image_studio.pipeline.preferencias import Preferencias
@@ -45,7 +45,6 @@ from image_studio.ui.qt_image import RgbaBuffer, rgba
 from image_studio.ui.widgets import Deslizador, GrupoPlegable, muestra_color
 from image_studio.workers.tasks import ejecutar
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 ANCHO_POR_DEFECTO_CM = 25.0
 ANCHO_MAX_CASILLA = 2000.0  # Qt exige un máximo; en la práctica no limita
 MAX_PIXELES_VISTA = 4_000_000
@@ -70,6 +69,7 @@ class VectorizeTool(Tool):
     id = "vectorizar"
     nombre = "Vectorizar"
     icono_estandar = QStyle.StandardPixmap.SP_FileDialogDetailedView
+    titulo_abrir = "Abrir logo"
 
     def __init__(self, parent=None, preferencias: Preferencias | None = None):
         super().__init__(parent)
@@ -113,14 +113,6 @@ class VectorizeTool(Tool):
         self.informar("Abre un logo o arte plano (Ctrl+O) o arrástralo aquí")
 
     # Interfaz
-
-    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
-        accion = QAction(texto, self)
-        accion.setShortcuts([QKeySequence(a) for a in atajos])
-        accion.setCheckable(marcable)
-        accion.triggered.connect(funcion)
-        self.addAction(accion)
-        return accion
 
     def _deslizador(self, *args, **kwargs) -> Deslizador:
         control = Deslizador(*args, **kwargs)
@@ -321,14 +313,6 @@ class VectorizeTool(Tool):
 
     # Abrir
 
-    def abrir(self, ruta: str | Path) -> bool:
-        try:
-            doc = load_image(ruta)
-        except ImageLoadError as exc:
-            self.informar(str(exc))
-            return False
-        return self.abrir_documento(doc)
-
     def abrir_documento(self, doc: ImageDoc) -> bool:
         """Abre la imagen; desde PIXELES_EN_HILO la reducción a la resolución de trazado corre en
         otro hilo y la imagen anterior se suelta antes."""
@@ -363,20 +347,6 @@ class VectorizeTool(Tool):
         self._actualizar_pixeles()
         self._actualizar_estado()
         self._vivo.cambio()
-
-    def _abrir_dialogo(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir logo", "", FILTRO_IMAGENES)
-        if ruta:
-            self.abrir(Path(ruta))
-
-    def dragEnterEvent(self, evento) -> None:
-        if evento.mimeData().hasUrls():
-            evento.acceptProposedAction()
-
-    def dropEvent(self, evento) -> None:
-        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
-        if rutas:
-            self.abrir(rutas[0])
 
     # Cálculo en segundo plano
 
@@ -552,7 +522,10 @@ class VectorizeTool(Tool):
             return self.exportar_png_en(Path(ruta))
         return self.exportar_svg_en(Path(ruta))
 
-    def _exportar_dialogo(self) -> None:
+    def acciones_exportar(self) -> list[QAction]:
+        return [self.accion_exportar_svg, self.accion_exportar_png]
+
+    def exportar_dialogo(self) -> None:
         if self.sesion is None or not self._resolucion_ok():
             return
         sugerido = str(self.sesion.doc.path.with_suffix(".svg"))

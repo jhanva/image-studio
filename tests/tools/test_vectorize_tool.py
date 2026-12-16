@@ -118,12 +118,12 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch):
     avisos = []
     abierta.casilla_ancho.setValue(25.4)  # 10 in
     abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
-    for dialogo in (abierta._exportar_dialogo, abierta._exportar_svg_dialogo, abierta._exportar_png_dialogo):
+    for dialogo in (abierta.exportar_dialogo, abierta._exportar_svg_dialogo, abierta._exportar_png_dialogo):
         dialogo()
     assert len(avisos) == 3 and "30 DPI" in avisos[0]
     assert llamadas == []
     abierta.responder_resolucion = lambda texto: True
-    abierta._exportar_dialogo()
+    abierta.exportar_dialogo()
     assert len(llamadas) == 1
 
 
@@ -131,7 +131,7 @@ def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch):
     llamadas = _dialogo_de_archivo(monkeypatch)
     abierta.casilla_ancho.setValue(3.81)  # 1,5 in: 200 DPI reales
     abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
-    abierta._exportar_dialogo()
+    abierta.exportar_dialogo()
     assert len(llamadas) == 1
 
 

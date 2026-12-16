@@ -193,7 +193,7 @@ def test_una_imagen_nueva_reinicia_las_marcas(abierta, tmp_path):
 def test_v21_exportar_segun_el_modo(abierta, monkeypatch):
     llamadas = []
     for nombre, herramienta in (("editar", abierta.editar), *abierta.salidas.items()):
-        monkeypatch.setattr(herramienta, "_exportar_dialogo", lambda n=nombre: llamadas.append(n))
+        monkeypatch.setattr(herramienta, "exportar_dialogo", lambda n=nombre: llamadas.append(n))
     abierta.exportar()
     abierta.elegir_modo("semitonos")
     abierta.exportar()

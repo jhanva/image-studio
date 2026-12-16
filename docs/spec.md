@@ -143,6 +143,13 @@ Regla de fronteras: `core`, `engines` y `pipeline` no importan PySide6. Un test 
 Cada herramienta de la suite implementa `Tool` y se registra en `main_window`. Agregar una
 herramienta nueva no requiere modificar `core` ni las demás herramientas.
 
+El contrato público de `Tool` está en `tools/base.py` y la ventana no usa nada más de las
+salidas (una prueba lo verifica): abrir, cambiar y soltar el documento, soltar cachés, decir qué
+cambios se perderían, trabajo en segundo plano (`ocupado`, `cancelar_trabajo`, señal
+`estado_cambio`), acciones comunes, `exportar_dialogo` y `puede_exportar`, y el deshacer propio
+del modo. Lo que antes repetía cada panel (crear acciones, abrir, arrastrar y soltar, la zona
+visible del lienzo, el filtro de formatos) vive en la base, en `CanvasView` o en `core`.
+
 ### 3.5 Flujo de datos
 
 Una imagen:

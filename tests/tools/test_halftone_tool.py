@@ -397,11 +397,11 @@ def test_v27_v28_aviso_de_baja_resolucion(abierta, monkeypatch, qtbot):
     abierta.casilla_ancho.setValue(12.7)  # 5 in
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     abierta.responder_resolucion = lambda texto: avisos.append(texto) or False
-    abierta._exportar_dialogo()
+    abierta.exportar_dialogo()
     assert len(avisos) == 1 and "96 DPI" in avisos[0]
     assert llamadas == []
     abierta.responder_resolucion = lambda texto: True
-    abierta._exportar_dialogo()
+    abierta.exportar_dialogo()
     assert len(llamadas) == 1
 
 
@@ -410,7 +410,7 @@ def test_sin_aviso_con_resolucion_suficiente(abierta, monkeypatch, qtbot):
     abierta.casilla_ancho.setValue(5.08)  # 2 in: 240 DPI reales
     qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
     abierta.responder_resolucion = lambda texto: pytest.fail("no debía avisar")
-    abierta._exportar_dialogo()
+    abierta.exportar_dialogo()
     assert len(llamadas) == 1
 
 

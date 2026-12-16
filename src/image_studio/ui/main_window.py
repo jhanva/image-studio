@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from image_studio.core.image_io import FORMATOS_ENTRADA
+from image_studio.core.image_io import FILTRO_IMAGENES
 from image_studio.core.memoria import hay_holgura
 from image_studio.pipeline.recientes import RecentStore
 from image_studio.tools.base import Tool
@@ -31,7 +31,6 @@ from image_studio.tools.edit.panel import ATAJOS_MODO, MODOS, NOMBRES_MODO, Edit
 from image_studio.ui.inicio import PantallaInicio
 from image_studio.ui.tema import BLANCO, icono
 
-FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
 SALIDAS = ("semitonos", "vectorizar")
 NOMBRES_SALIDA = {"semitonos": "Semitonos", "vectorizar": "Vectorizar"}
 # Barra de modos (spec 11.3): nombre corto e ícono; el nombre completo va en el consejo.
@@ -101,13 +100,9 @@ class MainWindow(QMainWindow):
         editar.otros_cambios = self._cambios_de_salidas
         editar.documento_cambio.connect(self._documento_cambio)
         editar.archivo_abierto.connect(self.recientes.agregar)
-        acciones = [
-            editar.accion_abrir, editar.accion_deshacer, editar.accion_rehacer, editar.accion_exportar,
-            semitonos.accion_deshacer, semitonos.accion_rehacer, semitonos.accion_exportar,
-            vectorizar.accion_exportar_svg,
-        ]
-        for accion in acciones:
-            accion.changed.connect(self._refrescar)
+        for herramienta in self._herramientas:
+            for accion in herramienta.acciones_comunes():
+                accion.changed.connect(self._refrescar)
         self._mostrar_pagina()
         self._refrescar()
 
@@ -303,10 +298,7 @@ class MainWindow(QMainWindow):
         if origen is None or origen[0] is not sesion:
             salida.abrir_documento(doc)
         elif origen[1] is not paso:
-            if hasattr(salida, "cambiar_documento"):
-                salida.cambiar_documento(doc, sesion.transformacion(origen[1], paso))
-            else:
-                salida.abrir_documento(doc)
+            salida.cambiar_documento(doc, sesion.transformacion(origen[1], paso))
         self._origen[modo] = (sesion, paso)
 
     def actual(self) -> QWidget:
@@ -336,29 +328,24 @@ class MainWindow(QMainWindow):
     def exportar(self) -> None:
         if not self.hay_documento:
             return
-        herramienta = self._herramienta_del_modo()
-        if herramienta is self.editar:
-            self.editar._exportar_dialogo()
-        else:
-            herramienta._exportar_dialogo()
+        self._herramienta_del_modo().exportar_dialogo()
 
     def _deshace_trazos(self, rehacer: bool = False) -> bool:
-        """En Semitonos, Deshacer actúa primero sobre los trazos de pincel del modo (spec 10.4)."""
-        if self.modo != "semitonos":
-            return False
-        semitonos = self.salidas["semitonos"]
-        accion = semitonos.accion_rehacer if rehacer else semitonos.accion_deshacer
-        return accion.isEnabled()
+        """En una salida, Deshacer actúa primero sobre lo propio del modo, como los trazos de
+        pincel de Semitonos (spec 10.4)."""
+        salida = self.salidas.get(self.modo)
+        return salida is not None and salida.puede_deshacer_propio(rehacer)
 
     def deshacer(self) -> None:
         if self.ocupada:
             return
+        salida = self.salidas.get(self.modo)
         if self._deshace_trazos():
-            self.salidas["semitonos"].deshacer()
+            salida.deshacer()
             self._deshecho.append("trazo")
         elif self.hay_documento and self.editar.accion_deshacer.isEnabled():
             self.editar.deshacer()
-            if self.modo == "semitonos":
+            if salida is not None:
                 self._deshecho.append("documento")
 
     def rehacer(self) -> None:
@@ -369,7 +356,7 @@ class MainWindow(QMainWindow):
         trazo = self._deshace_trazos(rehacer=True)
         primero = self._deshecho.pop() if self._deshecho else "trazo"
         if trazo and (primero == "trazo" or not documento):
-            self.salidas["semitonos"].rehacer()
+            self.salidas[self.modo].rehacer()
         elif documento:
             self.editar.rehacer()
 
@@ -383,13 +370,7 @@ class MainWindow(QMainWindow):
         self.accion_pegar.setEnabled(libre)
         for accion in self.acciones_modo.values():
             accion.setEnabled(hay and libre)
-        if self.modo == "semitonos":
-            exportar = self.salidas["semitonos"].accion_exportar.isEnabled()
-        elif self.modo == "vectorizar":
-            exportar = self.salidas["vectorizar"].accion_exportar_svg.isEnabled()
-        else:
-            exportar = self.editar.accion_exportar.isEnabled()
-        self.accion_exportar.setEnabled(hay and exportar)
+        self.accion_exportar.setEnabled(hay and self._herramienta_del_modo().puede_exportar)
         self.accion_deshacer.setEnabled(libre and (self._deshace_trazos() or self.editar.accion_deshacer.isEnabled()))
         self.accion_rehacer.setEnabled(libre and (self._deshace_trazos(rehacer=True) or self.editar.accion_rehacer.isEnabled()))
 

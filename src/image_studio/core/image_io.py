@@ -24,6 +24,8 @@ FORMATOS_ENTRADA = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
 )
 _MODOS_16_BITS = ("I;16", "I;16B", "I;16L", "I")
+FILTRO_IMAGENES = "Imágenes (" + " ".join(f"*{e}" for e in sorted(FORMATOS_ENTRADA)) + ")"
+"""Filtro de los diálogos de abrir: los formatos que load_image acepta."""
 
 
 class ImageLoadError(Exception):

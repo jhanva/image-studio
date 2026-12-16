@@ -10,9 +10,10 @@ from pathlib import Path
 from shiboken6 import isValid
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QStyle, QWidget
 
 from image_studio.core.export import ExportacionCancelada, ruta_definitiva
+from image_studio.core.image_io import FILTRO_IMAGENES, ImageLoadError, load_image
 from image_studio.core.revision_dtf import aviso_resolucion, dpi_reales
 from image_studio.ui.tema import icono
 from image_studio.workers.tasks import ejecutar
@@ -54,11 +55,25 @@ def _motivo(exc: OSError) -> str:
 
 
 class Tool(QWidget):
-    """Un modo del espacio de trabajo. La ventana lo muestra y escucha sus mensajes (spec 10.3)."""
+    """Un modo del espacio de trabajo. La ventana lo muestra y escucha sus mensajes (spec 10.3).
+
+    Contrato público que usa la ventana (y nada más de la herramienta):
+
+    - `id`, `nombre`, señales `mensaje` (texto para la barra de estado) y `estado_cambio`.
+    - Documento: `abrir_documento(doc)`, `cambiar_documento(doc, matriz)`, `liberar_documento()`,
+      `liberar_caches()` y `cambios_sin_exportar()`.
+    - Trabajo en segundo plano: `ocupado`, `cancelar_trabajo()` y `detener()` al cerrar.
+    - Acciones: `acciones_comunes()`, `barra_integrada()`, `integrar()`, `exportar_dialogo()`,
+      `puede_exportar`, y el deshacer propio del modo: `puede_deshacer_propio(rehacer)`,
+      `deshacer()` y `rehacer()`.
+    """
 
     id: str = ""
     nombre: str = ""
     icono_estandar = QStyle.StandardPixmap.SP_FileIcon
+    titulo_abrir = "Abrir imagen"
+    contexto_atajos: Qt.ShortcutContext | None = None
+    """Contexto de los atajos de sus acciones; None deja el de Qt (la ventana)."""
     mensaje = Signal(str)
     # La herramienta pasó a estar ocupada o libre: la ventana habilita o deshabilita lo común.
     estado_cambio = Signal()
@@ -77,6 +92,41 @@ class Tool(QWidget):
 
     def icono(self) -> QIcon:
         return self.style().standardIcon(self.icono_estandar)
+
+    def _accion(self, texto: str, atajos: list[str], funcion, marcable: bool = False) -> QAction:
+        """Acción con sus atajos, agregada a la herramienta."""
+        accion = QAction(texto, self)
+        accion.setShortcuts([QKeySequence(a) for a in atajos])
+        if self.contexto_atajos is not None:
+            accion.setShortcutContext(self.contexto_atajos)
+        accion.setCheckable(marcable)
+        accion.triggered.connect(funcion)
+        self.addAction(accion)
+        return accion
+
+    # --- abrir (también al soltar un archivo cuando la herramienta va sola) ---
+
+    def abrir(self, ruta: str | Path) -> bool:
+        try:
+            doc = load_image(ruta)
+        except ImageLoadError as exc:
+            self.informar(str(exc))
+            return False
+        return self.abrir_documento(doc)
+
+    def _abrir_dialogo(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, self.titulo_abrir, "", FILTRO_IMAGENES)
+        if ruta:
+            self.abrir(Path(ruta))
+
+    def dragEnterEvent(self, evento) -> None:
+        if evento.mimeData().hasUrls():
+            evento.acceptProposedAction()
+
+    def dropEvent(self, evento) -> None:
+        rutas = [Path(url.toLocalFile()) for url in evento.mimeData().urls() if url.isLocalFile()]
+        if rutas:
+            self.abrir(rutas[0])
 
     def informar(self, texto: str) -> None:
         self.ultimo_mensaje = texto
@@ -259,6 +309,31 @@ class Tool(QWidget):
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""
         return False
+
+    def cambiar_documento(self, doc, matriz) -> bool:
+        """La imagen del documento cambió de paso; `matriz` lleva píxeles nuevos a los anteriores.
+        Sin nada que conservar entre pasos, es abrir la imagen nueva."""
+        return self.abrir_documento(doc)
+
+    def exportar_dialogo(self) -> None:
+        """Lo que hace Exportar en la barra de la ventana con este modo activo (spec 10.4)."""
+
+    def acciones_exportar(self) -> list[QAction]:
+        return []
+
+    @property
+    def puede_exportar(self) -> bool:
+        return any(accion.isEnabled() for accion in self.acciones_exportar())
+
+    def puede_deshacer_propio(self, rehacer: bool = False) -> bool:
+        """Deshacer actúa primero sobre lo propio del modo (los trazos de Semitonos, spec 10.4)."""
+        return False
+
+    def deshacer(self) -> None:
+        """Deshace lo propio del modo."""
+
+    def rehacer(self) -> None:
+        """Rehace lo propio del modo."""
 
     def acciones_comunes(self) -> list[QAction]:
         """Acciones que en el espacio de trabajo hace la ventana: abrir, pegar, exportar, deshacer."""
