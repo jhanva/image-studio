@@ -174,3 +174,36 @@ def test_el_ancho_se_ve_en_centimetros(abierta):
     abierta.casilla_ancho.setValue(30.0)
     assert abierta.ancho_pulgadas == pytest.approx(30 / 2.54)
     assert abierta.sesion.tamano_impresion(abierta.ancho_pulgadas)[0] == 3543
+
+
+def test_svg_con_un_nombre_con_punto_no_pisa_otro_archivo(abierta, tmp_path):
+    otro = tmp_path / "logo.svg"
+    otro.write_text("de otra persona", encoding="utf-8")
+    destino = abierta.exportar_en(tmp_path / "logo.v2")
+    assert destino == tmp_path / "logo.v2.svg" and destino.exists()
+    assert otro.read_text(encoding="utf-8") == "de otra persona"
+
+
+@pytest.mark.parametrize("reemplazar", [True, False])
+def test_ruta_corregida_que_ya_existe_pregunta(abierta, tmp_path, reemplazar):
+    existente = tmp_path / "logo.svg"
+    existente.write_text("x", encoding="utf-8")
+    preguntas = []
+    abierta.responder_sobrescribir = lambda ruta: preguntas.append(ruta.name) or reemplazar
+    destino = abierta.exportar_svg_en(tmp_path / "logo.png")
+    assert preguntas == ["logo.svg"]
+    assert (destino == existente) is reemplazar
+    assert (existente.read_text(encoding="utf-8") != "x") is reemplazar
+
+
+def test_paleta_editada_cuenta_como_cambio_sin_exportar(abierta, tmp_path, qtbot):
+    assert abierta.cambios_sin_exportar() is None
+    abierta.reemplazar_color(0, (1, 2, 3))
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    assert abierta.cambios_sin_exportar() == "la paleta editada de Vectorizar"
+    assert abierta.exportar_en(tmp_path / "logo.svg") is not None
+    assert abierta.cambios_sin_exportar() is None
+    abierta.fusionar_colores(0, 1)
+    assert abierta.cambios_sin_exportar() is not None
+    abierta.restablecer_paleta()
+    assert abierta.cambios_sin_exportar() is None

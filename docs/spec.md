@@ -361,10 +361,19 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   modifican y agregan un paso al historial.
 - Salir de un modo de Editar con un ajuste sin aplicar pregunta si aplicarlo o descartarlo, como
   al cambiar entre modos de Editar.
-- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar (un ajuste sin aplicar o
-  un paso distinto del último exportado) pide confirmar antes de descartarlos.
+- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar pide confirmar antes de
+  descartarlos, en un solo aviso que nombra lo que se pierde: la imagen editada (un ajuste sin
+  aplicar o un paso distinto del último exportado), las marcas de Semitonos pintadas desde la
+  última exportación y la paleta editada de Vectorizar (reemplazos o fusiones) sin exportar.
 - Si el sistema rechaza el archivo de salida (solo lectura, abierto en otro programa, disco
   lleno), la barra de estado lo dice y nada se da por exportado.
+- Toda exportación (PNG, JPG, WebP, SVG y la carta de calibración) se escribe en un temporal de
+  la misma carpeta que reemplaza al destino solo al terminar: un fallo o un cierre a mitad de
+  camino nunca deja un archivo a medias ni borra el anterior.
+- La extensión del formato se respeta si ya está (`.jpeg` vale para JPG), reemplaza a otra
+  extensión de imagen y se agrega a cualquier otro nombre (`diseño.v2` pasa a `diseño.v2.png`).
+  Si la ruta final no es la que confirmó el diálogo de guardar y ya existe, se pregunta antes de
+  reemplazarla.
 - Exportar desde el diálogo de Editar escribe en segundo plano (un WebP sin pérdida de 48 MP
   tarda unos 13 s) y el documento queda ocupado mientras tanto.
 - Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo

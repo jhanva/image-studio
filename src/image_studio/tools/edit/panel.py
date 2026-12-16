@@ -226,6 +226,9 @@ class EditTool(Tool):
         self.responder_tablero: Callable[[], bool] | None = None
         # Respuesta a "hay cambios sin exportar": True los descarta. Las pruebas la fijan.
         self.responder_descartar: Callable[[str], bool] | None = None
+        # Cambios de otras herramientas que se pierden con el documento (la ventana lo fija).
+        self.otros_cambios: Callable[[], list[str]] | None = None
+        self.ultimo_aviso_descarte = ""
         # Paso del historial que coincide con lo último exportado (o con lo abierto).
         self._paso_exportado: object | None = None
         self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
@@ -593,16 +596,22 @@ class EditTool(Tool):
 
         Devuelve True si se puede seguir (no hay cambios o la persona los descarta).
         """
-        if not self.hay_sin_exportar:
+        if self.sesion is None:
+            return True
+        cambios = ["la imagen editada"] if self.hay_sin_exportar else []
+        if self.otros_cambios is not None:
+            cambios += self.otros_cambios()
+        if not cambios:
             return True
         nombre = self.sesion.doc.path.name
+        self.ultimo_aviso_descarte = (
+            f"{nombre} tiene cambios sin exportar ({', '.join(cambios)}). Si continúas se pierden."
+        )
         return (self.responder_descartar or self._preguntar_descartar)(nombre)
 
     def _preguntar_descartar(self, nombre: str) -> bool:
         caja = QMessageBox(
-            QMessageBox.Icon.Warning, "Cambios sin exportar",
-            f"{nombre} tiene cambios sin exportar. Si continúas se pierden.",
-            parent=self,
+            QMessageBox.Icon.Warning, "Cambios sin exportar", self.ultimo_aviso_descarte, parent=self,
         )
         descartar = caja.addButton("Descartar cambios", QMessageBox.ButtonRole.DestructiveRole)
         caja.setDefaultButton(caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
@@ -967,6 +976,10 @@ class EditTool(Tool):
     def exportar_en(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path | None:
         if self.sesion is None or self.ocupado:
             return None
+        ajustes = self.sesion.ajustes_para(ruta, ajustes)
+        ruta = self.confirmar_ruta(ruta, ajustes.formato)
+        if ruta is None:
+            return None
         paso = self.sesion.actual
         destino = self.escribir_archivo(ruta, lambda: self.sesion.exportar(ruta, ajustes))
         if destino is not None:
@@ -977,6 +990,10 @@ class EditTool(Tool):
         """Como exportar_en, pero escribe en un hilo de trabajo: un WebP sin pérdida de 48 MP
         tarda unos 13 s y la ventana no debe congelarse. Mientras tanto el documento queda ocupado."""
         if self.sesion is None or self.ocupado:
+            return False
+        ajustes = self.sesion.ajustes_para(ruta, ajustes)
+        ruta = self.confirmar_ruta(ruta, ajustes.formato)
+        if ruta is None:
             return False
         sesion, paso = self.sesion, self.sesion.actual
 

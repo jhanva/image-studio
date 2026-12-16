@@ -10,6 +10,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
 
+from image_studio.core.export import ExportacionCancelada, ruta_definitiva
 from image_studio.core.revision_dtf import aviso_resolucion, dpi_reales
 from image_studio.ui.tema import icono
 
@@ -59,6 +60,8 @@ class Tool(QWidget):
         self.ultimo_mensaje = ""
         # Respuesta al aviso de baja resolución: True exporta igual. Las pruebas la fijan.
         self.responder_resolucion: Callable[[str], bool] | None = None
+        # Respuesta a "ese archivo ya existe" cuando la ruta final no es la elegida en el diálogo.
+        self.responder_sobrescribir: Callable[[Path], bool] | None = None
 
     def icono(self) -> QIcon:
         return self.style().standardIcon(self.icono_estandar)
@@ -80,6 +83,26 @@ class Tool(QWidget):
         caja.exec()
         return caja.clickedButton() is exportar
 
+    def confirmar_ruta(self, pedida: str | Path, formato: str) -> Path | None:
+        """La ruta que se escribirá para ese formato, o None si la persona no quiere reemplazarla.
+
+        El diálogo de guardar ya confirmó la ruta que eligió la persona; si al agregar o corregir
+        la extensión resulta otra que ya existe, esa no la confirmó nadie y se pregunta.
+        """
+        definitiva = ruta_definitiva(pedida, formato)
+        if definitiva == Path(pedida) or not definitiva.exists():
+            return definitiva
+        if (self.responder_sobrescribir or self._preguntar_sobrescribir)(definitiva):
+            return definitiva
+        self.informar("Exportación cancelada")
+        return None
+
+    def _preguntar_sobrescribir(self, ruta: Path) -> bool:
+        respuesta = QMessageBox.question(
+            self, "Exportar", f"{ruta.name} ya existe en esa carpeta. ¿Reemplazarlo?"
+        )
+        return respuesta == QMessageBox.StandardButton.Yes
+
     def escribir_archivo(self, ruta: str | Path, escribir: Callable[[], Path]) -> Path | None:
         """Ejecuta `escribir`; si el sistema rechaza el archivo lo avisa y devuelve None.
 
@@ -89,12 +112,22 @@ class Tool(QWidget):
         """
         try:
             return escribir()
+        except ExportacionCancelada:
+            self.informar("Exportación cancelada")
+            return None
         except OSError as exc:
             self.avisar_error_de_escritura(ruta, exc)
             return None
 
     def avisar_error_de_escritura(self, ruta: str | Path, exc: OSError) -> None:
         self.informar(f"No se pudo guardar {Path(ruta).name}: {_motivo(exc)}")
+
+    def cambios_sin_exportar(self) -> str | None:
+        """Lo que se perdería al abrir otra imagen o cerrar, dicho para la persona; None si nada.
+
+        La ventana lo junta de todas las herramientas antes de reemplazar el documento.
+        """
+        return None
 
     def abrir_documento(self, doc) -> bool:
         """Abre un `ImageDoc` en memoria (spec-editar 3.6). Las herramientas que lo admiten lo redefinen."""

@@ -90,6 +90,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self._generacion_mostrada = -1
         self.ultimo_tiempo_ms = 0.0
         self._cargando_controles = False
+        # Las marcas cambiaron desde que se abrió la imagen o desde la última exportación.
+        self._marcas_sin_exportar = False
         # Cálculo en vivo (spec 9.2): la zona visible de inmediato, la imagen completa al calmarse.
         self._vivo = CalculoEnVivo(self._lanzar_parcial, self._lanzar_completo, ESPERA_COMPLETO_MS, self)
 
@@ -327,6 +329,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.casilla_ancho.setValue(self.sesion.ancho_pulgadas * CM_POR_PULGADA)
         self.casilla_ancho.blockSignals(False)
         self._datos = None  # una imagen nueva no muestra el resultado de la anterior
+        self._marcas_sin_exportar = False
         self._preparar_buffers()
         self.informar(f"{doc.path.name}: {doc.size[0]}x{doc.size[1]}")
         self._cambio()
@@ -575,6 +578,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
     # Carta de calibración (spec 8.3)
 
     def exportar_carta(self, ruta: Path) -> Path | None:
+        ruta = self.confirmar_ruta(ruta, "png")
+        if ruta is None:
+            return None
         ajustes = self.ajustes_actuales()
         carta = calibration_chart(ajustes, self._knockout_mostrado(ajustes))
         destino = self.escribir_archivo(ruta, lambda: save(carta, ruta, ExportSettings(formato="png", dpi=DPI_IMPRESION)))
@@ -692,6 +698,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
     def _trazo_fin(self) -> None:
         if self.sesion is not None and self.sesion.trazo_abierto:
             self.sesion.end_stroke()
+            self._marcas_sin_exportar = True
             self.programar()
             self._vivo.terminar_gesto()
             if self._sujeto_pendiente:
@@ -750,6 +757,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if fraccion == 0.0:
             self.informar("La IA no encontró un sujeto")
             return
+        self._marcas_sin_exportar = True
         aviso = f"Sujeto protegido: {fraccion:.0%} de la imagen"
         if self._dispositivo_ia:
             aviso += f" ({self._dispositivo_ia})"
@@ -762,6 +770,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if self.sesion is None or self.sesion.trazo_abierto or not self.sesion.history.puede_deshacer:
             return
         self.sesion.undo()
+        self._marcas_sin_exportar = True
         self.programar()
         self._actualizar_estado()
 
@@ -769,6 +778,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if self.sesion is None or self.sesion.trazo_abierto or not self.sesion.history.puede_rehacer:
             return
         self.sesion.redo()
+        self._marcas_sin_exportar = True
         self.programar()
         self._actualizar_estado()
 
@@ -776,6 +786,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         if self.sesion is None or self.sesion.trazo_abierto:
             return
         self.sesion.clear_marks()
+        self._marcas_sin_exportar = True
         self.programar()
         self._actualizar_estado()
 
@@ -783,6 +794,9 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def exportar_en(self, ruta: str | Path, confirmar_sin_tinta: Callable[[], bool] | None = None) -> Path | None:
         if self.sesion is None:
+            return None
+        ruta = self.confirmar_ruta(ruta, "png")
+        if ruta is None:
             return None
         if self.sesion.trazo_abierto:
             self.sesion.end_stroke()
@@ -797,6 +811,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         )
         if destino is None:
             return None
+        self._marcas_sin_exportar = False
         self.informar(f"Exportado: {destino.name} ({salida.shape[1]}x{salida.shape[0]} a 300 DPI)")
         return destino
 
@@ -886,6 +901,12 @@ class HalftoneTool(ControlesSemitonos, Tool):
 
     def preset_activo(self) -> HalftoneSettings | None:
         return self._presets.todos().get(self.combo_preset.currentText())
+
+    def cambios_sin_exportar(self) -> str | None:
+        """Las marcas de Borrar y Proteger se pierden con la imagen (spec 10.4)."""
+        if self.sesion is None or not self._marcas_sin_exportar or not self.sesion.marcas.any():
+            return None
+        return "las marcas de Semitonos"
 
     def detener(self) -> None:
         self._vivo.detener()

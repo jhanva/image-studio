@@ -237,19 +237,24 @@ class EditDocSession:
         alpha = None if self.alpha is None else self.alpha.copy()
         return ImageDoc(self.doc.path, self.rgb.copy(), alpha, (self.dpi, self.dpi), self.doc.icc_profile)
 
-    def exportar(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path:
-        """Sin ajustes: PNG, JPG o WebP según la extensión. Con ajustes (diálogo de exportación,
-        spec-editar 8.4): fondo, margen y Preparar para DTF. La resolución es la del documento salvo
-        que los ajustes pidan otra. `ultimo_conteo_dtf` queda con los semitransparentes binarizados
-        por el paso DTF, o en None."""
-        ruta = Path(ruta)
+    def ajustes_para(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> ExportSettings:
+        """Los ajustes con que se exporta a `ruta`: sin ajustes, el formato sale de la extensión
+        (PNG si no es una conocida); sin DPI, el del documento."""
         if ajustes is None:
-            formato = ruta.suffix.lower().lstrip(".").replace("jpeg", "jpg")
+            formato = Path(ruta).suffix.lower().lstrip(".").replace("jpeg", "jpg")
             if formato not in FORMATOS_SALIDA:
                 formato = "png"
             ajustes = ExportSettings(formato=formato)
         if ajustes.dpi is None:
             ajustes = replace(ajustes, dpi=round(self.dpi))
+        return ajustes
+
+    def exportar(self, ruta: str | Path, ajustes: ExportSettings | None = None) -> Path:
+        """Sin ajustes: PNG, JPG o WebP según la extensión. Con ajustes (diálogo de exportación,
+        spec-editar 8.4): fondo, margen y Preparar para DTF. La resolución es la del documento salvo
+        que los ajustes pidan otra. `ultimo_conteo_dtf` queda con los semitransparentes binarizados
+        por el paso DTF, o en None."""
+        ajustes = self.ajustes_para(ruta, ajustes)
         alpha = self.alpha if self.alpha is not None else np.ones(self.forma, np.float32)
         informe: dict = {}
         imagen = compose(self.rgb, alpha, ajustes, informe)

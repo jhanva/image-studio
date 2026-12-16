@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from image_studio.core.export import ExportSettings, save
+from image_studio.core.export import ExportSettings, guardar_atomico, ruta_definitiva, save
 from image_studio.core.halftone.cleanup import cleanup_mask
 from image_studio.core.halftone.settings import HalftoneSettings
 from image_studio.core.image_io import ImageDoc
@@ -90,6 +90,10 @@ class VectorSession(SesionPorEtapas):
             self._fusiones[int(origen)] = int(destino)
         return self.nueva_generacion()
 
+    @property
+    def paleta_editada(self) -> bool:
+        return bool(self._reemplazos or self._fusiones)
+
     def base_de(self, mostrado: int) -> int:
         """Índice en la paleta base del color `mostrado` de la paleta compacta del último resultado."""
         guardada = self._guardada("cuantizacion")
@@ -162,7 +166,7 @@ class VectorSession(SesionPorEtapas):
     def export_svg(self, ruta: str | Path, ancho_pulgadas: float) -> Path:
         resultado = self.calcular()
         alto, ancho = self.forma
-        destino = Path(ruta).with_suffix(".svg")
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(to_svg(resultado.capas, ancho, alto, ancho_pulgadas), encoding="utf-8")
-        return destino
+        texto = to_svg(resultado.capas, ancho, alto, ancho_pulgadas)
+        return guardar_atomico(
+            ruta_definitiva(ruta, "svg"), lambda temporal: temporal.write_text(texto, encoding="utf-8")
+        )

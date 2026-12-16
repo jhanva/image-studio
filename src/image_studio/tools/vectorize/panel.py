@@ -68,6 +68,8 @@ class VectorizeTool(Tool):
         self.generacion_vista = -1
         self.escala_vista = 1.0
         self._cargando = False
+        # Reemplazos o fusiones de la paleta hechos desde que se abrió la imagen o se exportó.
+        self._paleta_sin_exportar = False
         # Sin cálculo parcial: cada cambio calcula todo y, si llegan varios, solo el último (spec 9.2).
         self._vivo = CalculoEnVivo(self._lanzar, None, parent=self)
 
@@ -251,18 +253,21 @@ class VectorizeTool(Tool):
         if self.sesion is None:
             return
         self.sesion.reemplazar(self.sesion.base_de(indice), color)
+        self._paleta_sin_exportar = True
         self._vivo.cambio()
 
     def fusionar_colores(self, origen: int, destino: int) -> None:
         if self.sesion is None or origen == destino:
             return
         self.sesion.fusionar(self.sesion.base_de(origen), self.sesion.base_de(destino))
+        self._paleta_sin_exportar = True
         self._vivo.cambio()
 
     def restablecer_paleta(self) -> None:
         if self.sesion is None:
             return
         self.sesion.restablecer_paleta()
+        self._paleta_sin_exportar = False
         self._vivo.cambio()
 
     def _reemplazar_dialogo(self) -> None:
@@ -311,6 +316,7 @@ class VectorizeTool(Tool):
     def abrir_documento(self, doc: ImageDoc) -> bool:
         self._vivo.detener()
         self.sesion = VectorSession(doc, self.ajustes_actuales())
+        self._paleta_sin_exportar = False
         alto, ancho = self.sesion.forma
         # La vista se renderiza más grande que la imagen para que se vea la suavidad del vector.
         self.escala_vista = max(1.0, min(ESCALA_VISTA_MAX, math.sqrt(MAX_PIXELES_VISTA / (alto * ancho))))
@@ -428,18 +434,26 @@ class VectorizeTool(Tool):
     def exportar_svg_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
+        ruta = self.confirmar_ruta(ruta, "svg")
+        if ruta is None:
+            return None
         destino = self.escribir_archivo(ruta, lambda: self.sesion.export_svg(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
+        self._paleta_sin_exportar = False
         self.informar(f"SVG guardado: {destino}")
         return destino
 
     def exportar_png_en(self, ruta: Path) -> Path | None:
         if self.sesion is None:
             return None
+        ruta = self.confirmar_ruta(ruta, "png")
+        if ruta is None:
+            return None
         destino = self.escribir_archivo(ruta, lambda: self.sesion.export_png(ruta, self.ancho_pulgadas))
         if destino is None:
             return None
+        self._paleta_sin_exportar = False
         self.informar(f"PNG guardado a 300 DPI: {destino}")
         return destino
 
@@ -467,7 +481,7 @@ class VectorizeTool(Tool):
         """SVG o PNG según la extensión (espacio de trabajo, spec 10.4)."""
         if Path(ruta).suffix.lower() == ".png":
             return self.exportar_png_en(Path(ruta))
-        return self.exportar_svg_en(Path(ruta).with_suffix(".svg"))
+        return self.exportar_svg_en(Path(ruta))
 
     def _exportar_dialogo(self) -> None:
         if self.sesion is None or not self._resolucion_ok():
@@ -479,9 +493,10 @@ class VectorizeTool(Tool):
         if not ruta:
             return
         ruta = Path(ruta)
-        if filtro.startswith("PNG") and ruta.suffix.lower() != ".png":
-            ruta = ruta.with_suffix(".png")
-        self.exportar_en(ruta)
+        if filtro.startswith("PNG"):
+            self.exportar_png_en(ruta)
+        else:
+            self.exportar_svg_en(ruta)
 
     # Espacio de trabajo (spec 10.3)
 
@@ -516,6 +531,12 @@ class VectorizeTool(Tool):
             accion.setEnabled(lista)
         for boton in (self.boton_reemplazar, self.boton_fusionar, self.boton_restablecer):
             boton.setEnabled(lista)
+
+    def cambios_sin_exportar(self) -> str | None:
+        """Los reemplazos y fusiones de la paleta se pierden con la imagen (spec 10.4)."""
+        if self.sesion is None or not self._paleta_sin_exportar or not self.sesion.paleta_editada:
+            return None
+        return "la paleta editada de Vectorizar"
 
     def detener(self) -> None:
         self._vivo.detener()

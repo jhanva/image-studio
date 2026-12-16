@@ -251,3 +251,53 @@ def test_cerrar_con_cambios_sin_exportar_pregunta(abierta, descartar):
     abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
     assert abierta.close() is descartar
     assert preguntas == ["arte ñ.png"]
+
+
+# --- cambios de las salidas al abrir, pegar o cerrar (spec 10.4) ---
+
+
+def _marcar_semitonos(qtbot, ventana):
+    from PySide6.QtCore import QPointF
+
+    assert ventana.elegir_modo("semitonos")
+    semitonos = ventana.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    semitonos.accion_proteger.trigger()
+    semitonos._trazo_inicio(QPointF(50, 50))
+    semitonos._trazo_fin()
+    return semitonos
+
+
+@pytest.mark.parametrize("descartar", [True, False])
+def test_abrir_otra_imagen_con_marcas_de_semitonos_pregunta(qtbot, abierta, tmp_path, descartar):
+    _marcar_semitonos(qtbot, abierta)
+    preguntas = []
+    abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or descartar
+    assert abierta.abrir(_png(tmp_path / "otra.png", 50, 40)) is descartar
+    assert preguntas == ["arte ñ.png"]
+    assert "las marcas de Semitonos" in abierta.editar.ultimo_aviso_descarte
+    assert "la imagen editada" not in abierta.editar.ultimo_aviso_descarte
+    assert (abierta.editar.sesion.doc.path.name == "otra.png") is descartar
+
+
+def test_pegar_con_paleta_editada_pregunta(qtbot, abierta):
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
+
+    assert abierta.elegir_modo("vectorizar")
+    vectorizar = abierta.salidas["vectorizar"]
+    _al_dia(qtbot, vectorizar)
+    vectorizar.reemplazar_color(0, (9, 9, 9))
+    QApplication.clipboard().setImage(QImage(10, 10, QImage.Format.Format_RGB32))
+    preguntas = []
+    abierta.editar.responder_descartar = lambda nombre: preguntas.append(nombre) or False
+    assert not abierta.pegar()
+    assert preguntas == ["arte ñ.png"]
+    assert "la paleta editada de Vectorizar" in abierta.editar.ultimo_aviso_descarte
+
+
+def test_cerrar_con_marcas_exportadas_no_pregunta(qtbot, abierta, tmp_path):
+    semitonos = _marcar_semitonos(qtbot, abierta)
+    assert semitonos.exportar_en(tmp_path / "s.png") is not None
+    abierta.editar.responder_descartar = lambda nombre: pytest.fail("no debía preguntar")
+    assert abierta.close()

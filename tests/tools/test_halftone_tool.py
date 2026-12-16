@@ -523,3 +523,20 @@ def test_el_ancho_y_el_pincel_se_ven_en_centimetros(abierta):
     assert abierta.sesion.forma[1] == 3543  # 30 cm a 300 DPI
     abierta.casilla_pincel.setValue(2.54)
     assert abierta._radio_px() == pytest.approx(150)  # 1 in de diámetro
+
+
+def test_marcas_cuentan_como_cambio_sin_exportar(abierta, tmp_path, qtbot):
+    assert abierta.cambios_sin_exportar() is None
+    abierta.accion_proteger.trigger()
+    abierta._trazo_inicio(QPointF(100, 100))
+    abierta._trazo_fin()
+    assert abierta.cambios_sin_exportar() == "las marcas de Semitonos"
+    assert abierta.exportar_en(tmp_path / "salida.png") is not None
+    assert abierta.cambios_sin_exportar() is None
+    abierta.deshacer()
+    assert abierta.cambios_sin_exportar() is None  # deshacer dejó la imagen sin marcas
+
+
+def test_exportar_con_nombre_con_punto_agrega_la_extension(abierta, tmp_path):
+    destino = abierta.exportar_en(tmp_path / "diseño.v2")
+    assert destino == tmp_path / "diseño.v2.png" and destino.exists()

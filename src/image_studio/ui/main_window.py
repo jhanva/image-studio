@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.etiqueta_equipo)
 
         self._crear_barra()
+        editar.otros_cambios = self._cambios_de_salidas
         editar.documento_cambio.connect(self._documento_cambio)
         acciones = [
             editar.accion_abrir, editar.accion_deshacer, editar.accion_rehacer, editar.accion_exportar,
@@ -204,6 +205,10 @@ class MainWindow(QMainWindow):
 
     def pegar(self) -> bool:
         return self.editar.pegar()
+
+    def _cambios_de_salidas(self) -> list[str]:
+        """Lo que Semitonos y Vectorizar perderían si se reemplaza o se cierra el documento."""
+        return [texto for salida in self.salidas.values() if (texto := salida.cambios_sin_exportar())]
 
     def _abrir_dialogo(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", "", FILTRO_IMAGENES)
