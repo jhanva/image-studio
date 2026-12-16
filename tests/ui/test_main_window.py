@@ -1,5 +1,6 @@
 """Espacio de trabajo único (spec 10)."""
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -381,3 +382,26 @@ def test_con_una_salida_ocupada_no_se_abre_ni_se_cambia_de_modo(qtbot, abierta, 
     semitonos.ocupado = False
     semitonos.estado_cambio.emit()
     assert abierta.accion_abrir.isEnabled() and abierta.elegir_modo("recortar")
+
+
+@pytest.mark.parametrize("cancelable", [False, True])
+def test_el_aviso_de_ocupada_promete_esc_solo_si_cancela(qtbot, abierta, tmp_path, cancelable):
+    # Preparar la imagen de un modo no se cancela: el aviso no debe prometer que Esc la cancela.
+    assert abierta.elegir_modo("semitonos")
+    semitonos = abierta.salidas["semitonos"]
+    _al_dia(qtbot, semitonos)
+    soltar = threading.Event()
+    semitonos.en_segundo_plano("Trabajando...", soltar.wait, 10, al_terminar=lambda _: None,
+                               cancelable=cancelable)
+    try:
+        assert semitonos.cancelable is cancelable
+        assert not abierta.abrir(_png(tmp_path / "otra.png", 40, 30))
+        mensaje = abierta.statusBar().currentMessage()
+        assert mensaje.startswith("Espera a que termine la tarea en curso")
+        assert ("Esc" in mensaje) is cancelable
+        semitonos.accion_cancelar.trigger()  # Esc
+        assert semitonos.ocupado is not cancelable
+    finally:
+        soltar.set()
+    qtbot.waitUntil(lambda: not semitonos.ocupado, timeout=10000)
+    assert not semitonos.cancelable

@@ -202,9 +202,14 @@ class MainWindow(QMainWindow):
         return any(h.ocupado for h in self._herramientas)
 
     def _avisar_ocupada(self) -> bool:
-        if self.ocupada:
-            self.statusBar().showMessage("Espera a que termine la tarea en curso (Esc la cancela)")
-        return self.ocupada
+        """Avisa que hay una tarea en curso; menciona Esc solo si esa tarea se puede cancelar."""
+        if not self.ocupada:
+            return False
+        texto = "Espera a que termine la tarea en curso"
+        if any(h.cancelable for h in self._herramientas):
+            texto += " (Esc la cancela)"
+        self.statusBar().showMessage(texto)
+        return True
 
     def abrir(self, ruta: str | Path) -> bool:
         """Abre la imagen; las grandes se cargan en segundo plano y llegan a recientes al abrirse."""

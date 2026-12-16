@@ -400,7 +400,8 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   ajustes no se pueden mover (lo exportado es lo pedido al hacer clic) y la ventana no abre,
   pega, cambia de modo ni se mueve en el historial. Un trabajo nuevo deja sin efecto el anterior
   (solo se muestra el último). Esc cancela una exportación (el destino queda como estaba) o un
-  cambio de ancho (vuelve el ancho anterior).
+  cambio de ancho (vuelve el ancho anterior). Preparar la imagen de un modo no se cancela; el
+  aviso de tarea en curso solo menciona Esc cuando la tarea se puede cancelar.
 - Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
   plano (unos 2 s con 48 MP), con el documento ocupado.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.

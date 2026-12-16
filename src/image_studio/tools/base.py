@@ -62,7 +62,8 @@ class Tool(QWidget):
     - `id`, `nombre`, señales `mensaje` (texto para la barra de estado) y `estado_cambio`.
     - Documento: `abrir_documento(doc)`, `cambiar_documento(doc, matriz)`, `liberar_documento()`,
       `liberar_caches()` y `cambios_sin_exportar()`.
-    - Trabajo en segundo plano: `ocupado`, `cancelar_trabajo()` y `detener()` al cerrar.
+    - Trabajo en segundo plano: `ocupado`, `cancelable`, `cancelar_trabajo()` y `detener()` al
+      cerrar.
     - Acciones: `acciones_comunes()`, `barra_integrada()`, `integrar()`, `exportar_dialogo()`,
       `puede_exportar`, y el deshacer propio del modo: `puede_deshacer_propio(rehacer)`,
       `deshacer()` y `rehacer()`.
@@ -266,6 +267,11 @@ class Tool(QWidget):
         if self.ocupado:
             self._trabajo += 1
             self._desocupar()
+
+    @property
+    def cancelable(self) -> bool:
+        """Hay un trabajo en curso que Esc puede cancelar (exportar, cambiar el ancho)."""
+        return self.ocupado and self._cancelable
 
     def cancelar_trabajo(self) -> bool:
         """Cancela el trabajo en curso (Esc). Una exportación cancelada no toca el destino."""

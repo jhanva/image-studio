@@ -38,7 +38,7 @@ def test_cada_herramienta_cumple_el_contrato_sin_documento(herramienta):
     assert isinstance(herramienta, Tool) and herramienta.id and herramienta.nombre
     for nombre in CONTRATO:
         assert callable(getattr(herramienta, nombre)), nombre
-    assert not herramienta.ocupado and not herramienta.puede_exportar
+    assert not herramienta.ocupado and not herramienta.cancelable and not herramienta.puede_exportar
     assert herramienta.cambios_sin_exportar() is None
     assert herramienta.liberar_caches() == 0
     assert not herramienta.cancelar_trabajo()
