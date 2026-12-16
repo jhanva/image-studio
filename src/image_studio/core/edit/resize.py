@@ -60,31 +60,29 @@ def remuestrear_premultiplicado(
 
     Sin premultiplicar, el color de lo transparente (a menudo negro o restos sin sentido) se
     mezcla en los bordes y deja un halo oscuro. Para gastar poca memoria el color premultiplicado
-    va en 16 bits (rgb * alfa * 257, error menor a medio nivel de 8 bits) y se calcula por franjas.
-    Una imagen opaca se remuestrea directo y su alfa queda en 1 exacto.
+    va en 16 bits (rgb * alfa * 257, error menor a medio nivel de 8 bits) y se arma y se deshace
+    por franjas con operaciones de OpenCV (de 48 a 30 MP, alrededor de 1 s en vez de 4,5 s con numpy).
+    Donde el alfa remuestreado es casi 0 el color queda en 0. Una imagen opaca se remuestrea
+    directo y su alfa queda en 1 exacto.
     """
     ancho, alto = tamano
     if float(alpha.min()) >= 1.0:
         return cv2.resize(rgb, tamano, interpolation=interpolacion), np.ones((alto, ancho), np.float32)
+    alpha = alpha.astype(np.float32, copy=False)
     premult = np.empty(rgb.shape, np.uint16)
     for y in range(0, rgb.shape[0], _FILAS_TROZO):
-        trozo = rgb[y : y + _FILAS_TROZO].astype(np.float32)
-        trozo *= alpha[y : y + _FILAS_TROZO, :, None] * np.float32(257.0)
-        trozo += np.float32(0.5)
-        premult[y : y + _FILAS_TROZO] = trozo  # trunca: el máximo, 255 * 257 + 0.5, cabe en 16 bits
+        a3 = cv2.cvtColor(alpha[y : y + _FILAS_TROZO], cv2.COLOR_GRAY2RGB)
+        cv2.multiply(rgb[y : y + _FILAS_TROZO], a3, premult[y : y + _FILAS_TROZO], 257.0, cv2.CV_16U)
     color = cv2.resize(premult, tamano, interpolation=interpolacion)
     del premult
-    alfa_r = cv2.resize(alpha.astype(np.float32, copy=False), tamano, interpolation=interpolacion)
+    alfa_r = cv2.resize(alpha, tamano, interpolation=interpolacion)
     np.clip(alfa_r, 0.0, 1.0, out=alfa_r)
     salida = np.empty((alto, ancho, 3), np.uint8)
     for y in range(0, alto, _FILAS_TROZO):
-        a = alfa_r[y : y + _FILAS_TROZO, :, None]
-        trozo = color[y : y + _FILAS_TROZO].astype(np.float32)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            trozo /= a * np.float32(257.0)
-        trozo = np.where(a > 1e-4, trozo, 0.0)
-        np.clip(trozo + 0.5, 0, 255, out=trozo)
-        salida[y : y + _FILAS_TROZO] = trozo
+        # Alfa casi 0 pasa a 0 exacto, y OpenCV da 0 al dividir por 0: ahí el color queda en 0.
+        a = cv2.threshold(alfa_r[y : y + _FILAS_TROZO], 1e-4, 0, cv2.THRESH_TOZERO)[1]
+        a3 = cv2.cvtColor(a, cv2.COLOR_GRAY2RGB)
+        cv2.divide(color[y : y + _FILAS_TROZO], a3, salida[y : y + _FILAS_TROZO], 1.0 / 257.0, cv2.CV_8U)
     return salida, alfa_r
 
 

@@ -189,3 +189,11 @@ def test_revisar_finos_grande_en_segundo_plano(vectorizar, qtbot, tmp_path):
     assert vectorizar.revision.calculando
     qtbot.waitUntil(lambda: not vectorizar.revision.calculando, timeout=60000)
     assert vectorizar.revision.finos is not None and vectorizar.revision.finos.trazos.shape == (2953, 2953)
+
+
+def test_preparar_la_imagen_no_se_cancela_con_esc(semitonos, qtbot, tmp_path):
+    semitonos.abrir_documento(_doc(tmp_path / "grande.png"))
+    semitonos.accion_cancelar.trigger()
+    assert semitonos.ocupado  # el modo quedaría sin imagen
+    _libre(qtbot, semitonos)
+    assert semitonos.sesion is not None

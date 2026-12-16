@@ -184,7 +184,10 @@ def medir_tamano(mp: float, carpeta: Path) -> dict:
     def libre(herramienta) -> bool:
         return not getattr(herramienta, "ocupado", False) and not getattr(herramienta, "exportando", False)
 
-    medir("abrir", lambda: ventana.abrir(ruta_a), lambda: editar.sesion is not None and libre(editar))
+    medir(
+        "abrir", lambda: ventana.abrir(ruta_a),
+        lambda: editar.sesion is not None and editar.sesion.doc.path == ruta_a and libre(editar),
+    )
     medir(
         "semitonos", lambda: ventana.elegir_modo("semitonos"),
         lambda: semitonos.sesion is not None and semitonos.vista_al_dia and libre(semitonos),
@@ -231,7 +234,13 @@ def medir_tamano(mp: float, carpeta: Path) -> dict:
         app.processEvents()
     gc.collect()
     resultados["memoria_con_documento_mb"] = round(memoria_mb()[0])
-    medir("cambio_documento", lambda: ventana.abrir(ruta_b), lambda: semitonos.vista_al_dia and libre(semitonos))
+    # Abrir puede ser en segundo plano: listo cuando Semitonos muestra la imagen nueva al día.
+    medir(
+        "cambio_documento", lambda: ventana.abrir(ruta_b),
+        lambda: libre(editar) and editar.sesion is not None and editar.sesion.doc.path == ruta_b
+        and semitonos.sesion is not None and semitonos.sesion.doc.path == ruta_b
+        and semitonos.vista_al_dia and libre(semitonos),
+    )
     for _ in range(50):
         app.processEvents()
         time.sleep(0.01)
@@ -257,8 +266,8 @@ def main() -> None:
         # Ni recientes ni preferencias en el %APPDATA% real.
         os.environ["IMAGE_STUDIO_CONFIG_DIR"] = str(Path(carpeta) / "config")
         for mp in args.mp:
-            # Margen grosero: el flujo completo usa del orden de 120 bytes por píxel.
-            necesario = mp * 1e6 * 120 / 2**20
+            # Margen: el flujo completo llegó a unos 75 bytes por píxel antes de esta versión.
+            necesario = mp * 1e6 * 80 / 2**20
             libre = memoria_libre_mb()
             if necesario > libre:
                 print(f"{mp:g} MP: omitido, hacen falta unos {necesario:.0f} MB y hay {libre:.0f} MB libres")

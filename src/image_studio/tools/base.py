@@ -84,6 +84,7 @@ class Tool(QWidget):
         # Hay un trabajo en segundo plano (preparar la imagen, exportar): lo común se deshabilita.
         self.ocupado = False
         self._trabajo = 0
+        self._cancelable = False
         self._cancelacion: threading.Event | None = None
         # Respuesta al aviso de baja resolución: True exporta igual. Las pruebas la fijan.
         self.responder_resolucion: Callable[[str], bool] | None = None
@@ -211,14 +212,18 @@ class Tool(QWidget):
         al_terminar: Callable[[object], None],
         al_fallar: Callable[[str], None] | None = None,
         al_avanzar: Callable[[object], None] | None = None,
+        cancelable: bool = False,
     ) -> int:
         """Corre `funcion(*args)` en otro hilo con la herramienta ocupada y devuelve su número.
 
         Solo cuenta el último trabajo: si mientras tanto se lanza otro, se cancela o se suelta el
-        documento, el resultado del anterior se descarta sin tocar nada.
+        documento, el resultado del anterior se descarta sin tocar nada. Esc cancela solo los
+        trabajos `cancelable` (exportar, cambiar el ancho); preparar la imagen de un modo no se
+        cancela, porque el modo quedaría sin imagen.
         """
         self._trabajo += 1
         numero = self._trabajo
+        self._cancelable = cancelable
         self.ocupado = True
         if mensaje:
             self.informar(mensaje)
@@ -251,6 +256,7 @@ class Tool(QWidget):
 
     def _desocupar(self) -> None:
         self.ocupado = False
+        self._cancelable = False
         self._cancelacion = None
         self._actualizar_estado()
         self.estado_cambio.emit()
@@ -263,7 +269,7 @@ class Tool(QWidget):
 
     def cancelar_trabajo(self) -> bool:
         """Cancela el trabajo en curso (Esc). Una exportación cancelada no toca el destino."""
-        if not self.ocupado:
+        if not self.ocupado or not self._cancelable:
             return False
         if self._cancelacion is not None:
             self._cancelacion.set()
@@ -301,7 +307,7 @@ class Tool(QWidget):
 
         numero = self.en_segundo_plano(
             f"Exportando {nombre}...", trabajo, al_terminar=listo,
-            al_avanzar=lambda texto: self.informar(f"Exportando {nombre}: {texto}..."),
+            al_avanzar=lambda texto: self.informar(f"Exportando {nombre}: {texto}..."), cancelable=True,
         )
         self._cancelacion = cancelacion
         return numero

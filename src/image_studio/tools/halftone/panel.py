@@ -442,7 +442,8 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.accion_antes.setChecked(False)
         self.lienzo.capa.set_show_before(False)
         self.generacion_completa = -1
-        self._generacion_mostrada = -1
+        # Un cálculo lanzado antes (con la imagen anterior) no se muestra sobre la nueva.
+        self._generacion_mostrada = self.sesion.generacion
         self._datos_distancia = None
         self._vista_distancia = None
         self.vista_distancia_lista = False
@@ -471,7 +472,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         self.en_segundo_plano(
             f"Cambiando el ancho a {cm:.2f} cm...", preparar,
             al_terminar=lambda resultado: self._ancho_listo(sesion, pulgadas, *resultado),
-            al_fallar=self._ancho_fallido,
+            al_fallar=self._ancho_fallido, cancelable=True,
         )
 
     def _ancho_listo(self, sesion: HalftoneSession, pulgadas: float, impresion, antes) -> None:
