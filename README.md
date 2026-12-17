@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.8-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.15.9-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -251,6 +251,10 @@ Prepara diseños para DTF o sublimación: elimina el color de la camiseta y conv
 semitono los colores cercanos a él, para un tacto más suave y menos tinta. Para usar un recorte,
 se quita el fondo en el modo Fondo y se pasa a **Semitonos**: trama la imagen editada.
 
+La teoría del DTF, qué preset usar en cada caso, cómo proteger el texto y cómo verificar el PNG
+están en la [guía de semitonos para DTF](docs/guia-semitonos-dtf.md), pensada también para
+agentes que manejan la app con control del equipo.
+
 Se abre un diseño, se ajusta con las barras del panel o directamente sobre la imagen, y se
 exporta. La vista se recalcula en vivo mientras se arrastra: la zona visible de inmediato y la
 imagen completa cuando se deja de mover.
@@ -274,7 +278,7 @@ plegado tiene algún ajuste distinto del preset. Plegar un grupo no desactiva su
 | **Ajuste fino** | Descartar puntos pequeños, semitransparencias, bordes limpios, restaurar color de tinta y punto y hueco mínimos (mm) |
 | **Tono** | Brillo y contraste antes de calcular los puntos; cambian dónde hay tinta, no su color |
 | **Desgaste** | Textura vintage generada: cantidad, escala y semilla (Otra semilla cambia el patrón) |
-| **Impresión** | Ancho en pulgadas a 300 DPI (máximo 60 MP) |
+| **Impresión** | Ancho en centímetros a 300 DPI, sin máximo (una imagen de más de 76,2 cm se abre a 76,2) |
 | **Borradores** | Borrar (E), Proteger sin semitono (P) y Quitar marca (Q); `[` y `]` cambian el tamaño. **Proteger sujeto con IA** marca con Proteger a los personajes y objetos que detecta BiRefNet, con un margen en mm para encoger o expandir la zona; se suma a las marcas, se deshace con Ctrl+Z y se corrige con los pinceles |
 
 **Modo de tinta.** Con **Color original**, cada punto conserva el color del arte. Con **Tinta
@@ -346,7 +350,7 @@ ampliada para ver la suavidad de las curvas) y se exporta.
 | **Limpieza** | Quitar artefactos de compresión, quitar el fondo sólido, quitarlo también dentro del arte (el interior de letras como O, A o D) y tolerancia |
 | **Colores** | Cantidad; la paleta muestra cada color y su porcentaje. **Reemplazar...** cambia un color, **Fusionar con...** une dos y **Restablecer** vuelve a la paleta detectada |
 | **Trazado** | Suavizado, quitar manchas, esquinas (más alto marca más vértices) y precisión de las curvas |
-| **Impresión** | Ancho en pulgadas para el PNG a 300 DPI (60 MP como máximo) |
+| **Impresión** | Ancho en centímetros para el PNG a 300 DPI, sin máximo |
 
 Pedir más colores de los que tiene el logo no ensucia el resultado: los píxeles de borde
 (mezclas entre colores vecinos o con el fondo) se reparten entre los colores reales. Con texto
@@ -434,7 +438,7 @@ src/image_studio/
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
 tests/                    pruebas por capa; tests/golden para el set de calidad privado
-scripts/                  build.ps1, benchmark.py, bench_halftone.py, bench_editar.py
+scripts/                  build.ps1, verificar.ps1, verificar_entorno.py, bench_estabilidad.py y otros bench_*.py
 packaging/                PyInstaller (image_studio.spec), Inno Setup (instalador.iss), lanzador
 docs/
   spec.md                 diseño del MVP de quitar fondos
@@ -442,6 +446,7 @@ docs/
   spec-editar.md          diseño de la herramienta Editar
   plans/                  planes de implementación por hito
   repo-workflow.md        gitflow, commits, PR y versiones
+  rendimiento.md          mediciones de tiempos, bloqueo de la ventana y memoria
 AGENTS.md                 reglas de trabajo para agentes
 CHANGELOG.md              cambios por versión
 ```
@@ -456,7 +461,7 @@ Las reglas completas están en [AGENTS.md](AGENTS.md) y el flujo en
 1. Escribir su spec en `docs/` y su plan en `docs/plans/`.
 2. Poner la lógica sin Qt en `core/` o `pipeline/`, con pruebas.
 3. Crear el panel en `tools/<herramienta>/` como subclase de `Tool` (`id`, `nombre`, icono y
-   mensajes de estado).
+   mensajes de estado) e implementar el contrato público documentado en `tools/base.py`.
 4. Registrarla en `crear_herramientas` de `ui/app.py`.
 5. Documentarla en este README y en `CHANGELOG.md`.
 
@@ -466,13 +471,20 @@ Las reglas completas están en [AGENTS.md](AGENTS.md) y el flujo en
 .\.venv\Scripts\python.exe -X utf8 -m pytest
 ```
 
+`.\scripts\verificar.ps1` hace lo mismo de forma reproducible: primero comprueba que `.venv`
+coincide con `requirements-dev.txt` (`scripts\verificar_entorno.py`: versiones fijadas, paquetes
+de más, un `onnxruntime` de CPU que tapa al de GPU) y luego corre las pruebas. `-SinEntorno`
+salta la comprobación; `-Benchmarks` además mide tiempos, bloqueo de la ventana y memoria del
+flujo completo (`scripts\bench_estabilidad.py`, 2 y 12 MP por defecto, `-Mp 2,12,24,48` para
+más) y guarda el resultado en la carpeta temporal del sistema. No instala ni publica nada.
+
 Las pruebas usan imágenes sintéticas. El golden set con fotos reales vive fuera del repo; para
 correrlo, definir `IMAGE_STUDIO_GOLDEN_DIR`. Si un cambio toca `engines/`, `pipeline/` o modelos,
 el golden set no debe empeorar.
 
 ### Flujo git
 
-Gitflow con `main` (publicado) y `develop` (integración). Ramas `feature/`, `fix/` o `agent/`
+Gitflow con `main` (publicado) y `develop` (integración). Ramas `feature/`, `fix/` o `docs/`
 desde `develop`; PR con squash hacia `develop`; publicación con merge commit `develop` a `main` y
 etiqueta `vX.Y.Z`. Commits en Conventional Commits, en español, sin atribución de asistentes. La
 versión vive solo en `pyproject.toml`.
@@ -492,7 +504,6 @@ versión vive solo en `pyproject.toml`.
 | Hay GPU NVIDIA pero la app usa CPU | VRAM insuficiente o driver sin CUDA | `image-studio-cli.exe diagnostico` muestra el equipo detectado y el motivo |
 | Quitar fondo es lento | Equipo sin GPU NVIDIA de 8 GB | Usar el modelo rápido (ISNet) |
 | Semitonos muestra patrones raros con la imagen reducida | Moiré de pantalla al ajustar a la ventana | Revisar al 100% (Ctrl+1); la exportación es a resolución completa |
-| Semitonos limita el ancho de impresión | La imagen superaría 60 MP | Reducir el ancho; a 300 DPI equivale a unas 20x30 pulgadas |
 | El resultado de Semitonos no tiene tinta | El color a eliminar coincide con todo el arte | Revisar el color a eliminar; la exportación avisa antes de guardar |
 
 ## Estado y hoja de ruta
@@ -521,6 +532,7 @@ versión vive solo en `pyproject.toml`.
 | 0.15.6 | Menos memoria con imágenes grandes; el modelo libera la GPU si no se usa |
 | 0.15.7 | Sin techo de tamaño de imagen |
 | 0.15.8 | Ancho de impresión y pincel en centímetros |
+| 0.15.9 | Menos bloqueos y menos memoria con imágenes grandes |
 
 Pendiente:
 

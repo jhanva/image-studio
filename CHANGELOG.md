@@ -1,5 +1,34 @@
 # Cambios
 
+## 0.15.9 - 2026-12-16
+
+### Menos bloqueos y menos memoria
+
+- Con imágenes de 4 MP o más, abrir, preparar Semitonos y Vectorizar, cambiar el ancho de
+  impresión, exportar y revisar halo y líneas finas trabajan en segundo plano. Con una imagen de
+  48 MP la ventana deja de congelarse durante segundos: cada paso la bloquea como mucho unas
+  décimas de segundo.
+- Mientras una herramienta trabaja, la barra de estado dice qué hace. Esc cancela una
+  exportación (el archivo anterior queda intacto) o un cambio de ancho; el aviso solo menciona Esc
+  cuando la tarea se puede cancelar.
+- Con una imagen de 48 MP la app usa unos 750 MB menos de RAM en el pico y libera el documento
+  anterior al abrir otra imagen.
+- Antes de abrir una imagen o agrandar el ancho de impresión se comprueba si cabe en la memoria y,
+  si no, se avisa sin intentarlo.
+- Semitonos responde más rápido al pintar y al mover controles con imágenes grandes.
+
+### Exportación más segura
+
+- Toda exportación se escribe aparte y reemplaza al destino solo al terminar: un fallo nunca deja
+  un archivo a medias ni borra el anterior.
+- Al exportar, la barra de estado dice el tamaño real del archivo: píxeles y, si el formato lo
+  guarda, centímetros y DPI.
+- El perfil de color de la imagen viaja también a los PNG de Semitonos y Vectorizar.
+- El aviso antes de perder cambios nombra también las marcas de Semitonos y la paleta editada de
+  Vectorizar sin exportar.
+
+Modelos: ninguno.
+
 ## 0.15.8 - 2026-12-15
 
 ### Centímetros

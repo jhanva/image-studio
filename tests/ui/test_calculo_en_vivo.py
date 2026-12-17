@@ -69,6 +69,28 @@ def test_un_cambio_durante_el_completo_lanza_otro_parcial(qtbot):
     assert r.lanzados[-1] == "parcial"
 
 
+def test_un_parcial_que_cubrio_todo_no_pide_completo(qtbot):
+    # Con la imagen entera a la vista el parcial ya es el cálculo completo: repetirlo solo compite
+    # por la CPU con lo que la persona haga después (cambiar el ancho, exportar).
+    vivo, r = _vivo(qtbot, espera_ms=20)
+    vivo.cambio()
+    vivo.completo_listo()
+    vivo.terminado()
+    qtbot.wait(100)
+    assert r.lanzados == ["parcial"] and not vivo.ocupado
+
+
+def test_completo_listo_no_descarta_un_cambio_pendiente(qtbot):
+    vivo, r = _vivo(qtbot, espera_ms=20)
+    vivo.cambio()
+    vivo.cambio()  # llegó durante el cálculo: queda pendiente
+    vivo.completo_listo()
+    vivo.terminado()
+    assert r.lanzados == ["parcial", "parcial"]
+    vivo.terminado()
+    qtbot.waitUntil(lambda: r.lanzados == ["parcial", "parcial", "completo"], timeout=2000)
+
+
 def test_sin_calculo_completo_el_parcial_es_todo(qtbot):
     vivo, r = _vivo(qtbot, espera_ms=20, con_completo=False)
     vivo.cambio()

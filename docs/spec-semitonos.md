@@ -175,7 +175,7 @@ src/image_studio/
 
 | Etapa | Contenido | Se recalcula cuando cambia |
 |---|---|---|
-| E1 Imagen de impresión | RGB y alfa remuestreados (Lanczos) al ancho de impresión a 300 DPI | Ancho de impresión |
+| E1 Imagen de impresión | RGB y alfa remuestreados (Lanczos, con el color premultiplicado por el alfa para que lo transparente no tiña los bordes) al ancho de impresión a 300 DPI | Ancho de impresión |
 | E2 Visible | Alfa tras limpieza, Borrar y modo de semitransparencia | E1, limpieza, `EraseMask` (zona tocada), semitransparencia |
 | E3 Cobertura | `cov` `float32` tras pasos 2 a 7 de 3.1 | E2, color a eliminar, alcance, peso, descartar, bordes limpios, Proteger |
 | E4 Umbral | Campo de umbral `uint16` HxW | Tamaño de E1, LPI, ángulo, patrón, ajustar a la rejilla |
@@ -193,6 +193,11 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 3. **Calcular en segundo plano**: primero el rectángulo visible del lienzo (más un margen igual a
    bordes limpios) y luego la imagen completa. Un resultado con generación vieja se descarta. El
    cálculo comprueba la generación entre etapas y abandona si quedó vieja.
+   El parcial solo hace trabajo global cuando la etapa lo exige (la limpieza del fondo inunda
+   desde el borde): el alfa visible y la cobertura se calculan en la zona ampliada si su caché no
+   está al día, y el color automático a eliminar lee solo el marco de 1 px. Con 48 MP, un parcial
+   de 1920x1080 durante un trazo de pincel bajó de 273 a 121 ms; el resultado es idéntico al de la
+   imagen completa (pruebas S20 y de fase 4).
 4. **Ver** en modo **Camiseta** (fondo del color de la camiseta, editable, por defecto el color a
    eliminar) o **Transparente** (tablero), con antes/después, zoom y ajuste a la ventana.
 5. **Cuentagotas**: un clic en el lienzo toma el color a eliminar o agrega un color a borrar.
@@ -203,6 +208,9 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
    `HalftoneSettings`, no los trazos.
 8. **Exportar** PNG RGBA con 300 DPI en los metadatos, a la resolución de impresión y sin
    recorte. Si el resultado no tiene ningún píxel con tinta, se avisa antes de guardar.
+   Desde 4 MP se calcula y escribe en otro hilo, con los ajustes del momento del clic; el PNG
+   lleva el perfil de color del documento y se escribe en un temporal que reemplaza al destino
+   al terminar. Esc cancela sin tocar el destino.
 
 ### 3.8 Casos límite
 
@@ -556,7 +564,8 @@ de espera de los paneles de Semitonos y Vectorizar:
    último (el más reciente gana; los intermedios se descartan).
 3. **La imagen completa** se calcula solo tras 400 ms sin cambios y nunca durante un gesto en
    curso (arrastre de una barra o de una interacción del lienzo). Un cambio la abandona entre
-   etapas, como ya ocurre con la generación (3.7).
+   etapas, como ya ocurre con la generación (3.7). Si se ve toda la imagen, el cálculo del
+   rectángulo visible ya es la imagen completa: si sigue vigente al terminar, no se repite.
 4. Mientras dura un gesto, la barra de estado no muestra tiempos, para no distraer.
 
 Vectorizar no tiene cálculo parcial: usa la regla 2 (el más reciente gana) con la imagen

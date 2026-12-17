@@ -145,11 +145,22 @@ def restore_ink(rgb: np.ndarray, cov: np.ndarray, k: Color, fuerza: float) -> np
 
 
 def border_pixels(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
-    """Píxeles opacos del marco de 1 px, Nx3."""
+    """Píxeles opacos del marco de 1 px, Nx3, cada uno una vez (en el orden de las filas).
+
+    Solo lee el marco: antes se armaba una máscara del tamaño de la imagen, y esto se llama en
+    cada cálculo parcial y cada vez que se mueve un control.
+    """
     alto, ancho = alpha.shape
-    marco = np.zeros((alto, ancho), bool)
-    marco[0, :] = marco[-1, :] = marco[:, 0] = marco[:, -1] = True
-    return rgb[marco & (alpha > 0)]
+    if alto <= 2 or ancho <= 2:
+        marco = np.zeros((alto, ancho), bool)
+        marco[0, :] = marco[-1, :] = marco[:, 0] = marco[:, -1] = True
+        return rgb[marco & (alpha > 0)]
+    filas = [
+        (rgb[0], alpha[0]),
+        (rgb[1:-1, [0, -1]].reshape(-1, 3), alpha[1:-1, [0, -1]].reshape(-1)),
+        (rgb[-1], alpha[-1]),
+    ]
+    return np.concatenate([color[a > 0] for color, a in filas])
 
 
 def auto_knockout(rgb: np.ndarray, alpha: np.ndarray) -> Color:

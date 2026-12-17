@@ -598,7 +598,7 @@ def test_exportar_en_segundo_plano(tool, tmp_path, qtbot):
     assert tool.exportar_en_segundo_plano(tmp_path / "fondo.webp")
     assert tool.ocupado and tool.ultimo_mensaje == "Exportando fondo.webp..."
     qtbot.waitUntil(lambda: not tool.ocupado, timeout=10000)
-    assert tool.ultimo_mensaje == "Exportado: fondo.webp (100x160 a 300 DPI)"
+    assert tool.ultimo_mensaje == "Exportado: fondo.webp (100x160 px, sin DPI en WebP)"
     assert (tmp_path / "fondo.webp").exists() and not tool.hay_sin_exportar
 
 

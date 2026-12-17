@@ -143,14 +143,26 @@ Regla de fronteras: `core`, `engines` y `pipeline` no importan PySide6. Un test 
 Cada herramienta de la suite implementa `Tool` y se registra en `main_window`. Agregar una
 herramienta nueva no requiere modificar `core` ni las demás herramientas.
 
+El contrato público de `Tool` está en `tools/base.py` y la ventana no usa nada más de las
+salidas (una prueba lo verifica): abrir, cambiar y soltar el documento, soltar cachés, decir qué
+cambios se perderían, trabajo en segundo plano (`ocupado`, `cancelar_trabajo`, señal
+`estado_cambio`), acciones comunes, `exportar_dialogo` y `puede_exportar`, y el deshacer propio
+del modo. Lo que antes repetía cada panel (crear acciones, abrir, arrastrar y soltar, la zona
+visible del lienzo, el filtro de formatos) vive en la base, en `CanvasView` o en `core`.
+
 ### 3.5 Flujo de datos
 
 Una imagen:
 
 1. **Cargar**: aplicar orientación EXIF, convertir a RGB 8-bit, conservar el alfa original si existe.
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
-   perfil RGB viaja hasta la exportación. No hay techo de tamaño (se quitó el límite de 178 MP de
-   Pillow); si no hay memoria suficiente, se avisa con un mensaje.
+   perfil RGB viaja hasta la exportación: lo llevan el PNG, JPG o WebP de Editar y los PNG de
+   Semitonos y Vectorizar; el SVG, que no admite perfil, recibe sus colores convertidos a sRGB.
+   No hay techo de tamaño (se quitó el límite de 178 MP de
+   Pillow): lo que cabe depende de la memoria libre. Antes de decodificar se estima la memoria que
+   necesitan la imagen y la vista y, si no cabe en lo que el sistema puede asignar, se avisa sin
+   intentarlo; lo mismo antes de cambiar el ancho de impresión de Semitonos y de dibujar el vector
+   al tamaño de impresión (`core/memoria.py`).
 2. **Segmentar**: BiRefNet a 1024x1024 y máscara escalada a la resolución original.
 3. **Trimap**: franja de incertidumbre alrededor del borde (ancho configurable) marcada como desconocido.
 4. **Matting** (si el preset lo activa): a resolución completa, solo sobre la franja desconocida,
@@ -361,12 +373,35 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   modifican y agregan un paso al historial.
 - Salir de un modo de Editar con un ajuste sin aplicar pregunta si aplicarlo o descartarlo, como
   al cambiar entre modos de Editar.
-- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar (un ajuste sin aplicar o
-  un paso distinto del último exportado) pide confirmar antes de descartarlos.
+- Abrir otra imagen, pegar o cerrar la ventana con cambios sin exportar pide confirmar antes de
+  descartarlos, en un solo aviso que nombra lo que se pierde: la imagen editada (un ajuste sin
+  aplicar o un paso distinto del último exportado), las marcas de Semitonos pintadas desde la
+  última exportación y la paleta editada de Vectorizar (reemplazos o fusiones) sin exportar.
 - Si el sistema rechaza el archivo de salida (solo lectura, abierto en otro programa, disco
   lleno), la barra de estado lo dice y nada se da por exportado.
+- Al exportar, la barra de estado dice el tamaño real del archivo escrito: píxeles (con el recorte
+  al contenido y el margen ya aplicados) y, si el formato guarda la resolución, centímetros y DPI
+  (los del diálogo, o los del documento). WebP no guarda DPI y se dice.
+- Toda exportación (PNG, JPG, WebP, SVG y la carta de calibración) se escribe en un temporal de
+  la misma carpeta que reemplaza al destino solo al terminar: un fallo o un cierre a mitad de
+  camino nunca deja un archivo a medias ni borra el anterior.
+- La extensión del formato se respeta si ya está (`.jpeg` vale para JPG), reemplaza a otra
+  extensión de imagen y se agrega a cualquier otro nombre (`diseño.v2` pasa a `diseño.v2.png`).
+  Si la ruta final no es la que confirmó el diálogo de guardar y ya existe, se pregunta antes de
+  reemplazarla.
 - Exportar desde el diálogo de Editar escribe en segundo plano (un WebP sin pérdida de 48 MP
   tarda unos 13 s) y el documento queda ocupado mientras tanto.
+- Desde 4 MP, también corren fuera del hilo de la interfaz: abrir un archivo (decodificar,
+  preparar la vista y buscar el tablero), preparar la imagen en Semitonos y Vectorizar (al
+  abrirla o cuando cambia el paso del documento), cambiar el ancho de impresión de Semitonos,
+  exportar en Semitonos y Vectorizar (calcular y escribir) y las revisiones de halo y líneas finas
+  (al tamaño de impresión). Por debajo de 4 MP tardan decenas de ms y se hacen en el acto.
+- Mientras una herramienta trabaja así queda ocupada: la barra de estado dice qué hace, sus
+  ajustes no se pueden mover (lo exportado es lo pedido al hacer clic) y la ventana no abre,
+  pega, cambia de modo ni se mueve en el historial. Un trabajo nuevo deja sin efecto el anterior
+  (solo se muestra el último). Esc cancela una exportación (el destino queda como estaba) o un
+  cambio de ancho (vuelve el ancho anterior). Preparar la imagen de un modo no se cancela; el
+  aviso de tarea en curso solo menciona Esc cuando la tarea se puede cancelar.
 - Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
   plano (unos 2 s con 48 MP), con el documento ocupado.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.
@@ -381,6 +416,10 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   desde cualquier modo.
 - La paleta editada de Vectorizar (reemplazar y fusionar colores) se reinicia cuando cambia la
   imagen; los demás ajustes se conservan.
+- Abrir o pegar otra imagen suelta en el acto el documento anterior, su historial y lo calculado
+  por Semitonos y Vectorizar. Las salidas leen la imagen del paso sin copiarla. Al dejar Semitonos
+  o Vectorizar con menos de 2 GB de RAM libre, sus cachés de cálculo se sueltan (lo mostrado queda
+  y se recalcula lo necesario al volver a cambiar un ajuste).
 
 ### 10.5 Marcas de Semitonos
 
