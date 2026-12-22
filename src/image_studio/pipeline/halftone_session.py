@@ -14,6 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from image_studio.core.afin import transformar
 from image_studio.core.edit.resize import remuestrear_premultiplicado
 from image_studio.core.brush import Rect, brush_profile, footprint_rect, huella_en, stroke_points, union
 from image_studio.core.export import ExportSettings, save
@@ -283,14 +284,7 @@ class HalftoneSession(SesionPorEtapas):
                 @ matriz
                 @ np.linalg.inv(_doc_a_impresion((alto, ancho), doc.rgb.shape[:2]))
             )
-            nuevas = cv2.warpAffine(
-                marcas,
-                total[:2],
-                (ancho, alto),
-                flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
-                borderMode=cv2.BORDER_CONSTANT,
-                borderValue=0,
-            )
+            nuevas = transformar(marcas, total[:2], (ancho, alto), cv2.INTER_NEAREST)
         return CambioImagen(doc, alpha_origen, impresion, nuevas, matriz is not None or not hay_marcas)
 
     def aplicar_cambio(self, cambio: CambioImagen) -> bool:

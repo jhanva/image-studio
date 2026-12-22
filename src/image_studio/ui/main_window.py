@@ -267,19 +267,27 @@ class MainWindow(QMainWindow):
         self.acciones_modo[self.modo].setChecked(True)
 
     def elegir_modo(self, modo: str) -> bool:
-        """Cambia de modo; al salir de un modo de Editar con un ajuste sin aplicar, pregunta."""
+        """Cambia de modo; al salir de un modo de Editar con un ajuste sin aplicar, pregunta.
+
+        Devuelve True si ya cambió. Si ese ajuste se aplica en segundo plano (imágenes grandes)
+        devuelve False y el cambio ocurre solo al terminar.
+        """
         if not self.hay_documento or modo == self.modo:
             return modo == self.modo
         if self._avisar_ocupada():
             return False
         if modo in MODOS:
-            if not self.editar.pedir_modo(modo):
+            if not self.editar.pedir_modo(modo, lambda: self._entrar(modo)):
                 return False
         elif self.modo in MODOS:
-            if not self.editar.resolver_pendiente():
+            if not self.editar.resolver_pendiente(lambda: self._entrar(modo)):
                 return False
         elif self.editar.ocupado:
             return False
+        self._entrar(modo)
+        return True
+
+    def _entrar(self, modo: str) -> None:
         anterior, self.modo = self.modo, modo
         self._deshecho.clear()
         if anterior in SALIDAS and not hay_holgura(MEMORIA_LIBRE_DESEADA):
@@ -288,7 +296,6 @@ class MainWindow(QMainWindow):
             self.sincronizar(modo)
         self._mostrar_pagina()
         self._refrescar()
-        return True
 
     def sincronizar(self, modo: str) -> None:
         """La salida lee la imagen del paso actual si cambió desde la última vez (spec 10.4)."""

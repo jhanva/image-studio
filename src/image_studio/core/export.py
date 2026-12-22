@@ -170,6 +170,23 @@ def guardar_atomico(
     return destino
 
 
+LADO_MAXIMO = {"webp": ("WebP", 16383), "jpg": ("JPG", 65500)}
+"""Límite de px por lado de cada formato; PNG no tiene uno que importe."""
+
+
+class LimiteDeFormato(OSError):
+    """La imagen no cabe en ese formato. Es un OSError para avisarse como los demás fallos al guardar."""
+
+
+def _exigir_que_quepa(imagen: np.ndarray, formato: str) -> None:
+    alto, ancho = imagen.shape[:2]
+    nombre, limite = LADO_MAXIMO.get(formato, ("", max(ancho, alto)))
+    if max(ancho, alto) > limite:
+        raise LimiteDeFormato(
+            f"{nombre} admite hasta {limite} px por lado y la imagen mide {ancho}x{alto}. Usa PNG"
+        )
+
+
 def save(
     imagen: np.ndarray,
     path: str | Path,
@@ -178,6 +195,7 @@ def save(
     cancelado: Callable[[], bool] | None = None,
 ) -> Path:
     destino = ruta_definitiva(path, ajustes.formato)
+    _exigir_que_quepa(imagen, ajustes.formato)
     opciones: dict = {}
     if ajustes.dpi:
         opciones["dpi"] = (ajustes.dpi, ajustes.dpi)

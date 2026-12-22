@@ -13,13 +13,14 @@ import math
 import cv2
 import numpy as np
 
+from image_studio.core.afin import transformar
 from image_studio.core.edit.paralelo import por_franjas
 from image_studio.core.edit.resize import resize, scale_matrix
 from image_studio.core.edit.settings import CropSettings
 
 
 def _matriz(ajustes: CropSettings, ancho: int, alto: int) -> np.ndarray:
-    """Afín de índices del resultado a índices de la imagen (para WARP_INVERSE_MAP)."""
+    """Afín de índices del resultado a índices de la imagen (para afin.transformar)."""
     a = math.radians(-ajustes.angulo)
     cos, sin = math.cos(a), math.sin(a)
     # Centro del marco en índices de píxel (el centro del píxel i está en i + 0.5).
@@ -61,9 +62,7 @@ def crop(rgb: np.ndarray, alpha: np.ndarray | None, ajustes: CropSettings) -> tu
             premult[y0:y1, :, 3] = a
 
     por_franjas(alto_img, ancho_img, premultiplicar)
-    m = _matriz(ajustes, ancho, alto)
-    banderas = cv2.INTER_LANCZOS4 | cv2.WARP_INVERSE_MAP
-    girado = cv2.warpAffine(premult, m, (ancho, alto), flags=banderas, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    girado = transformar(premult, _matriz(ajustes, ancho, alto), (ancho, alto), cv2.INTER_LANCZOS4)
     del premult
     rgb_r = np.empty((alto, ancho, 3), np.uint8)
     alfa_r = np.empty((alto, ancho), np.float32)

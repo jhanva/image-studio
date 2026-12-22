@@ -25,6 +25,24 @@ def escribir_png():
     return _escribir
 
 
+@pytest.fixture
+def escribir_png_danado():
+    """Crea un PNG con la cabecera sana y los datos partidos: Pillow lo abre y falla al decodificar
+    con un SyntaxError, que no es de los errores habituales de lectura."""
+
+    def _escribir(ruta: Path) -> Path:
+        ruido = np.random.default_rng(0).integers(0, 255, (8, 8, 3), np.uint8)
+        Image.fromarray(ruido).save(ruta)
+        datos = bytearray(ruta.read_bytes())
+        largo = datos.index(b"IDAT") - 4
+        declarado = int.from_bytes(datos[largo : largo + 4], "big")
+        datos[largo : largo + 4] = (declarado - 40).to_bytes(4, "big")
+        ruta.write_bytes(bytes(datos))
+        return ruta
+
+    return _escribir
+
+
 class RemovedorFalso:
     """Devuelve un alfa casi completo sin cargar modelos."""
 

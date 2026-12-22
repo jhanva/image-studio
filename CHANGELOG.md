@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.15.10 - 2026-12-22
+
+### Quitar fondo y Semitonos
+
+- Quitar un fondo mientras el modelo todavía se está cargando ya no agota la memoria de la GPU. Antes
+  la app podía seguir en CPU, mucho más lenta, hasta cerrarla.
+- En Semitonos, la vista a distancia y la sonda siguen funcionando después de exportar.
+
+### Editar sin congelarse
+
+- Con imágenes de 4 MP o más, aplicar un recorte, tono y saturación o tamaño trabaja en segundo
+  plano. Si se cambia de modo con un ajuste pendiente, el cambio espera a que se aplique, y si algo
+  falla no se pierde el ajuste.
+- Con una imagen de 24 MP, deshacer y rehacer tardan menos de la mitad y entrar en Quitar fondo, la
+  quinta parte.
+
+### Formatos y límites
+
+- Los PNG que marcan un color como transparente, sin canal alfa, conservan la transparencia.
+- Los TIFF grises de punto flotante ya no se abren en negro.
+- Se pueden girar imágenes de más de 32.767 px por lado.
+- Un archivo dañado muestra un mensaje claro y ya no impide ver las demás miniaturas recientes.
+- Al exportar a WebP o JPG una imagen que supera el límite del formato, se avisa y se sugiere PNG.
+
+Modelos: ninguno.
+
 ## 0.15.9 - 2026-12-16
 
 ### Menos bloqueos y menos memoria

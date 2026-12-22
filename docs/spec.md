@@ -91,11 +91,12 @@ image-studio/
   src/image_studio/
     core/                 # Python puro, sin Qt
       image_io.py         # carga/normalización (EXIF, CMYK, 16-bit, HEIC) y guardado
+      afin.py             # giros de imágenes de cualquier tamaño, por bloques si hace falta
       mask_ops.py         # suavizado, desplazamiento, umbral, recorte al contenido
       brush.py            # huella y estampado de pinceles
       history.py          # deshacer/rehacer por tiles
       export.py           # composición con fondo y escritura del archivo
-      metrics.py          # IoU y SAD para el golden set
+      metrics.py          # IoU y SAD para comparar máscaras
     engines/              # IA, sin Qt
       base.py             # interfaces Segmenter y Matter
       onnx_segmenter.py   # base común: preproceso, inferencia y escalado
@@ -129,14 +130,10 @@ image-studio/
     export_models.py      # convierte pesos a ONNX (solo desarrollo, usa PyTorch)
   tests/
     fixtures/             # imágenes sintéticas o con licencia libre (versionadas)
-    golden/               # runner de calidad; las imágenes privadas no se versionan
   docs/spec.md
 ```
 
-El repositorio es público. El golden set con fotos reales (productos y clientes) vive fuera del
-repo, en la carpeta indicada por la variable de entorno `IMAGE_STUDIO_GOLDEN_DIR`. Si la
-variable no existe, las pruebas de calidad se omiten con un aviso; el resto de la suite corre
-con `tests/fixtures/`.
+El repositorio es público: las pruebas usan solo imágenes sintéticas o con licencia libre.
 
 Regla de fronteras: `core`, `engines` y `pipeline` no importan PySide6. Un test lo verifica.
 
@@ -158,6 +155,9 @@ Una imagen:
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
    perfil RGB viaja hasta la exportación: lo llevan el PNG, JPG o WebP de Editar y los PNG de
    Semitonos y Vectorizar; el SVG, que no admite perfil, recibe sus colores convertidos a sRGB.
+   Un PNG sin canal alfa que declara un color transparente (tRNS) se abre con ese color como alfa.
+   Un TIFF gris de punto flotante no dice qué valor es el blanco: se toma 1, 255 o 65535, el
+   primero que alcance para su valor más alto (con margen hasta el doble), o ese mismo valor.
    No hay techo de tamaño (se quitó el límite de 178 MP de
    Pillow): lo que cabe depende de la memoria libre. Antes de decodificar se estima la memoria que
    necesitan la imagen y la vista y, si no cabe en lo que el sistema puede asignar, se avisa sin
@@ -189,7 +189,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 | La imagen ya trae alfa | Se ofrece usar ese alfa como máscara inicial en lugar de segmentar |
 | Sin GPU o sin VRAM suficiente | Reintento con tiles más pequeños; si vuelve a fallar, CPU, con aviso en la barra de estado |
 | Modelo no descargado | La app abre igual; descarga con progreso y verificación de hash al primer uso. Un modelo ya descargado se verifica una vez (marca `.verificado` al lado) y, si está dañado, se descarga de nuevo |
-| Archivo corrupto o formato no soportado | Mensaje claro |
+| Archivo corrupto o formato no soportado | Mensaje claro; en la lista de recientes queda sin miniatura y las demás se cargan |
 | Varios sujetos y se quiere solo uno | Se resuelve con el pincel Borrar (selección por clic queda fuera del MVP) |
 
 ### 3.7 Entorno y convenciones
@@ -205,6 +205,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 - Requisitos mínimos: Windows 10/11 de 64 bits, 8 GB de RAM, 4 GB libres en disco (2.3 GB la app y 1.3 GB los modelos). GPU NVIDIA de 8 GB opcional.
 - Selección automática: con GPU NVIDIA de 8 GB o más, BiRefNet en GPU; en otro caso BiRefNet liviano en CPU. Si la GPU falla, se repite en CPU y se avisa; si el mismo error ocurre en CPU no era de la GPU: se muestra y la GPU se sigue usando.
 - Al abrir la app, después de preparar el motor de matting, se precarga el modelo automático y se calienta con una inferencia, en segundo plano. Así el primer recorte no espera la carga (unos 15 s en una RTX 3050). La precarga nunca descarga el modelo.
+- Solo corre una inferencia a la vez: dos juntas no caben en una GPU de 8 GB. Un recorte pedido durante la precarga espera a que termine, y la precarga no calienta el modelo si ya hay un recorte en curso.
 - Tras 10 minutos sin quitar fondos, el modelo se descarga de la memoria (BiRefNet ocupa casi toda una GPU de 8 GB). Entrar en Quitar fondo lo vuelve a cargar en segundo plano; si se quita un fondo antes de que termine, ese recorte espera la carga (unos 13 s).
 - La barra de estado da el tiempo real del recorte, incluida la carga del modelo si todavía no estaba listo.
 - Los errores no previstos, los fallos de las tareas en segundo plano y los cierres abruptos de código nativo quedan en `%APPDATA%\ImageStudio\errores.log` y `fallos-nativos.log`; la barra de estado avisa.
@@ -245,9 +246,9 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 
 | Id | Criterio | Cómo se mide |
 |---|---|---|
-| V1 | Calidad en producto | Golden set de producto (mínimo 8 imágenes propias): IoU medio >= 0.97 contra máscara de referencia |
-| V2 | Calidad en personas y mascotas | Golden set de personas/mascotas (mínimo 6 imágenes): SAD medio de alfa no peor que el de BiRefNet solo, y mejor en al menos el 70% de las imágenes con pelo |
-| V3 | Sin regresiones | Cambiar modelo o ajustes no puede empeorar IoU ni SAD del golden set más de 2% sin aprobación explícita |
+| V1 | Calidad en producto | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
+| V2 | Calidad en personas y mascotas | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
+| V3 | Sin regresiones | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
 | V4 | Rendimiento GPU | Imagen de 4000x3000 en el equipo objetivo, pipeline completo con matting: <= 5 s (sin contar la primera carga del modelo) |
 | V5 | Rendimiento CPU | La misma imagen sin GPU: <= 60 s |
 | V6 | Refinar borde | Re-ejecutar matting en una región de 500x500 px: <= 2 s en GPU |
@@ -382,6 +383,8 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
 - Al exportar, la barra de estado dice el tamaño real del archivo escrito: píxeles (con el recorte
   al contenido y el margen ya aplicados) y, si el formato guarda la resolución, centímetros y DPI
   (los del diálogo, o los del documento). WebP no guarda DPI y se dice.
+- WebP admite hasta 16.383 px por lado y JPG hasta 65.500: si la imagen los supera, se avisa sin
+  escribir nada y se sugiere PNG, que no tiene ese límite.
 - Toda exportación (PNG, JPG, WebP, SVG y la carta de calibración) se escribe en un temporal de
   la misma carpeta que reemplaza al destino solo al terminar: un fallo o un cierre a mitad de
   camino nunca deja un archivo a medias ni borra el anterior.
@@ -402,8 +405,13 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   (solo se muestra el último). Esc cancela una exportación (el destino queda como estaba) o un
   cambio de ancho (vuelve el ancho anterior). Preparar la imagen de un modo no se cancela; el
   aviso de tarea en curso solo menciona Esc cuando la tarea se puede cancelar.
-- Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
-  plano (unos 2 s con 48 MP), con el documento ocupado.
+- Aplicar cualquier ajuste de Editar (Recortar, Tono y saturación, Tamaño de imagen o Quitar
+  fondo) corre en segundo plano si la imagen o el resultado tienen 4 MP o más, con el documento
+  ocupado. Si se aplica al cambiar de modo, el cambio ocurre al terminar; si aplicar falla, se
+  sigue en el mismo modo con el ajuste sin aplicar.
+- Deshacer, rehacer, moverse en el historial y cambiar de modo sin nada que aplicar se hacen en
+  el acto con cualquier tamaño (unos 150 a 250 ms con 24 MP): así no se pierden pulsaciones
+  seguidas de Ctrl+Z.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.
 - **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
   desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.

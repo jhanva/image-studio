@@ -43,8 +43,8 @@ Requiere permiso explícito para cada caso:
 
 - No crear `output/`, `tmp/`, `temp/` ni equivalentes dentro del repo.
 - El repositorio es público. Nunca versionar fotos de clientes, personas reales ni imágenes
-  sin licencia libre. El golden set privado vive fuera del repo (ver `docs/spec.md`); en
-  `tests/` solo van imágenes sintéticas o con licencia que permita redistribuirlas.
+  sin licencia libre. En `tests/` solo van imágenes sintéticas o con licencia que permita
+  redistribuirlas.
 - No mencionar nombres de clientes ni de negocios en código, documentación ni commits.
 - No crear copias con sufijos `copia`, `nuevo`, `final` o `v2`.
 - Usar UTF-8 sin BOM y respetar `.gitattributes`.
