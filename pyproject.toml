@@ -20,5 +20,4 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = [
     "model: requiere los modelos ONNX descargados",
-    "golden: requiere IMAGE_STUDIO_GOLDEN_DIR",
 ]

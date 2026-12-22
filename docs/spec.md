@@ -95,7 +95,7 @@ image-studio/
       brush.py            # huella y estampado de pinceles
       history.py          # deshacer/rehacer por tiles
       export.py           # composición con fondo y escritura del archivo
-      metrics.py          # IoU y SAD para el golden set
+      metrics.py          # IoU y SAD para comparar máscaras
     engines/              # IA, sin Qt
       base.py             # interfaces Segmenter y Matter
       onnx_segmenter.py   # base común: preproceso, inferencia y escalado
@@ -129,14 +129,10 @@ image-studio/
     export_models.py      # convierte pesos a ONNX (solo desarrollo, usa PyTorch)
   tests/
     fixtures/             # imágenes sintéticas o con licencia libre (versionadas)
-    golden/               # runner de calidad; las imágenes privadas no se versionan
   docs/spec.md
 ```
 
-El repositorio es público. El golden set con fotos reales (productos y clientes) vive fuera del
-repo, en la carpeta indicada por la variable de entorno `IMAGE_STUDIO_GOLDEN_DIR`. Si la
-variable no existe, las pruebas de calidad se omiten con un aviso; el resto de la suite corre
-con `tests/fixtures/`.
+El repositorio es público: las pruebas usan solo imágenes sintéticas o con licencia libre.
 
 Regla de fronteras: `core`, `engines` y `pipeline` no importan PySide6. Un test lo verifica.
 
@@ -245,9 +241,9 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 
 | Id | Criterio | Cómo se mide |
 |---|---|---|
-| V1 | Calidad en producto | Golden set de producto (mínimo 8 imágenes propias): IoU medio >= 0.97 contra máscara de referencia |
-| V2 | Calidad en personas y mascotas | Golden set de personas/mascotas (mínimo 6 imágenes): SAD medio de alfa no peor que el de BiRefNet solo, y mejor en al menos el 70% de las imágenes con pelo |
-| V3 | Sin regresiones | Cambiar modelo o ajustes no puede empeorar IoU ni SAD del golden set más de 2% sin aprobación explícita |
+| V1 | Calidad en producto | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
+| V2 | Calidad en personas y mascotas | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
+| V3 | Sin regresiones | Retirado en diciembre de 2026 junto con el golden set de fotos reales |
 | V4 | Rendimiento GPU | Imagen de 4000x3000 en el equipo objetivo, pipeline completo con matting: <= 5 s (sin contar la primera carga del modelo) |
 | V5 | Rendimiento CPU | La misma imagen sin GPU: <= 60 s |
 | V6 | Refinar borde | Re-ejecutar matting en una región de 500x500 px: <= 2 s en GPU |

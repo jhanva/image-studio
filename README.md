@@ -437,7 +437,7 @@ src/image_studio/
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
   cli.py                  línea de comandos de mantenimiento
-tests/                    pruebas por capa; tests/golden para el set de calidad privado
+tests/                    pruebas por capa
 scripts/                  build.ps1, verificar.ps1, verificar_entorno.py, bench_estabilidad.py y otros bench_*.py
 packaging/                PyInstaller (image_studio.spec), Inno Setup (instalador.iss), lanzador
 docs/
@@ -478,9 +478,7 @@ salta la comprobación; `-Benchmarks` además mide tiempos, bloqueo de la ventan
 flujo completo (`scripts\bench_estabilidad.py`, 2 y 12 MP por defecto, `-Mp 2,12,24,48` para
 más) y guarda el resultado en la carpeta temporal del sistema. No instala ni publica nada.
 
-Las pruebas usan imágenes sintéticas. El golden set con fotos reales vive fuera del repo; para
-correrlo, definir `IMAGE_STUDIO_GOLDEN_DIR`. Si un cambio toca `engines/`, `pipeline/` o modelos,
-el golden set no debe empeorar.
+Las pruebas usan imágenes sintéticas.
 
 ### Flujo git
 
@@ -549,7 +547,7 @@ Detalle por versión en [CHANGELOG.md](CHANGELOG.md).
 2. **Todo local**: ninguna imagen sale del equipo.
 3. **Lo que se ve es lo que se exporta**: el lienzo trabaja a resolución completa.
 4. **No inventar**: modelos, pesos, licencias y hashes se comprueban antes de usarlos.
-5. **Medir antes de afirmar**: tiempos y calidad con scripts y golden set, no a ojo.
+5. **Medir antes de afirmar**: tiempos y calidad con scripts, no a ojo.
 6. **Una imagen a la vez**: cada herramienta abre, ajusta y exporta una sola imagen; no hay
    procesamiento por lotes.
 

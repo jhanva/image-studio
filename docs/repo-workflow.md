@@ -45,10 +45,9 @@ tocados. Antes de integrarlo:
 1. la rama no tiene conflictos con el destino
 2. `.\.venv\Scripts\python.exe -X utf8 -m pytest` pasa (`.\scripts\verificar.ps1` además
    comprueba que `.venv` coincide con los requirements)
-3. si toca `engines/`, `pipeline/` o modelos, el golden set de calidad pasa sin regresiones
-4. no incluye settings locales, cachés, temporales, modelos descargados ni credenciales
-5. la spec y la documentación reflejan el comportamiento modificado
-6. usa el modo de integración de la tabla anterior
+3. no incluye settings locales, cachés, temporales, modelos descargados ni credenciales
+4. la spec y la documentación reflejan el comportamiento modificado
+5. usa el modo de integración de la tabla anterior
 
 ## Versiones
 

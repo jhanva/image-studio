@@ -1,4 +1,4 @@
-"""Métricas de calidad de máscaras para el golden set."""
+"""Métricas para comparar máscaras."""
 
 from __future__ import annotations
 

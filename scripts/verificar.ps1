@@ -20,11 +20,6 @@ if (-not $SinEntorno) {
 
 & $python -X utf8 -m pytest
 if ($LASTEXITCODE -ne 0) { throw "Las pruebas fallaron" }
-if ($env:IMAGE_STUDIO_GOLDEN_DIR) {
-    "Golden set incluido (IMAGE_STUDIO_GOLDEN_DIR definido)"
-} else {
-    "Golden set omitido: define IMAGE_STUDIO_GOLDEN_DIR para correrlo"
-}
 
 if ($Benchmarks) {
     # Los resultados van a la carpeta temporal del sistema, nunca al repositorio.

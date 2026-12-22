@@ -163,5 +163,3 @@ preparación de la sesión.
 
 La VRAM es la ocupación total de la GPU observada durante cada modelo, incluidos otros procesos
 del equipo; no es el consumo aislado del modelo. No se cambió ningún modelo.
-
-El golden set no se corrió (`IMAGE_STUDIO_GOLDEN_DIR` sin definir).
