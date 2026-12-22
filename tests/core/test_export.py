@@ -206,3 +206,16 @@ def test_save_reemplaza_el_archivo_completo(tmp_path):
 def test_save_respeta_jpeg(tmp_path):
     ruta = save(compose(*_rojo_con_cuadro(), ExportSettings(formato="jpg")), tmp_path / "a.jpeg", ExportSettings(formato="jpg"))
     assert ruta.name == "a.jpeg" and Image.open(ruta).format == "JPEG"
+
+
+@pytest.mark.parametrize(("formato", "limite", "nombre"), [("webp", 16383, "WebP"), ("jpg", 65500, "JPG")])
+def test_un_formato_con_limite_de_tamano_lo_dice_antes_de_escribir(tmp_path, formato, limite, nombre):
+    destino = tmp_path / f"larga.{formato}"
+    destino.write_bytes(b"anterior")
+    ajustes = ExportSettings(formato=formato)
+    with pytest.raises(OSError, match=f"{nombre} admite hasta {limite} px por lado y la imagen mide {limite + 1}x2"):
+        save(np.zeros((2, limite + 1, 3), np.uint8), destino, ajustes)
+    assert destino.read_bytes() == b"anterior"
+    save(np.zeros((2, limite, 3), np.uint8), destino, ajustes)
+    with Image.open(destino) as imagen:
+        assert imagen.size == (limite, 2)

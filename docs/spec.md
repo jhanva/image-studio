@@ -91,6 +91,7 @@ image-studio/
   src/image_studio/
     core/                 # Python puro, sin Qt
       image_io.py         # carga/normalización (EXIF, CMYK, 16-bit, HEIC) y guardado
+      afin.py             # giros de imágenes de cualquier tamaño, por bloques si hace falta
       mask_ops.py         # suavizado, desplazamiento, umbral, recorte al contenido
       brush.py            # huella y estampado de pinceles
       history.py          # deshacer/rehacer por tiles
@@ -154,6 +155,9 @@ Una imagen:
    Un perfil de color que no es RGB (CMYK, gris) se usa para convertir a sRGB y no se conserva; un
    perfil RGB viaja hasta la exportación: lo llevan el PNG, JPG o WebP de Editar y los PNG de
    Semitonos y Vectorizar; el SVG, que no admite perfil, recibe sus colores convertidos a sRGB.
+   Un PNG sin canal alfa que declara un color transparente (tRNS) se abre con ese color como alfa.
+   Un TIFF gris de punto flotante no dice qué valor es el blanco: se toma 1, 255 o 65535, el
+   primero que alcance para su valor más alto (con margen hasta el doble), o ese mismo valor.
    No hay techo de tamaño (se quitó el límite de 178 MP de
    Pillow): lo que cabe depende de la memoria libre. Antes de decodificar se estima la memoria que
    necesitan la imagen y la vista y, si no cabe en lo que el sistema puede asignar, se avisa sin
@@ -185,7 +189,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 | La imagen ya trae alfa | Se ofrece usar ese alfa como máscara inicial en lugar de segmentar |
 | Sin GPU o sin VRAM suficiente | Reintento con tiles más pequeños; si vuelve a fallar, CPU, con aviso en la barra de estado |
 | Modelo no descargado | La app abre igual; descarga con progreso y verificación de hash al primer uso. Un modelo ya descargado se verifica una vez (marca `.verificado` al lado) y, si está dañado, se descarga de nuevo |
-| Archivo corrupto o formato no soportado | Mensaje claro |
+| Archivo corrupto o formato no soportado | Mensaje claro; en la lista de recientes queda sin miniatura y las demás se cargan |
 | Varios sujetos y se quiere solo uno | Se resuelve con el pincel Borrar (selección por clic queda fuera del MVP) |
 
 ### 3.7 Entorno y convenciones
@@ -379,6 +383,8 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
 - Al exportar, la barra de estado dice el tamaño real del archivo escrito: píxeles (con el recorte
   al contenido y el margen ya aplicados) y, si el formato guarda la resolución, centímetros y DPI
   (los del diálogo, o los del documento). WebP no guarda DPI y se dice.
+- WebP admite hasta 16.383 px por lado y JPG hasta 65.500: si la imagen los supera, se avisa sin
+  escribir nada y se sugiere PNG, que no tiene ese límite.
 - Toda exportación (PNG, JPG, WebP, SVG y la carta de calibración) se escribe en un temporal de
   la misma carpeta que reemplaza al destino solo al terminar: un fallo o un cierre a mitad de
   camino nunca deja un archivo a medias ni borra el anterior.
