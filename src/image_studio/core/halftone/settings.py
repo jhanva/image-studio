@@ -45,7 +45,7 @@ class TintMode(str, Enum):
     UNICA = "unica"
 
 
-_RANGOS: dict[str, tuple[float, float]] = {
+RANGOS: dict[str, tuple[float, float]] = {
     "tolerancia": (0.0, 50.0),
     "encoger_px": (0, 10),
     "lpi": (10.0, 85.0),
@@ -111,7 +111,7 @@ class HalftoneSettings:
         object.__setattr__(self, "color_tinta", _color(self.color_tinta))
         object.__setattr__(self, "color_elegido", _color(self.color_elegido))
         object.__setattr__(self, "colores_borrar", tuple(_color(c) for c in self.colores_borrar))
-        for nombre, (minimo, maximo) in _RANGOS.items():
+        for nombre, (minimo, maximo) in RANGOS.items():
             valor = getattr(self, nombre)
             if isinstance(valor, bool) or not minimo <= valor <= maximo:
                 raise ValueError(f"{nombre} debe estar entre {minimo} y {maximo}")

@@ -187,7 +187,7 @@ respondiendo mientras tanto.
 - Curvas, niveles y balance de color (posible ampliación posterior).
 - Ampliación con IA (spec aparte, en espera).
 - Corrección de perspectiva.
-- Lotes y línea de comandos.
+- Lotes. La línea de comandos se agregó después para agentes: [spec-agente.md](spec-agente.md).
 
 ## 5. Riesgos
 

@@ -69,7 +69,7 @@ fronteras estrictas:
 |---|---|---|
 | **Núcleo** | Carga y guarda imágenes, operaciones de máscara, pinceles, historial, semitonos | `src/image_studio/core/` |
 | **Motores** | Inferencia de IA con ONNX Runtime (CUDA con respaldo a CPU), matting, gestión de modelos | `src/image_studio/engines/` |
-| **Pipeline** | Une núcleo y motores: quitar fondo, sesiones de edición, presets | `src/image_studio/pipeline/` |
+| **Pipeline** | Une núcleo y motores: quitar fondo, sesiones de edición, presets, recetas sin ventana | `src/image_studio/pipeline/` |
 | **Herramientas** | Cada panel de la suite implementa la interfaz `Tool` | `src/image_studio/tools/` |
 | **Interfaz** | Ventana, lienzo, diálogos y tareas en segundo plano | `src/image_studio/ui/`, `src/image_studio/workers/` |
 
@@ -365,8 +365,8 @@ porque su versión estable fallaba con Python 3.14 (detalle en `docs/spec-vector
 
 ### Línea de comandos
 
-`image-studio-cli.exe` en la instalación, o `python -m image_studio` desde el código. Solo trae
-comandos de mantenimiento; el trabajo con imágenes se hace en la app, una imagen a la vez.
+`image-studio-cli.exe` en la instalación, o `python -m image_studio` desde el código. Trae comandos de
+mantenimiento y otros para que un agente procese una imagen, siempre una a la vez.
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m image_studio diagnostico
@@ -376,6 +376,24 @@ comandos de mantenimiento; el trabajo con imágenes se hace en la app, una image
 |---|---|
 | `diagnostico` | Muestra el equipo detectado, la elección automática y prueba el motor |
 | `preparar` | Compila el motor de matting (lo usa el instalador) |
+| `opciones` | Lista los pasos, ajustes, rangos y presets que admite una receta |
+| `inspeccionar IMAGEN` | Describe una imagen: medidas, transparencia, color del borde y avisos |
+| `procesar RECETA --trabajo CARPETA` | Aplica una receta y deja el resultado, vistas previas y un informe |
+| `guardar CARPETA DESTINO` | Entrega el resultado ya revisado, sin reemplazar archivos salvo con `--reemplazar` |
+| `carta DESTINO` | Exporta la carta de calibración de Semitonos |
+
+Una receta es un JSON con la imagen, los pasos de Editar y una salida:
+
+```json
+{
+  "entrada": "C:/disenos/arte.png",
+  "pasos": [{"paso": "quitar_fondo", "preset": "persona"}],
+  "salida": {"modo": "semitonos", "preset": "Camiseta negra", "ancho_cm": 30}
+}
+```
+
+El resultado es idéntico, píxel a píxel, al de la ventana con los mismos ajustes. El formato completo
+está en [docs/spec-agente.md](docs/spec-agente.md).
 
 ## Modelos
 
@@ -429,14 +447,14 @@ src/image_studio/
     vector/               cuantización, trazado por capas, curvas Bézier, SVG y render
     edit/                 recorte con giro, tono y saturación, tamaño de imagen
   engines/                ONNX Runtime, segmentadores, matting, modelos, detección del equipo
-  pipeline/               quitar fondo, sesiones de semitonos, vectorizar y editar, presets, caché de removedores
+  pipeline/               quitar fondo, sesiones de semitonos, vectorizar y editar, presets, recetas sin ventana, caché de removedores
   tools/                  herramientas de la suite (interfaz Tool)
     halftone/             Semitonos
     vectorize/            Vectorizar
     edit/                 Editar, con el modo Quitar fondo
   ui/                     ventana, lienzo, diálogos y tema
   workers/                tareas en segundo plano
-  cli.py                  línea de comandos de mantenimiento
+  cli.py                  línea de comandos: mantenimiento y agentes
 tests/                    pruebas por capa
 scripts/                  build.ps1, verificar.ps1, verificar_entorno.py, bench_estabilidad.py y otros bench_*.py
 packaging/                PyInstaller (image_studio.spec), Inno Setup (instalador.iss), lanzador

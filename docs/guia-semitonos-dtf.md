@@ -187,7 +187,11 @@ No hay techo de tamaño. Una imagen de más de 76,2 cm de ancho se abre en Semit
 como valor inicial: cambiarlo al ancho real de impresión (por ejemplo, 30 cm para el pecho de una
 camiseta adulta). Con imágenes de unos 200 MP la app usa varios GB de RAM; es normal.
 
-## 4. Procedimiento para un agente con control del equipo
+## 4. Procedimiento para un agente
+
+Desde la 0.16.0, lo recomendado es usar los comandos de [spec-agente.md](spec-agente.md): dan el mismo
+archivo que la ventana, colocan los pinceles con exactitud y no ocupan el mouse. Lo que sigue es la
+alternativa con control del equipo, para cuando la persona quiere verlo en la ventana.
 
 ### 4.1 Preparación
 
