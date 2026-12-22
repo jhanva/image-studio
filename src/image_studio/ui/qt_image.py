@@ -2,23 +2,41 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 from PySide6.QtGui import QImage
 
 from image_studio.core.brush import Rect
+from image_studio.core.edit.paralelo import por_franjas
 
 
 def _alfa8(alpha: np.ndarray) -> np.ndarray:
     return np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
-def rgba(rgb: np.ndarray, alpha: np.ndarray | None) -> np.ndarray:
-    """RGBA uint8 de la vista. Sin Qt: se puede preparar en otro hilo y pasar a RgbaBuffer."""
+def rgba(rgb: np.ndarray, alpha: np.ndarray | None, salida: np.ndarray | None = None) -> np.ndarray:
+    """RGBA uint8 de la vista. Sin Qt: se puede preparar en otro hilo y pasar a RgbaBuffer.
+
+    Con `salida` (un RGBA del mismo tamaño) escribe ahí en vez de pedir memoria nueva.
+    """
     alto, ancho = rgb.shape[:2]
-    datos = np.empty((alto, ancho, 4), np.uint8)
-    datos[..., :3] = rgb
-    datos[..., 3] = 255 if alpha is None else _alfa8(alpha)
+    datos = np.empty((alto, ancho, 4), np.uint8) if salida is None else salida
+
+    def franja(y0: int, y1: int) -> None:
+        cv2.cvtColor(rgb[y0:y1], cv2.COLOR_RGB2RGBA, dst=datos[y0:y1])  # deja el alfa en 255
+        if alpha is not None:
+            datos[y0:y1, :, 3] = _alfa8(alpha[y0:y1])
+
+    por_franjas(alto, ancho, franja)
     return datos
+
+
+def copiar_rgba(origen: np.ndarray, salida: np.ndarray | None = None) -> np.ndarray:
+    """Copia un RGBA de la vista, en `salida` si se pasa."""
+    copia = np.empty_like(origen) if salida is None else salida
+    alto, ancho = origen.shape[:2]
+    por_franjas(alto, ancho, lambda y0, y1: np.copyto(copia[y0:y1], origen[y0:y1]))
+    return copia
 
 
 class RgbaBuffer:

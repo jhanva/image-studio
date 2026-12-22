@@ -46,7 +46,7 @@ from image_studio.core.export import ExportSettings, describir_tamano
 from image_studio.core.image_io import ImageDoc, ImageLoadError, load_image, tamano_imagen
 from image_studio.core.revision_dtf import detectar_tablero
 from image_studio.engines.matting_classic import ClassicMatter
-from image_studio.pipeline.edit_session import EditDocSession
+from image_studio.pipeline.edit_session import EditDocSession, Paso
 from image_studio.pipeline.preferencias import Preferencias
 from image_studio.pipeline.presets_store import PresetStore
 from image_studio.pipeline.remover_cache import RemoverCache
@@ -65,7 +65,7 @@ from image_studio.ui.canvas.superposicion import Rotulo
 from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.export_dialog import ExportDialog
 from image_studio.ui.preset_dialog import PresetDialog
-from image_studio.ui.qt_image import RgbaBuffer, qimage_to_arrays, rgba
+from image_studio.ui.qt_image import RgbaBuffer, copiar_rgba, qimage_to_arrays, rgba
 from image_studio.workers.tasks import ejecutar
 
 ESPERA_COMPLETO_MS = 300
@@ -75,9 +75,9 @@ NOMBRES_MODO = {
     "recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen", "quitar_fondo": "Quitar fondo",
 }
 ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
-PIXELES_APLICAR_EN_HILO = 4_000_000
+PIXELES_APLICAR_EN_HILO = PIXELES_EN_HILO
+"""Desde este tamaño, de la imagen o del resultado, aplicar un ajuste corre en segundo plano."""
 BYTES_VISTA = 8  # los dos buffers RGBA de la vista (antes y después) por píxel
-"""Desde este tamaño, aplicar Quitar fondo calcula la limpieza de color en segundo plano."""
 
 # Pinceles del modo Quitar fondo: nombre, texto, atajo y modo del pincel (None: mover la vista).
 PINCELES = (
@@ -230,6 +230,7 @@ class EditTool(Tool):
         self._datos: np.ndarray | None = None
         self._vista: QImage | None = None
         self._antes: RgbaBuffer | None = None
+        self._cerrando = False
         self._gen_tono = 0
         self._gen_mostrada = -1
         self.gen_completa = -1
@@ -413,10 +414,12 @@ class EditTool(Tool):
         super().integrar()
         self._caja_historial.hide()
 
-    def resolver_pendiente(self) -> bool:
+    def resolver_pendiente(self, seguir: Callable[[], None] | None = None) -> bool:
         """Antes de dejar el modo: si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo.
 
-        Devuelve False si la persona cancela o hay una tarea en curso.
+        Devuelve True si ya se puede dejar el modo y False si la persona cancela, hay una tarea en
+        curso o el ajuste no se pudo aplicar. Con imágenes grandes aplicar corre en segundo plano:
+        también devuelve False y llama a `seguir` cuando el ajuste quedó aplicado.
         """
         if self.ocupado:
             self.informar("Espera a que termine la tarea en curso")
@@ -425,12 +428,13 @@ class EditTool(Tool):
             return True
         respuesta = (self.responder_pendiente or self._preguntar_pendiente)(self.modo)
         if respuesta == "aplicar":
-            self.aplicar()
-        elif respuesta == "descartar":
+            if not self._aplicar(seguir) and self.hay_pendiente:
+                return False
+            return not self.ocupado
+        if respuesta == "descartar":
             self.cancelar()
-        else:
-            return False
-        return True
+            return True
+        return False
 
     # --- documento ---
 
@@ -541,8 +545,11 @@ class EditTool(Tool):
         sesion = self.sesion
         alto, ancho = sesion.forma
         if vista is None:
-            antes = rgba(sesion.rgb, sesion.alpha)
-            vista = antes, antes.copy()
+            # Con el mismo tamaño se escribe sobre los buffers que hay: pedir memoria nueva (192 MB
+            # con 24 MP) cuesta tanto como llenarla.
+            mismo = self._antes is not None and self._datos.shape[:2] == self._antes.datos.shape[:2] == (alto, ancho)
+            antes = rgba(sesion.rgb, sesion.alpha, self._antes.datos if mismo else None)
+            vista = antes, copiar_rgba(antes, self._datos if mismo else None)
         self._antes = RgbaBuffer(None, None, vista[0])
         self._datos = vista[1]
         self._vista = QImage(self._datos.data, ancho, alto, ancho * 4, QImage.Format.Format_RGBA8888)
@@ -588,8 +595,12 @@ class EditTool(Tool):
             return
         self.pedir_modo(modo)
 
-    def pedir_modo(self, modo: str) -> bool:
-        """Cambia de modo; si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo."""
+    def pedir_modo(self, modo: str, seguir: Callable[[], None] | None = None) -> bool:
+        """Cambia de modo; si hay un ajuste sin aplicar, pregunta si aplicarlo o descartarlo.
+
+        Devuelve True si ya cambió. Si el ajuste se aplica en segundo plano devuelve False, y al
+        terminar cambia de modo y llama a `seguir`.
+        """
         if self.ocupado:
             self.acciones_modo[self.modo].setChecked(True)
             self.informar("Espera a que termine la tarea en curso")
@@ -597,7 +608,13 @@ class EditTool(Tool):
         if modo == self.modo:
             self.acciones_modo[modo].setChecked(True)
             return True
-        if not self.resolver_pendiente():
+
+        def al_aplicar() -> None:
+            self.elegir_modo(modo)
+            if seguir is not None:
+                seguir()
+
+        if not self.resolver_pendiente(al_aplicar):
             self.acciones_modo[self.modo].setChecked(True)
             return False
         self.elegir_modo(modo)
@@ -728,60 +745,85 @@ class EditTool(Tool):
         return ResizeSettings(ancho, alto, self.panel_tamano.dpi, self.panel_tamano.remuestrear, self.panel_tamano.metodo)
 
     def aplicar(self) -> bool:
+        """Aplica el ajuste del modo. Con imágenes grandes devuelve True con la tarea en marcha."""
+        return self._aplicar()
+
+    def _aplicar(self, seguir: Callable[[], None] | None = None) -> bool:
+        """`seguir` se llama solo si se aplica en segundo plano, cuando el paso ya está agregado."""
         if self.sesion is None or self.ocupado:
             return False
         self._confirmar_edicion()
         if not self.hay_pendiente:
             return False
         inicio = time.perf_counter()
-        if self.modo == "quitar_fondo" and self.fondo.alpha.size >= PIXELES_APLICAR_EN_HILO:
-            return self._aplicar_fondo_en_segundo_plano(inicio)
+        calcular, pixeles = self._calculo_de_aplicar()
+        if max(pixeles, self.sesion.forma[0] * self.sesion.forma[1]) >= PIXELES_APLICAR_EN_HILO:
+            self._aplicar_en_segundo_plano(calcular, inicio, seguir)
+            return True
         try:
-            if self.modo == "recortar":
-                self.sesion.recortar(self.ajustes_recorte())
-            elif self.modo == "tono":
-                self.sesion.tono_saturacion(self.panel_tono.ajustes())
-            elif self.modo == "quitar_fondo":
-                limpiar = self.panel_fondo.ajustes(self._presets).limpieza_color
-                self.sesion.quitar_fondo(*self.fondo.resultado_final(limpiar))
-            else:
-                self.sesion.tamano(self.ajustes_tamano())
+            paso = calcular()
         except ValueError as exc:
             self.informar(str(exc))
             return False
+        self.sesion.agregar(paso)
         self._aplicado(inicio)
         return True
 
-    def _aplicar_fondo_en_segundo_plano(self, inicio: float) -> bool:
-        """La limpieza de color de una foto grande tarda segundos (unos 2 s con 48 MP): se calcula
-        en un hilo de trabajo y el paso se agrega al volver, con el documento ocupado mientras tanto."""
-        fondo, limpiar = self.fondo, self.panel_fondo.ajustes(self._presets).limpieza_color
-        self._ocupar("Aplicando quitar fondo...")
+    def _calculo_de_aplicar(self) -> tuple[Callable[[], Paso], int]:
+        """La función que calcula el paso del modo activo, con los ajustes de este momento y sin
+        tocar la herramienta, y los píxeles del resultado."""
+        sesion = self.sesion
+        if self.modo == "recortar":
+            recorte = self.ajustes_recorte()
+            ancho, alto = recorte.medida_px or (recorte.ancho, recorte.alto)
+            return lambda: sesion.paso_recortar(recorte), round(ancho * alto)
+        if self.modo == "tono":
+            tono = self.panel_tono.ajustes()
+            return lambda: sesion.paso_tono(tono), 0
+        if self.modo == "quitar_fondo":
+            fondo, limpiar = self.fondo, self.panel_fondo.ajustes(self._presets).limpieza_color
+            return lambda: sesion.paso_quitar_fondo(*fondo.resultado_final(limpiar)), 0
+        tamano = self.ajustes_tamano()
+        return lambda: sesion.paso_tamano(tamano), tamano.ancho_px * tamano.alto_px
+
+    def _aplicar_en_segundo_plano(self, calcular: Callable[[], Paso], inicio: float, seguir) -> None:
+        """Con 24 MP aplicar tarda entre 0,4 y 2 s: el paso y su vista se calculan en un hilo de
+        trabajo y se instalan al volver, con el documento ocupado mientras tanto."""
+
+        def trabajo():
+            try:
+                paso = calcular()
+            except ValueError as exc:  # un ajuste que no se puede aplicar: se avisa tal cual
+                return exc
+            antes = rgba(paso.rgb, paso.alpha)
+            return paso, (antes, copiar_rgba(antes))
+
+        self._ocupar(f"Aplicando {NOMBRES_MODO[self.modo].lower()}...")
         ejecutar(
-            fondo.resultado_final,
-            limpiar,
-            al_terminar=lambda resultado: self._fondo_calculado(resultado, fondo, inicio),
+            trabajo,
+            al_terminar=lambda resultado: self._paso_calculado(resultado, inicio, seguir),
             al_fallar=self._tarea_fallida,
         )
-        return True
 
-    def _fondo_calculado(self, resultado, fondo, inicio: float) -> None:
+    def _paso_calculado(self, resultado, inicio: float, seguir) -> None:
         if not isValid(self.lienzo):
             return
-        self._liberar()
-        if fondo is not self.fondo:  # no debería pasar: ocupado bloquea abrir y cambiar de modo
+        if isinstance(resultado, ValueError):
+            self._liberar()
+            self.informar(str(resultado))
             return
-        try:
-            self.sesion.quitar_fondo(*resultado)
-        except ValueError as exc:
-            self.informar(str(exc))
-            return
-        self._aplicado(inicio)
+        paso, vista = resultado
+        self.ocupado = False
+        self.sesion.agregar(paso)
+        self._aplicado(inicio, vista)
+        self.estado_cambio.emit()
+        if seguir is not None and not self._cerrando:
+            seguir()
 
-    def _aplicado(self, inicio: float) -> None:
+    def _aplicado(self, inicio: float, vista=None) -> None:
         self._vivo.detener()
         nombre = self.sesion.actual.nombre
-        self._documento_cambiado()
+        self._documento_cambiado(vista=vista)
         alto, ancho = self.sesion.forma
         texto = f"{nombre}: {ancho}x{alto} px en {(time.perf_counter() - inicio) * 1000:.0f} ms"
         if self.sesion.descartados:
@@ -973,16 +1015,14 @@ class EditTool(Tool):
         self._vivo.terminado()
 
     def _mostrar_actual(self) -> None:
-        """La vista vuelve a la imagen actual, sin ajuste."""
+        """La vista vuelve a la imagen actual, sin ajuste. El modo Quitar fondo parte de esa misma
+        imagen, así que su máscara recién creada se ve igual."""
         if self.sesion is None or self._datos is None:
             return
         self._gen_tono += 1
         self._gen_mostrada = self.gen_completa = self._gen_tono
-        self._datos[..., :3] = self.sesion.rgb
-        self._datos[..., 3] = 255 if self.sesion.alpha is None else _alfa8(self.sesion.alpha)
+        copiar_rgba(self._antes.datos, self._datos)
         alto, ancho = self.sesion.forma
-        if self.fondo is not None:
-            self._pintar_fondo((0, 0, ancho, alto))
         self.lienzo.actualizar((0, 0, ancho, alto))
 
     # --- salida ---
@@ -1106,6 +1146,7 @@ class EditTool(Tool):
         self.etiqueta_estado.setText(self.texto_estado())
 
     def detener(self) -> None:
+        self._cerrando = True  # al cerrar, lo que quedaba por hacer tras aplicar ya no se lanza
         self._vivo.detener()
 
     # --- quitar fondo (spec-editar 8.3) ---

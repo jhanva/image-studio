@@ -45,6 +45,9 @@ class RemoverCache:
         # Cargar BiRefNet tarda unos 11 s; el candado evita cargarlo dos veces si la vista previa
         # y el recorte final lo piden a la vez.
         self._candado = threading.Lock()
+        # Una inferencia a la vez: dos juntas no caben en una GPU de 8 GB, y la que se queda sin
+        # memoria de video haría pasar la sesión entera a CPU.
+        self._inferencia = threading.Lock()
         self._inactividad_s = inactividad_s
         self._en_uso = 0
         self._temporizador: threading.Timer | None = None
@@ -102,6 +105,8 @@ class RemoverCache:
 
         Devuelve la descripción de la elección, o None si el modelo aún no está descargado: la
         precarga nunca descarga, eso queda para cuando la persona quite un fondo.
+
+        Si ya hay un recorte en curso no hace falta calentar nada: lo hace el propio recorte.
         """
         eleccion = self._elegir("auto")
         if not self._descargado(eleccion.modelo):
@@ -109,13 +114,19 @@ class RemoverCache:
         with self._uso():
             removedor = self.get(eleccion.modelo, eleccion.dispositivo)
             segmentador = getattr(removedor, "segmentador", None)
-            if segmentador is not None:
-                segmentador.predict(np.zeros((64, 64, 3), np.uint8))
+            if segmentador is not None and self._inferencia.acquire(blocking=False):
+                try:
+                    segmentador.predict(np.zeros((64, 64, 3), np.uint8))
+                finally:
+                    self._inferencia.release()
         return eleccion.descripcion
 
     def run(self, doc, ajustes, usar_alfa_existente: bool = False):
-        """Resuelve el modelo automático, corre en GPU si conviene y, si la GPU no responde, sigue en CPU."""
-        with self._uso():
+        """Resuelve el modelo automático, corre en GPU si conviene y, si la GPU no responde, sigue en CPU.
+
+        Si la precarga u otro recorte están infiriendo, espera a que terminen.
+        """
+        with self._uso(), self._inferencia:
             return self._run(doc, ajustes, usar_alfa_existente)
 
     def _run(self, doc, ajustes, usar_alfa_existente: bool):

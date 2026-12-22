@@ -14,6 +14,7 @@ import numpy as np
 
 from image_studio.core.edit.crop import crop, crop_matrix
 from image_studio.core.edit.hue_saturation import hue_saturation
+from image_studio.core.edit.paralelo import por_franjas
 from image_studio.core.edit.resize import resize, scale_matrix
 from image_studio.core.edit.settings import CropSettings, HueSaturationSettings, ResizeSettings
 from image_studio.core.export import FORMATOS_SALIDA, ExportSettings, compose, save
@@ -60,11 +61,24 @@ class Paso:
 
 
 def _comprimir(alpha: np.ndarray) -> np.ndarray:
-    return np.rint(np.clip(alpha, 0.0, 1.0) * _MAX_16).astype(np.uint16)
+    salida = np.empty(alpha.shape, np.uint16)
+
+    def franja(y0: int, y1: int) -> None:
+        salida[y0:y1] = np.rint(np.clip(alpha[y0:y1], 0.0, 1.0) * _MAX_16)
+
+    por_franjas(*alpha.shape, franja)
+    return salida
 
 
 def _expandir(alpha16: np.ndarray) -> np.ndarray:
-    return alpha16.astype(np.float32) * np.float32(1.0 / _MAX_16)
+    salida = np.empty(alpha16.shape, np.float32)
+
+    def franja(y0: int, y1: int) -> None:
+        salida[y0:y1] = alpha16[y0:y1]
+        salida[y0:y1] *= np.float32(1.0 / _MAX_16)
+
+    por_franjas(*alpha16.shape, franja)
+    return salida
 
 
 class EditDocSession:
@@ -109,16 +123,31 @@ class EditDocSession:
         return self.rgb.shape[:2]
 
     # --- operaciones ---
+    #
+    # Cada una tiene dos partes: paso_*() calcula el resultado sin tocar la sesión (sirve en otro
+    # hilo mientras nadie cambie el paso actual) y agregar() lo suma al historial.
 
     def recortar(self, ajustes: CropSettings) -> None:
-        rgb, alpha = crop(self.rgb, self.alpha, ajustes)
-        dpi = ajustes.medida[3] if ajustes.medida is not None else self.dpi
-        self._agregar(Paso("Recortar", rgb, alpha, dpi, crop_matrix(ajustes)))
+        self.agregar(self.paso_recortar(ajustes))
 
     def tono_saturacion(self, ajustes: HueSaturationSettings) -> None:
-        self._agregar(Paso("Tono y saturación", hue_saturation(self.rgb, ajustes), self.alpha, self.dpi))
+        self.agregar(self.paso_tono(ajustes))
 
     def tamano(self, ajustes: ResizeSettings) -> None:
+        self.agregar(self.paso_tamano(ajustes))
+
+    def quitar_fondo(self, rgb: np.ndarray, alpha: np.ndarray) -> None:
+        self.agregar(self.paso_quitar_fondo(rgb, alpha))
+
+    def paso_recortar(self, ajustes: CropSettings) -> Paso:
+        rgb, alpha = crop(self.rgb, self.alpha, ajustes)
+        dpi = ajustes.medida[3] if ajustes.medida is not None else self.dpi
+        return Paso("Recortar", rgb, alpha, dpi, crop_matrix(ajustes))
+
+    def paso_tono(self, ajustes: HueSaturationSettings) -> Paso:
+        return Paso("Tono y saturación", hue_saturation(self.rgb, ajustes), self.alpha, self.dpi)
+
+    def paso_tamano(self, ajustes: ResizeSettings) -> Paso:
         matriz = None
         if ajustes.remuestrear:
             alto, ancho = self.forma
@@ -126,18 +155,18 @@ class EditDocSession:
             matriz = scale_matrix((ancho, alto), (ajustes.ancho_px, ajustes.alto_px))
         else:
             rgb, alpha = self.rgb, self.alpha  # solo cambia la resolución
-        self._agregar(Paso("Tamaño de imagen", rgb, alpha, float(ajustes.dpi), matriz))
+        return Paso("Tamaño de imagen", rgb, alpha, float(ajustes.dpi), matriz)
 
-    def quitar_fondo(self, rgb: np.ndarray, alpha: np.ndarray) -> None:
-        """Agrega el resultado del modo Quitar fondo (spec-editar 8.3) con la resolución actual."""
+    def paso_quitar_fondo(self, rgb: np.ndarray, alpha: np.ndarray) -> Paso:
+        """El resultado del modo Quitar fondo (spec-editar 8.3) con la resolución actual."""
         if rgb.shape[:2] != self.forma or alpha.shape != self.forma:
             raise ValueError("El resultado de quitar fondo no tiene el tamaño de la imagen actual")
-        self._agregar(Paso("Quitar fondo", rgb, alpha.astype(np.float32, copy=False), self.dpi))
+        return Paso("Quitar fondo", rgb, alpha.astype(np.float32, copy=False), self.dpi)
 
     def quitar_tablero(self, tablero: Tablero) -> None:
         """Vuelve transparente el tablero dibujado en la imagen (spec 12.3)."""
         alpha = quitar_tablero(self.rgb, self.alpha, tablero)
-        self._agregar(Paso("Quitar tablero", self.rgb, alpha, self.dpi))
+        self.agregar(Paso("Quitar tablero", self.rgb, alpha, self.dpi))
 
     def vista_previa_tono(
         self, ajustes: HueSaturationSettings, rect: tuple[int, int, int, int] | None = None
@@ -150,7 +179,8 @@ class EditDocSession:
 
     # --- historial ---
 
-    def _agregar(self, paso: Paso) -> None:
+    def agregar(self, paso: Paso) -> None:
+        """Suma un paso calculado sobre el actual; descarta los que se podían rehacer."""
         del self.pasos[self.indice + 1 :]
         self.pasos.append(paso)
         self._activar(len(self.pasos) - 1)

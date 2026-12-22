@@ -149,6 +149,26 @@ con la plataforma `offscreen` de Qt (sin pantalla). Pico del proceso: 4894 MiB.
 Todos los pasos quedan por debajo de unos 100 ms de bloqueo salvo abrir otra imagen con
 Semitonos activo (259 ms). Es una sola corrida: los tiempos totales no indican variación.
 
+## Aplicar, historial y cambio de modo en Editar
+
+Bloqueo máximo de la interfaz (ms) con una imagen sintética de 24 MP con transparencia, medido
+después de la ronda anterior con el mismo criterio. Una corrida del código anterior y una del nuevo
+(historial: de 3 pasadas); los tiempos varían entre corridas.
+
+| Paso | Antes | Después |
+|---|---|---|
+| Aplicar recorte girado | 1225 | 186 |
+| Aplicar tono y saturación | 554 | 129 |
+| Aplicar tamaño de imagen | 1728 | 111 |
+| Deshacer | 349 a 422 | 143 a 190 |
+| Rehacer | 381 a 462 | 144 a 248 |
+| Entrar en Quitar fondo | 468 | 82 |
+| Salir de Quitar fondo | 222 | 32 |
+
+Aplicar pasó a segundo plano. El resto sigue en el hilo de la interfaz, pero la vista y los alfas
+del historial se convierten por franjas en paralelo y sin pedir memoria nueva; el resultado es
+idéntico.
+
 ## Modelos de segmentación con GPU
 
 Con el entorno corregido: `onnxruntime-gpu` 1.31 con el proveedor CUDA activo y sin caída a CPU.

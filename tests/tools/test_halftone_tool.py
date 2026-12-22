@@ -552,3 +552,31 @@ def test_marcas_cuentan_como_cambio_sin_exportar(abierta, tmp_path, qtbot):
 def test_exportar_con_nombre_con_punto_agrega_la_extension(abierta, tmp_path):
     destino = abierta.exportar_en(tmp_path / "diseño.v2")
     assert destino == tmp_path / "diseño.v2.png" and destino.exists()
+
+
+# --- la vista sigue al día después de exportar ---
+
+
+@pytest.mark.parametrize("en_hilo", [False, True])
+def test_exportar_deja_la_vista_al_dia(abierta, qtbot, tmp_path, en_hilo):
+    exportar = abierta.exportar_en_segundo_plano if en_hilo else abierta.exportar_en
+    assert exportar(tmp_path / "salida.png")
+    qtbot.waitUntil(lambda: not abierta.ocupado, timeout=15000)
+    assert abierta.vista_al_dia and not abierta.calculando
+    assert "calculando" not in abierta.texto_sonda(400, 160)
+    abierta.accion_distancia.setChecked(True)
+    qtbot.waitUntil(lambda: abierta.vista_distancia_lista, timeout=15000)
+    assert abierta.lienzo.capa._despues is abierta._vista_distancia
+
+
+def test_exportar_con_un_trazo_abierto_recalcula_la_vista(abierta, qtbot, tmp_path):
+    abierta.accion_proteger.trigger()
+    abierta._trazo_inicio(QPointF(200, 150))
+    assert abierta.sesion.trazo_abierto
+    assert abierta.exportar_en(tmp_path / "salida.png")
+    assert not abierta.sesion.trazo_abierto
+    qtbot.waitUntil(lambda: abierta.vista_al_dia, timeout=15000)
+    abierta._trazo_fin()  # al soltar el botón ya no queda nada que cerrar
+    assert abierta.vista_al_dia
+    with Image.open(tmp_path / "salida.png") as imagen:
+        np.testing.assert_array_equal(np.asarray(imagen), abierta._datos)
