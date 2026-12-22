@@ -166,6 +166,9 @@ Reutiliza `ui/calculo_en_vivo.py`, `ui/canvas/interaccion.py`, `ui/canvas/superp
 | Aplicar recorte con rotación | <= 1.5 s |
 | Aplicar tamaño de imagen | <= 1.5 s |
 
+Aplicar corre en segundo plano desde 4 MP (de la imagen o del resultado): la ventana sigue
+respondiendo mientras tanto.
+
 ## 4. Decisiones explícitas
 
 ### Incluido

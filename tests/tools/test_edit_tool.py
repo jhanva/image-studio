@@ -336,7 +336,8 @@ def test_e9_tamano_en_cm_con_la_cadena(qtbot):
     assert p.aviso.isVisibleTo(p)  # 200%: aviso de ampliación
     assert "2362 x 3342 px" in p.etiqueta_resultado.text()
     assert "nuevo tamaño 2362 x 3342 px" in tool.etiqueta_estado.text()
-    tool.aplicar()
+    tool.aplicar()  # 7,9 MP: en segundo plano
+    qtbot.waitUntil(lambda: not tool.ocupado, timeout=30000)
     assert tool.sesion.forma == (3342, 2362)
 
 
@@ -397,11 +398,13 @@ def test_medida_rapida_y_medida_guardada(tool, tmp_path, monkeypatch):
     assert p.px == (886, 591)
 
 
-def test_tamano_sin_techo(tool):
+def test_tamano_sin_techo(tool, qtbot):
     tool.acciones_modo["tamano"].trigger()
     tool.panel_tamano.fijar_px(12000)  # 12000 x 8000: 96 MP
     assert tool.boton_aplicar.isEnabled()
-    assert tool.aplicar() and tool.sesion.forma == (8000, 12000)
+    assert tool.aplicar()
+    qtbot.waitUntil(lambda: not tool.ocupado, timeout=60000)
+    assert tool.sesion.forma == (8000, 12000)
 
 
 # --- historial y salida ---

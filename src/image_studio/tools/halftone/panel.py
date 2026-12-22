@@ -887,11 +887,15 @@ class HalftoneTool(ControlesSemitonos, Tool):
         ruta = self.confirmar_ruta(ruta, "png")
         if ruta is None:
             return None
-        if self.sesion.trazo_abierto:
+        trazo = self.sesion.trazo_abierto
+        if trazo:
             self.sesion.end_stroke()
             self._vivo.terminar_gesto()
         ajustes = self.ajustes_actuales()
-        self.sesion.set_ajustes(ajustes)
+        # Solo si algo cambió: pasar los mismos ajustes dejaría la vista vieja sin nadie que la
+        # recalcule, y con ella la vista a distancia y la sonda.
+        if trazo or ajustes != self.sesion.ajustes:
+            self.programar()
         return ruta, ajustes
 
     def exportar_en(self, ruta: str | Path, confirmar_sin_tinta: Callable[[], bool] | None = None) -> Path | None:

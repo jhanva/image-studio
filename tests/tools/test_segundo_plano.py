@@ -10,13 +10,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PIL import Image
+from PySide6.QtCore import QRectF
 
 from image_studio.core import export as export_mod
+from image_studio.core.edit.crop import crop
+from image_studio.core.edit.hue_saturation import hue_saturation
+from image_studio.core.edit.resize import resize
 from image_studio.core.image_io import ImageDoc
 from image_studio.pipeline.halftone_presets import HalftonePresetStore
 from image_studio.tools.base import PIXELES_EN_HILO
+from image_studio.tools.edit.panel import EditTool
 from image_studio.tools.halftone.panel import HalftoneTool
 from image_studio.tools.vectorize.panel import VectorizeTool
+from image_studio.ui.main_window import MainWindow
+from image_studio.ui.qt_image import rgba
 
 ANCHO, ALTO = 2400, 1800  # 4,3 MP
 
@@ -197,3 +204,133 @@ def test_preparar_la_imagen_no_se_cancela_con_esc(semitonos, qtbot, tmp_path):
     assert semitonos.ocupado  # el modo quedaría sin imagen
     _libre(qtbot, semitonos)
     assert semitonos.sesion is not None
+
+
+# --- Editar: aplicar un ajuste ---
+
+
+def _con_alfa(ruta: Path) -> ImageDoc:
+    doc = _doc(ruta)
+    doc.alpha = np.tile(np.linspace(0, 1, ANCHO, dtype=np.float32), (ALTO, 1))
+    return doc
+
+
+@pytest.fixture
+def editar(qtbot, tmp_path):
+    tool = EditTool()
+    qtbot.addWidget(tool)
+    tool.resize(1100, 700)
+    tool.show()
+    assert tool.abrir_documento(_con_alfa(tmp_path / "grande.png"))
+    return tool
+
+
+def _ajustar(tool, modo: str):
+    """Deja un ajuste pendiente en ese modo y devuelve el RGB y el alfa que debe dar aplicarlo."""
+    assert tool.pedir_modo(modo)
+    rgb, alfa = tool.sesion.rgb, tool.sesion.alpha
+    if modo == "recortar":
+        tool.recorte.set_marco(QRectF(200, 200, 2000, 1400), 5.0)
+        return crop(rgb, alfa, tool.ajustes_recorte())
+    if modo == "tono":
+        tool.panel_tono.control_saturacion.setValue(-60)
+        return hue_saturation(rgb, tool.panel_tono.ajustes()), alfa
+    tool.panel_tamano.fijar_px(1200)
+    return resize(rgb, alfa, 1200, 900)
+
+
+def _aplicado(qtbot, tool):
+    qtbot.waitUntil(lambda: not tool.ocupado, timeout=60000)
+
+
+@pytest.mark.parametrize("modo", ["recortar", "tono", "tamano"])
+def test_aplicar_grande_no_bloquea_y_da_lo_mismo(editar, qtbot, modo):
+    rgb, alfa = _ajustar(editar, modo)
+    assert editar.aplicar()
+    assert editar.ocupado and editar.sesion.actual.nombre == "Abrir"
+    assert editar.ultimo_mensaje.startswith("Aplicando ")
+    assert not editar.aplicar()  # una a la vez
+    _aplicado(qtbot, editar)
+    np.testing.assert_array_equal(editar.sesion.rgb, rgb)
+    np.testing.assert_array_equal(editar.sesion.alpha, alfa)
+    np.testing.assert_array_equal(editar._datos, rgba(rgb, alfa))
+    assert len(editar.sesion.pasos) == 2 and not editar.hay_pendiente
+    assert " ms" in editar.ultimo_mensaje
+
+
+def test_ampliar_mucho_una_imagen_chica_no_bloquea(editar, qtbot, tmp_path):
+    chica = ImageDoc(tmp_path / "chica.png", np.full((60, 80, 3), 90, np.uint8), None, None, None)
+    assert editar.abrir_documento(chica) and editar.pedir_modo("tamano")
+    editar.panel_tamano.fijar_px(4000)  # 12 MP
+    assert editar.aplicar() and editar.ocupado
+    _aplicado(qtbot, editar)
+    assert editar.sesion.forma == (3000, 4000)
+
+
+def test_cambiar_de_modo_espera_a_que_se_aplique(editar, qtbot):
+    rgb, alfa = _ajustar(editar, "tono")
+    editar.responder_pendiente = lambda modo: "aplicar"
+    assert not editar.pedir_modo("quitar_fondo")  # todavía no: primero se aplica
+    assert editar.ocupado and editar.modo == "tono" and editar.acciones_modo["tono"].isChecked()
+    qtbot.waitUntil(lambda: editar.modo == "quitar_fondo", timeout=60000)
+    assert not editar.ocupado and editar.acciones_modo["quitar_fondo"].isChecked()
+    np.testing.assert_array_equal(editar.sesion.rgb, rgb)
+    np.testing.assert_array_equal(editar.fondo.rgb, rgb)
+    np.testing.assert_array_equal(editar._datos, rgba(rgb, alfa))
+
+
+@pytest.mark.parametrize("error", [ValueError("no se puede"), MemoryError("no hay memoria")])
+def test_si_aplicar_falla_no_se_cambia_de_modo_ni_se_pierde_el_ajuste(editar, qtbot, monkeypatch, error):
+    _ajustar(editar, "tono")
+    editar.responder_pendiente = lambda modo: "aplicar"
+
+    def fallar(*_):
+        raise error
+
+    monkeypatch.setattr("image_studio.pipeline.edit_session.hue_saturation", fallar)
+    assert not editar.pedir_modo("tamano")
+    _aplicado(qtbot, editar)
+    assert str(error) in editar.ultimo_mensaje and "ValueError" not in editar.ultimo_mensaje
+    qtbot.wait(50)
+    assert editar.modo == "tono" and editar.hay_pendiente and len(editar.sesion.pasos) == 1
+
+
+@pytest.mark.parametrize("destino", ["tamano", "semitonos"])
+def test_la_ventana_cambia_de_modo_al_terminar_de_aplicar(qtbot, tmp_path, destino):
+    tool = EditTool()
+    tool.responder_pendiente = lambda modo: "aplicar"
+    ventana = MainWindow(tool, HalftoneTool(HalftonePresetStore()), VectorizeTool())
+    qtbot.addWidget(ventana)
+    ventana.show()
+    assert tool.abrir_documento(_con_alfa(tmp_path / "grande.png"))
+    _ajustar(tool, "recortar")
+    ventana._accion_modo(destino)
+    assert ventana.modo == "recortar" and ventana.acciones_modo["recortar"].isChecked()
+    qtbot.waitUntil(lambda: ventana.modo == destino, timeout=60000)
+    assert ventana.acciones_modo[destino].isChecked() and tool.sesion.forma == (1400, 2000)
+    if destino == "semitonos":
+        assert ventana.actual() is ventana.salidas["semitonos"]
+        _libre(qtbot, ventana.actual())
+        assert ventana.actual().sesion.doc.size == (2000, 1400)
+    else:
+        assert tool.modo == "tamano" and tool.panel_tamano.px == (2000, 1400)
+
+
+def test_deshacer_y_entrar_en_fondo_dejan_la_vista_exacta(editar, qtbot):
+    inicial = rgba(editar.sesion.rgb, editar.sesion.alpha)
+    rgb, alfa = _ajustar(editar, "tono")
+    qtbot.waitUntil(lambda: editar.vista_al_dia, timeout=30000)  # la vista muestra el ajuste
+    editar.responder_pendiente = lambda modo: "descartar"
+    assert editar.pedir_modo("quitar_fondo")
+    np.testing.assert_array_equal(editar._datos, inicial)
+    editar.pedir_modo("tono")
+    _ajustar(editar, "tono")
+    editar.aplicar()
+    _aplicado(qtbot, editar)
+    for _ in range(2):
+        editar.deshacer()
+        np.testing.assert_array_equal(editar._datos, inicial)
+        np.testing.assert_array_equal(editar._antes.datos, inicial)
+        editar.rehacer()
+        np.testing.assert_array_equal(editar._datos, rgba(rgb, alfa))
+        np.testing.assert_array_equal(editar._antes.datos, rgba(rgb, alfa))

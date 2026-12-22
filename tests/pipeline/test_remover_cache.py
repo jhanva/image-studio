@@ -198,3 +198,65 @@ def test_usarlo_reinicia_la_cuenta():
         cache.run(_doc(), PipelineSettings())
         time.sleep(0.1)
     assert cache.cargado
+
+
+class QueSeSolapa(ConSegmentador):
+    """Anota cuántas inferencias corren a la vez: dos juntas no caben en una GPU de 8 GB."""
+
+    def __init__(self, modelo, dispositivo):
+        super().__init__(modelo, dispositivo)
+        self.activas = self.maximo = self.recortes = 0
+        self.dentro = threading.Event()
+        self._cuenta = threading.Lock()
+        self.segmentador.predict = lambda imagen: self._inferir()
+
+    def _inferir(self):
+        with self._cuenta:
+            self.activas += 1
+            self.maximo = max(self.maximo, self.activas)
+        self.dentro.set()
+        time.sleep(0.1)
+        with self._cuenta:
+            self.activas -= 1
+
+    def run(self, doc, ajustes, usar_alfa_existente=False):
+        self._inferir()
+        self.recortes += 1
+        return super().run(doc, ajustes, usar_alfa_existente)
+
+
+@pytest.mark.parametrize("primero", ["precarga", "recorte"])
+def test_la_precarga_y_el_recorte_nunca_infieren_a_la_vez(primero):
+    removedor = QueSeSolapa("birefnet", "auto")
+    cache = RemoverCache(lambda m, d, p: removedor, hardware=RTX_8GB, descargado=lambda modelo: True)
+    resultados = []
+    precarga = threading.Thread(target=cache.precargar)
+    recorte = threading.Thread(target=lambda: resultados.append(cache.run(_doc(), PipelineSettings())))
+    hilos = [precarga, recorte] if primero == "precarga" else [recorte, precarga]
+    hilos[0].start()
+    assert removedor.dentro.wait(5)
+    hilos[1].start()
+    for hilo in hilos:
+        hilo.join(5)
+    assert removedor.maximo == 1 and removedor.recortes == 1
+    assert resultados[0].dispositivo == "birefnet en GPU (RTX)" and cache.motivo_gpu is None
+
+
+def test_la_precarga_no_hace_esperar_si_ya_hay_un_recorte():
+    # El recorte en curso ya calienta el modelo: la precarga termina sin repetirlo.
+    entro, seguir = threading.Event(), threading.Event()
+
+    class Lento(ConSegmentador):
+        def run(self, doc, ajustes, usar_alfa_existente=False):
+            entro.set()
+            seguir.wait(5)
+            return super().run(doc, ajustes, usar_alfa_existente)
+
+    cache = RemoverCache(lambda m, d, p: Lento(m, d), hardware=RTX_8GB, descargado=lambda modelo: True)
+    hilo = threading.Thread(target=cache.run, args=(_doc(), PipelineSettings()))
+    hilo.start()
+    assert entro.wait(5)
+    assert cache.precargar() == "birefnet en GPU (RTX)"
+    assert cache.get("birefnet").predicciones == []
+    seguir.set()
+    hilo.join(5)

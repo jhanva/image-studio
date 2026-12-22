@@ -210,7 +210,8 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
    recorte. Si el resultado no tiene ningún píxel con tinta, se avisa antes de guardar.
    Desde 4 MP se calcula y escribe en otro hilo, con los ajustes del momento del clic; el PNG
    lleva el perfil de color del documento y se escribe en un temporal que reemplaza al destino
-   al terminar. Esc cancela sin tocar el destino.
+   al terminar. Esc cancela sin tocar el destino. Exportar no cambia la vista previa: la vista a
+   distancia y la sonda siguen disponibles.
 
 ### 3.8 Casos límite
 

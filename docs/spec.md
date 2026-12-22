@@ -205,6 +205,7 @@ sujeto que ocupa menos del 2% o más del 98% de la imagen.
 - Requisitos mínimos: Windows 10/11 de 64 bits, 8 GB de RAM, 4 GB libres en disco (2.3 GB la app y 1.3 GB los modelos). GPU NVIDIA de 8 GB opcional.
 - Selección automática: con GPU NVIDIA de 8 GB o más, BiRefNet en GPU; en otro caso BiRefNet liviano en CPU. Si la GPU falla, se repite en CPU y se avisa; si el mismo error ocurre en CPU no era de la GPU: se muestra y la GPU se sigue usando.
 - Al abrir la app, después de preparar el motor de matting, se precarga el modelo automático y se calienta con una inferencia, en segundo plano. Así el primer recorte no espera la carga (unos 15 s en una RTX 3050). La precarga nunca descarga el modelo.
+- Solo corre una inferencia a la vez: dos juntas no caben en una GPU de 8 GB. Un recorte pedido durante la precarga espera a que termine, y la precarga no calienta el modelo si ya hay un recorte en curso.
 - Tras 10 minutos sin quitar fondos, el modelo se descarga de la memoria (BiRefNet ocupa casi toda una GPU de 8 GB). Entrar en Quitar fondo lo vuelve a cargar en segundo plano; si se quita un fondo antes de que termine, ese recorte espera la carga (unos 13 s).
 - La barra de estado da el tiempo real del recorte, incluida la carga del modelo si todavía no estaba listo.
 - Los errores no previstos, los fallos de las tareas en segundo plano y los cierres abruptos de código nativo quedan en `%APPDATA%\ImageStudio\errores.log` y `fallos-nativos.log`; la barra de estado avisa.
@@ -402,8 +403,13 @@ enviarlo y repetir los ajustes. Las barras mezclaban acciones, herramientas del 
   (solo se muestra el último). Esc cancela una exportación (el destino queda como estaba) o un
   cambio de ancho (vuelve el ancho anterior). Preparar la imagen de un modo no se cancela; el
   aviso de tarea en curso solo menciona Esc cuando la tarea se puede cancelar.
-- Aplicar Quitar fondo en una imagen de 4 MP o más calcula la limpieza de color en segundo
-  plano (unos 2 s con 48 MP), con el documento ocupado.
+- Aplicar cualquier ajuste de Editar (Recortar, Tono y saturación, Tamaño de imagen o Quitar
+  fondo) corre en segundo plano si la imagen o el resultado tienen 4 MP o más, con el documento
+  ocupado. Si se aplica al cambiar de modo, el cambio ocurre al terminar; si aplicar falla, se
+  sigue en el mismo modo con el ajuste sin aplicar.
+- Deshacer, rehacer, moverse en el historial y cambiar de modo sin nada que aplicar se hacen en
+  el acto con cualquier tamaño (unos 150 a 250 ms con 24 MP): así no se pierden pulsaciones
+  seguidas de Ctrl+Z.
 - Cerrar con una tarea en curso oculta la ventana al instante y espera a que termine.
 - **Semitonos** y **Vectorizar** leen la imagen del paso actual al activarse. Si el paso cambió
   desde la última vez, se recalculan con sus mismos ajustes; si no, muestran lo que ya tenían.
