@@ -39,3 +39,5 @@ PRESETS = {
     # Pelo y pelaje: matting en una banda ancha.
     "persona": PipelineSettings(matting=True, limpieza_color=True, banda_px=10),
 }
+PRESET_FONDO = "producto"
+"""El preset con que arranca Quitar fondo."""

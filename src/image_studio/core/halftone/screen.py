@@ -207,6 +207,13 @@ def grano_estocastico(ajustes: HalftoneSettings) -> int:
     return max(1, round(mm_a_px(ajustes.punto_minimo_mm)))
 
 
+def sigma_distancia(ajustes: HalftoneSettings) -> float:
+    """Desenfoque de la vista a distancia (spec 8.4): media celda, o el grano si no hay rejilla."""
+    if ajustes.patron is Pattern.ESTOCASTICO:
+        return float(grano_estocastico(ajustes))
+    return 0.5 * screen_for(ajustes).celda
+
+
 def threshold_field(rect: Rect, ajustes: HalftoneSettings) -> np.ndarray:
     """Umbral uint16 del rectángulo (x0, y0, x1, y1) en coordenadas de la imagen."""
     x0, y0, x1, y1 = rect

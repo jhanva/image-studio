@@ -3,8 +3,9 @@
 Estas reglas aplican a todo el repositorio desde Claude Code y Codex. El flujo detallado de
 ramas, commits, pull requests y versiones vive en [docs/repo-workflow.md](docs/repo-workflow.md).
 El alcance y el diseño de la app viven en [docs/spec.md](docs/spec.md).
-Para preparar diseños DTF manejando la app (semitonos, proteger texto, verificar el PNG), seguir
-[docs/guia-semitonos-dtf.md](docs/guia-semitonos-dtf.md).
+Para preparar una imagen sin abrir la ventana, usar los comandos de
+[docs/spec-agente.md](docs/spec-agente.md) (skill `image-studio`); los criterios de semitonos para DTF
+están en [docs/guia-semitonos-dtf.md](docs/guia-semitonos-dtf.md).
 
 ## Alcance
 

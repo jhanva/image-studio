@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
 
-_RANGOS: dict[str, tuple[float, float]] = {
+RANGOS: dict[str, tuple[float, float]] = {
     "tolerancia": (0.0, 50.0),
     "colores": (2, 16),
     "suavizado": (0.3, 3.0),
@@ -27,7 +27,7 @@ class VectorSettings:
     precision: float = 0.5
 
     def __post_init__(self) -> None:
-        for nombre, (minimo, maximo) in _RANGOS.items():
+        for nombre, (minimo, maximo) in RANGOS.items():
             valor = getattr(self, nombre)
             if isinstance(valor, bool) or not minimo <= valor <= maximo:
                 raise ValueError(f"{nombre} debe estar entre {minimo} y {maximo}")

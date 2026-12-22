@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.16.0 - 2026-12-22
+
+### Un agente puede preparar la imagen
+
+- `image-studio-cli.exe` puede inspeccionar una imagen, quitar el fondo, editarla, prepararla en
+  Semitonos o vectorizarla y exportarla sin abrir la ventana. El resultado es idéntico, píxel a píxel,
+  al de la ventana con los mismos ajustes.
+- Cada trabajo deja vistas previas sobre el color de la prenda y un informe con medidas, DPI,
+  transparencia y avisos, para revisarlo antes de guardar.
+- Guardar entrega el archivo tal como se revisó. Nunca toca la imagen original ni reemplaza otro
+  archivo si no se le pide.
+- El informe dice qué parte de la imagen ocupa el diseño, para que mida los centímetros pedidos sin
+  contar el margen vacío.
+- La carta de calibración de Semitonos también se puede exportar por comando.
+
+La ventana funciona igual que antes. El formato de las recetas está en `docs/spec-agente.md`.
+
+Modelos: ninguno.
+
 ## 0.15.10 - 2026-12-22
 
 ### Quitar fondo y Semitonos

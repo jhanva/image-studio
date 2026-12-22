@@ -125,7 +125,7 @@ image-studio/
       export_dialog.py    # formato, fondo, color, recorte, margen y DPI
       preset_dialog.py    # crear presets propios
     workers/              # QThreadPool: tareas en segundo plano con señales
-    cli.py                # `python -m image_studio diagnostico | preparar`
+    cli.py                # `python -m image_studio diagnostico | preparar` y comandos para agentes
   scripts/
     export_models.py      # convierte pesos a ONNX (solo desarrollo, usa PyTorch)
   tests/
@@ -278,6 +278,7 @@ Con la spec aprobada, convertirla en un plan de implementación paso a paso con 
   (sección 10).
 - Aspecto: tema oscuro, íconos y barras agrupadas (sección 11).
 - Revisiones para DTF: baja resolución, tablero falso, halo y líneas finas (sección 12).
+- Comandos para que un agente procese una imagen sin abrir la ventana: [spec-agente.md](spec-agente.md).
 
 ## 9. Ampliación: exportar para DTF
 

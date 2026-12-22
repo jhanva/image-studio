@@ -192,7 +192,7 @@ resultado de generación vieja se descarta, como en Semitonos.
 - Reconocimiento de texto o sustitución por fuentes.
 - Vectorización con IA.
 - Exportación PDF, EPS o DXF.
-- Lotes y línea de comandos.
+- Lotes. La línea de comandos se agregó después para agentes: [spec-agente.md](spec-agente.md).
 
 ## 5. Riesgos
 

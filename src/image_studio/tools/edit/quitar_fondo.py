@@ -18,10 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from image_studio.pipeline.presets_store import PresetStore
+from image_studio.pipeline.settings import PRESET_FONDO as PRESET_INICIAL
 from image_studio.pipeline.settings import PRESETS, PipelineSettings
 from image_studio.ui.widgets import GrupoPlegable
-
-PRESET_INICIAL = "producto"
 
 
 class PanelQuitarFondo(QWidget):

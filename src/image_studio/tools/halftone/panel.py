@@ -33,7 +33,7 @@ from image_studio.core.export import ExportSettings, describir_tamano, save
 from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.knockout import knockout_color
 from image_studio.core.halftone.preview import distance_view
-from image_studio.core.halftone.screen import grano_estocastico, screen_for
+from image_studio.core.halftone.screen import grano_estocastico, screen_for, sigma_distancia
 from image_studio.core.halftone.settings import (
     DPI_IMPRESION,
     HalftoneSettings,
@@ -623,10 +623,7 @@ class HalftoneTool(ControlesSemitonos, Tool):
         datos = self._datos.copy()
         ajustes = sesion.ajustes
         camiseta = self.color_camiseta_vista()
-        if ajustes.patron is Pattern.ESTOCASTICO:
-            sigma = float(grano_estocastico(ajustes))
-        else:
-            sigma = 0.5 * screen_for(ajustes).celda
+        sigma = sigma_distancia(ajustes)
         self._calculando_distancia = True
 
         def trabajo():
