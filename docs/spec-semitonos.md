@@ -258,7 +258,7 @@ Mover un control recalcula solo desde su etapa. Al cambiar el ancho de impresió
 ### Excluido
 
 - Integración con el quitafondos (botón de envío o paso de pipeline).
-- Lotes y línea de comandos.
+- Lotes. La línea de comandos se agregó después para agentes: [spec-agente.md](spec-agente.md).
 - Exportación vectorial, separación de colores o tramas por canal (CMYK).
 - Curva de ganancia de punto de otro producto.
 - Aceleración por GPU.

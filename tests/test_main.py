@@ -18,7 +18,7 @@ def test_sin_argumentos_abre_el_editor(monkeypatch):
     assert llamadas == [[], ["foto.png"]]
 
 
-def test_preparar_y_diagnostico_van_a_la_cli(monkeypatch):
+def test_los_comandos_van_a_la_cli(monkeypatch):
     import image_studio.__main__ as modulo
 
     llamadas = []
@@ -28,6 +28,6 @@ def test_preparar_y_diagnostico_van_a_la_cli(monkeypatch):
         raise AssertionError(f"{argv} abrió la interfaz")
 
     monkeypatch.setattr(image_studio.ui.app, "run", abrir_interfaz)
-    assert principal(["preparar"]) == 0
-    assert principal(["diagnostico"]) == 0
-    assert llamadas == [["preparar"], ["diagnostico"]]
+    for comando in modulo.COMANDOS:
+        assert principal([comando]) == 0
+    assert llamadas == [[c] for c in modulo.COMANDOS]
