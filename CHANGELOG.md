@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.17.0 - 2026-12-29
+
+### Mejorar imagen
+
+- Nuevo modo **Mejorar** en Editar (Ctrl+M): reconstruye con IA una imagen pequeña, borrosa o con
+  ruido de compresión, de tipo dibujo o foto.
+- Intensidad suave, media o fuerte, y tamaño de salida original, x2, x4 o con ancho o alto propios.
+- Muestra el progreso, se puede cancelar y tiene antes y después. Al aplicar queda como un paso del
+  historial.
+- Desde la línea de comandos es el paso `mejorar` de la receta de `procesar`
+  (`docs/spec-agente.md`).
+
+El modelo (17 MB para dibujo, 64 MB para foto) se descarga al primer uso, se verifica con tamaño y
+SHA-256 y después se usa sin red.
+
+Modelos: se agregan, con autorización, `dibujo.onnx` (RealESRGAN x4plus anime 6B) y `foto.onnx`
+(RealESRGAN x4plus), convertidos a ONNX desde las releases oficiales de `xinntao/Real-ESRGAN` y
+publicados en `huggingface.co/jarbey92/image-studio-models`, revisión `c0b6b525`. Licencia
+BSD-3-Clause del repositorio de origen; la release no trae licencia propia de los pesos y las
+condiciones de los datos de entrenamiento no se han verificado. Procedencia y hashes en
+`docs/modelos-mejora.md`.
+
 ## 0.16.0 - 2026-12-22
 
 ### Un agente puede preparar la imagen
