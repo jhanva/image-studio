@@ -9,10 +9,12 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+from PIL import Image
 
 from image_studio import __version__
 from image_studio.core.brush import Modo
 from image_studio.core.edit.crop import rect_for_aspect, straighten_angle
+from image_studio.core.edit.resize import scale_matrix
 from image_studio.core.edit.settings import CM_POR_PULGADA, CropSettings, ResizeSettings, Unidad, a_px
 from image_studio.core.halftone.knockout import knockout_color
 from image_studio.core.halftone.preview import distance_view
@@ -21,7 +23,7 @@ from image_studio.core.halftone.settings import DPI_IMPRESION, KnockoutMode
 from image_studio.core.image_io import ImageDoc, load_image
 from image_studio.core.revision_dtf import aviso_resolucion, detectar_tablero, dpi_reales
 from image_studio.pipeline.carpeta_trabajo import CarpetaTrabajo
-from image_studio.pipeline.edit_session import EditDocSession
+from image_studio.pipeline.edit_session import EditDocSession, Paso as PasoDeEdicion
 from image_studio.pipeline.esquema import RecetaInvalida
 from image_studio.pipeline.halftone_session import Borrador, HalftoneSession, ModoBorrador, detectar_sujeto
 from image_studio.pipeline.informe import avisos_de_finos, describir_alfa, medidas, sha256
@@ -139,6 +141,31 @@ class Ejecutor:
             raise ErrorDeProceso("El fondo no es un tablero de transparencia dibujado")
         sesion.quitar_tablero(tablero)
         return {}
+
+    def _paso_mejorar(self, sesion: EditDocSession, datos: dict) -> dict:
+        from image_studio.tools.mejorar import mejorar  # carga ONNX Runtime solo si se usa
+
+        alto, ancho = sesion.forma
+        rgb, alpha = sesion.rgb, sesion.alpha
+        if alpha is not None:
+            rgb = np.dstack([rgb, (alpha * 255 + 0.5).astype(np.uint8)])
+        ultimo = -1
+
+        def progreso(porcentaje: int) -> None:
+            nonlocal ultimo
+            if porcentaje // 10 > ultimo:
+                ultimo = porcentaje // 10
+                self._avisar(f"Mejorar: {porcentaje} %")
+
+        salida = mejorar(Image.fromarray(rgb), progreso=progreso, **datos)
+        nuevo = np.array(salida.convert("RGB" if alpha is None else "RGBA"))
+        if alpha is not None:
+            alpha = nuevo[..., 3].astype(np.float32) / 255.0
+        sesion.agregar(PasoDeEdicion(
+            "Mejorar", np.ascontiguousarray(nuevo[..., :3]), alpha, sesion.dpi,
+            scale_matrix((ancho, alto), salida.size),
+        ))
+        return {"tipo": datos["tipo"], "intensidad": datos["intensidad"]}
 
     def _paso_recortar(self, sesion: EditDocSession, datos: dict) -> dict:
         alto, ancho = sesion.forma

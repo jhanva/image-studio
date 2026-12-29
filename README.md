@@ -8,7 +8,7 @@ cambia el tamaño de impresión, una imagen a la vez.
 
 **Tres herramientas, una sola app. Todo se procesa en tu equipo, sin servicios externos.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.16.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.17.0-0ea5e9?style=for-the-badge)](CHANGELOG.md)
 [![Herramientas](https://img.shields.io/badge/herramientas-3-84cc16?style=for-the-badge)](#herramientas)
 [![Python](https://img.shields.io/badge/python-3.14-8b5cf6?style=for-the-badge)](#desde-el-c%C3%B3digo-fuente)
 [![Windows](https://img.shields.io/badge/windows-10%20%7C%2011-f97316?style=for-the-badge)](#requisitos)
@@ -34,7 +34,7 @@ Desde el código fuente:
 ```
 
 La primera vez que se quita un fondo se descarga el modelo de IA (entre 180 MB y 1 GB, según el
-equipo) y se guarda para los siguientes usos.
+equipo) y se guarda para los siguientes usos. **Mejorar** hace lo mismo con el suyo (17 o 64 MB).
 
 ## Índice
 
@@ -163,7 +163,7 @@ Pegar y los archivos recientes con miniatura.
 
 Todo es un solo espacio de trabajo sobre una imagen. La barra superior tiene Abrir (Ctrl+O, con
 el menú de recientes), Pegar (Ctrl+V), Exportar (Ctrl+Shift+S), Deshacer y Rehacer, y los modos
-en dos bloques: **Recortar**, **Tono**, **Tamaño** y **Fondo** editan la imagen; **Semitonos** y
+en dos bloques: **Recortar**, **Tono**, **Tamaño**, **Fondo** y **Mejorar** editan la imagen; **Semitonos** y
 **Vectorizar** son salidas que se recalculan desde la imagen editada con sus propios ajustes.
 El historial de la derecha se ve en todos los modos, y un clic en un paso vuelve a él desde
 cualquiera. Las marcas de borradores de Semitonos siguen al objeto si después se recorta, se
@@ -184,6 +184,7 @@ Cambiar de modo con un ajuste sin aplicar pregunta qué hacer con él.
 | **Tono y saturación** | Ctrl+U | Tono, saturación y luminosidad para toda la imagen o por gama (rojos, amarillos, verdes, cianes, azules, magentas), con la barra de matices para mover o ampliar el rango y cuentagotas para tomar, agregar y quitar matices. **Ajustar sobre la imagen**: se presiona sobre un color y se arrastra en horizontal para cambiar su saturación (con Ctrl, el tono). **Colorear** pasa toda la imagen a un solo tono |
 | **Tamaño de imagen** | Ctrl+Alt+I | Ancho y alto en píxeles, porcentaje, centímetros o pulgadas, con la cadena de proporciones; resolución en píxeles por pulgada o por centímetro; **Remuestrear** (sin él solo cambia la resolución, no los píxeles); método (automático, Lanczos, bicúbico, bilineal, vecino más cercano) y medidas rápidas a 300 DPI, más las que guarde el usuario |
 | **Quitar fondo** | Ctrl+R | Quita el fondo con IA según el preset y se corrige con pinceles; ver abajo |
+| **Mejorar imagen** | Ctrl+M | Reconstruye con IA una imagen pequeña o borrosa (dibujo o foto; intensidad suave, media o fuerte; tamaño original, x2, x4 o medida propia), con progreso, cancelación y antes y después. **Previsualizar** y luego **Aplicar** |
 
 La barra de estado muestra el tamaño en píxeles, el de impresión y los megapíxeles. **Exportar**
 (Ctrl+Shift+S) guarda PNG, JPG o WebP con la resolución del documento, con fondo transparente,
@@ -405,6 +406,8 @@ verifica su SHA-256 y los guarda en `%LOCALAPPDATA%\ImageStudio\models`.
 | BiRefNet general | Calidad, en GPU NVIDIA de 8 GB o más | 928 MB | MIT |
 | BiRefNet liviano (Swin tiny) | Equipos sin GPU suficiente, en CPU | 214 MB | MIT |
 | ISNet general-use | Modo rápido para previews y equipos lentos | 170 MB | Apache-2.0 |
+| RealESRGAN x4plus anime 6B | Mejorar, tipo dibujo | 17 MB | BSD-3-Clause |
+| RealESRGAN x4plus | Mejorar, tipo foto | 64 MB | BSD-3-Clause |
 | Matting clásico (pymatting) | Bordes de pelo y semitransparencias | Sin descarga | MIT |
 
 ViTMatte se evaluó y no se adopta: sus pesos públicos se entrenaron con un dataset de uso no
@@ -551,6 +554,7 @@ versión vive solo en `pyproject.toml`.
 | 0.15.9 | Menos bloqueos y menos memoria con imágenes grandes |
 | 0.15.10 | Editar sin congelarse, la GPU ya no se pierde al quitar un fondo y más formatos bien leídos |
 | 0.16.0 | Comandos para que un agente prepare imágenes sin abrir la ventana |
+| 0.17.0 | Mejorar imagen: superresolución para dibujos y fotos |
 
 Pendiente:
 
