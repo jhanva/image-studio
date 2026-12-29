@@ -35,11 +35,11 @@ SALIDAS = ("semitonos", "vectorizar")
 NOMBRES_SALIDA = {"semitonos": "Semitonos", "vectorizar": "Vectorizar"}
 # Barra de modos (spec 11.3): nombre corto e ícono; el nombre completo va en el consejo.
 NOMBRES_CORTOS = {
-    "recortar": "Recortar", "tono": "Tono", "tamano": "Tamaño", "quitar_fondo": "Fondo",
+    "recortar": "Recortar", "tono": "Tono", "tamano": "Tamaño", "quitar_fondo": "Fondo", "mejorar": "Mejorar",
     "semitonos": "Semitonos", "vectorizar": "Vectorizar",
 }
 ICONOS_MODO = {
-    "recortar": "crop", "tono": "adjustments-horizontal", "tamano": "dimensions", "quitar_fondo": "wand",
+    "recortar": "crop", "tono": "adjustments-horizontal", "tamano": "dimensions", "quitar_fondo": "wand", "mejorar": "sparkles",
     "semitonos": "grain", "vectorizar": "vector-bezier",
 }
 LADO_ICONO = 18

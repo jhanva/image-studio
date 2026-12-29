@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -13,6 +14,7 @@ from image_studio.core.edit.settings import Gama, Unidad
 from image_studio.core.export import ExportSettings
 from image_studio.core.halftone.settings import Pattern
 from image_studio.pipeline.ejecutor import Ejecutor
+from image_studio.pipeline import mejorar as modulo_mejorar
 from image_studio.pipeline.halftone_presets import HALFTONE_PRESETS, HalftonePresetStore
 from image_studio.pipeline.receta import interpretar
 from image_studio.pipeline.recientes import RecentStore
@@ -149,6 +151,36 @@ def test_tamano_en_cm_y_solo_resolucion(ventana, procesar, tmp_path):
     informe = procesar(pasos, {"modo": "imagen"})
     _mismo_archivo(informe, _exportar_edicion(ventana, tmp_path))
     assert informe["resultado"]["dpi"] == pytest.approx(150, abs=0.1)
+
+
+class SesionVecino:
+    """Amplía x4 por vecino más próximo, sin cargar modelos."""
+
+    def get_inputs(self):
+        return [SimpleNamespace(name="x")]
+
+    def run(self, _, entradas):
+        return [entradas["x"].repeat(4, axis=2).repeat(4, axis=3)]
+
+
+def test_mejorar_con_transparencia(ventana, procesar, qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(modulo_mejorar, "_sesion", lambda tipo, progreso: SesionVecino())
+    editar = ventana.editar
+    assert editar.pedir_modo("quitar_fondo")
+    editar.quitar_fondo()
+    qtbot.waitUntil(lambda: not editar.ocupado, timeout=10000)
+    assert editar.aplicar()
+    assert editar.pedir_modo("mejorar")
+    panel = editar.panel_mejorar
+    panel.combo_salida.setCurrentIndex(panel.combo_salida.findData(2))
+    editar.previsualizar_mejora()
+    qtbot.waitUntil(lambda: not editar.ocupado, timeout=15000)
+    assert editar.aplicar()
+    qtbot.waitUntil(lambda: not editar.ocupado, timeout=15000)
+    informe = procesar([{"paso": "quitar_fondo"}, {"paso": "mejorar", "escala": 2}], {"modo": "imagen"})
+    _mismo_archivo(informe, _exportar_edicion(ventana, tmp_path))
+    with Image.open(informe["resultado"]["archivo"]) as imagen:
+        assert imagen.size == (ANCHO * 2, ALTO * 2) and imagen.getchannel("A").getextrema() == (0, 255)
 
 
 def test_quitar_fondo_con_los_tres_pinceles_y_dtf(ventana, procesar, qtbot, tmp_path):

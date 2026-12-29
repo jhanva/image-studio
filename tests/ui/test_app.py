@@ -48,17 +48,18 @@ def test_barra_de_modos(qtbot):
     ventana = crear_ventana([])
     qtbot.addWidget(ventana)
     acciones = list(ventana.acciones_modo.values())
-    assert [a.text() for a in acciones] == ["Recortar", "Tono", "Tamaño", "Fondo", "Semitonos", "Vectorizar"]
+    assert [a.text() for a in acciones] == ["Recortar", "Tono", "Tamaño", "Fondo", "Mejorar", "Semitonos", "Vectorizar"]
     # V25: el nombre completo y el atajo quedan en el consejo; cada modo tiene ícono.
     assert [a.toolTip() for a in acciones] == [
         "Recortar (C)", "Tono y saturación (Ctrl+U)", "Tamaño de imagen (Ctrl+Alt+I)", "Quitar fondo (Ctrl+R)",
+        "Mejorar imagen (Ctrl+M)",
         "Semitonos", "Vectorizar",
     ]
     assert all(not a.icon().isNull() for a in acciones)
     # Dos bloques: modos de edición y salidas.
     segmentos = [w for w in ventana.barra.findChildren(QWidget, "segmento")]
     botones = [[b.defaultAction() for b in s.findChildren(QToolButton)] for s in segmentos]
-    assert botones == [acciones[:4], acciones[4:]]
+    assert botones == [acciones[:5], acciones[5:]]
 
 
 def test_la_suite_incluye_las_tres_herramientas(qtbot):

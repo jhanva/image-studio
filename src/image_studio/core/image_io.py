@@ -128,6 +128,23 @@ def load_image(path: str | Path, extra_por_pixel: int = 0) -> ImageDoc:
     )
 
 
+def desde_pil(imagen: Image.Image) -> tuple[np.ndarray, np.ndarray | None, bytes | None]:
+    """RGB uint8, alfa float32 (None si no hay) y perfil ICC RGB de una imagen ya abierta.
+
+    Aplica el giro EXIF y las mismas conversiones que load_image, sin modificar la original.
+    """
+    if imagen.mode in ("RGBa", "La"):
+        imagen = imagen.convert("RGBA" if imagen.mode == "RGBa" else "LA")
+    clave = _color_transparente(imagen)
+    imagen.load()
+    info = dict(imagen.info)
+    orientada = ImageOps.exif_transpose(imagen)
+    transparente = None if clave is None else _alfa_de_color(orientada, clave)
+    orientada, perfil = _a_perfil_rgb(orientada, info.get("icc_profile"))
+    rgb, alpha = _a_rgb8(orientada)
+    return rgb, transparente if alpha is None else alpha, perfil
+
+
 def _a_perfil_rgb(imagen: Image.Image, icc: bytes | None) -> tuple[Image.Image, bytes | None]:
     """Si el perfil incrustado no es RGB (CMYK, gris), convierte los píxeles a sRGB con él.
 

@@ -1,7 +1,8 @@
-"""Herramienta Editar: recortar, tono y saturación, tamaño de imagen y quitar fondo, con historial (spec-editar)."""
+"""Herramienta Editar: recortar, tono y saturación, tamaño, quitar fondo y mejorar, con historial (spec-editar)."""
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,7 @@ from shiboken6 import isValid
 
 from image_studio.core.brush import Modo, Rect
 from image_studio.core.edit.hue_saturation import gama_de, hue_saturation
+from image_studio.core.edit.resize import scale_matrix
 from image_studio.core.edit.settings import (
     TRANSICION,
     CropSettings,
@@ -55,6 +57,7 @@ from image_studio.pipeline.settings import PRESETS, PipelineSettings
 from image_studio.tools.base import PIXELES_EN_HILO, Tool, con_iconos
 from image_studio.ui.tema import BLANCO, icono
 from image_studio.tools.edit.controles import NOMBRES_GAMA, PanelRecorte, PanelTamano, PanelTono
+from image_studio.tools.edit.panel_mejorar import PanelMejorar
 from image_studio.tools.edit.quitar_fondo import PRESET_INICIAL, PanelQuitarFondo
 from image_studio.tools.edit.recortar import RecorteInteraccion
 from image_studio.ui.calculo_en_vivo import CalculoEnVivo
@@ -66,15 +69,17 @@ from image_studio.ui.canvas.view import CanvasView
 from image_studio.ui.export_dialog import ExportDialog
 from image_studio.ui.preset_dialog import PresetDialog
 from image_studio.ui.qt_image import RgbaBuffer, copiar_rgba, qimage_to_arrays, rgba
+from image_studio.workers.mejorar import ResultadoMejora, trabajo_mejorar
 from image_studio.workers.tasks import ejecutar
 
 ESPERA_COMPLETO_MS = 300
 PROXY_PIXELES = 1_500_000  # toda la imagen a la vista: se ve a lo sumo al tamaño del lienzo
-MODOS = ("recortar", "tono", "tamano", "quitar_fondo")
+MODOS = ("recortar", "tono", "tamano", "quitar_fondo", "mejorar")
 NOMBRES_MODO = {
     "recortar": "Recortar", "tono": "Tono y saturación", "tamano": "Tamaño de imagen", "quitar_fondo": "Quitar fondo",
+    "mejorar": "Mejorar imagen",
 }
-ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R"}
+ATAJOS_MODO = {"recortar": "C", "tono": "Ctrl+U", "tamano": "Ctrl+Alt+I", "quitar_fondo": "Ctrl+R", "mejorar": "Ctrl+M"}
 PIXELES_APLICAR_EN_HILO = PIXELES_EN_HILO
 """Desde este tamaño, de la imagen o del resultado, aplicar un ajuste corre en segundo plano."""
 BYTES_VISTA = 8  # los dos buffers RGBA de la vista (antes y después) por píxel
@@ -225,6 +230,12 @@ class EditTool(Tool):
         self.fondo: EditSession | None = None
         self.ocupado = False
         self._inicio_fondo = 0.0
+        # Vista previa del modo Mejorar sin aplicar y sus buffers (antes y después).
+        self.mejora: ResultadoMejora | None = None
+        self._buffers_mejora: tuple[RgbaBuffer, RgbaBuffer] | None = None
+        self._comparaba = False
+        # Sustituye a tools.mejorar.mejorar; las pruebas la fijan.
+        self.funcion_mejora: Callable | None = None
         self._exportacion = ExportSettings()
         self.modo = "recortar"
         self._datos: np.ndarray | None = None
@@ -268,8 +279,10 @@ class EditTool(Tool):
         self.panel_tamano = PanelTamano()
         self.panel_fondo = PanelQuitarFondo()
         self.panel_fondo.recargar_presets(self._presets, PRESET_INICIAL)
+        self.panel_mejorar = PanelMejorar()
         self.pila = QStackedWidget()
-        for panel in (self.panel_recorte, self.panel_tono, self.panel_tamano, self.panel_fondo):
+        paneles = (self.panel_recorte, self.panel_tono, self.panel_tamano, self.panel_fondo, self.panel_mejorar)
+        for panel in paneles:
             desplazable = QScrollArea()
             desplazable.setWidgetResizable(True)
             desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -327,6 +340,8 @@ class EditTool(Tool):
         self.panel_tono.cambiado.connect(self._tono_cambiado)
         self.panel_tono.herramienta_imagen.connect(self._herramienta_tono)
         self.panel_tamano.cambiado.connect(self._actualizar_estado)
+        self.panel_mejorar.previsualizar.connect(self.previsualizar_mejora)
+        self.panel_mejorar.cambiado.connect(self._ajustes_mejora)
         self.panel_fondo.quitar.connect(self.quitar_fondo)
         self.panel_fondo.guardar_preset.connect(self._guardar_preset_dialogo)
         self.panel_fondo.borrar_preset.connect(lambda: self.borrar_preset(self.panel_fondo.combo_preset.currentText()))
@@ -532,6 +547,7 @@ class EditTool(Tool):
 
     def _documento_cambiado(self, nuevo: bool = False, vista=None) -> None:
         """La imagen actual cambió (abrir, aplicar o moverse en el historial): buffers y paneles."""
+        self._descartar_mejora()
         forma_anterior = None if self._datos is None else self._datos.shape[:2]
         self._preparar_buffers(ajustar=nuevo or forma_anterior != self.sesion.forma, vista=vista)
         self._reiniciar_modos()
@@ -573,6 +589,8 @@ class EditTool(Tool):
         self._recorte_cambio()
         self.panel_tono.reiniciar()
         self.panel_tamano.cargar(ancho, alto, self.sesion.dpi)
+        self._descartar_mejora()
+        self.panel_mejorar.cargar(ancho, alto)
         # La máscara del modo parte siempre de la imagen actual del documento.
         self.fondo = EditSession(self.sesion.documento_compartido()) if self.modo == "quitar_fondo" else None
 
@@ -674,6 +692,8 @@ class EditTool(Tool):
     def elegir_modo(self, modo: str) -> None:
         if modo == "quitar_fondo" and modo != self.modo:
             self._precargar_motor()
+        if modo != self.modo:
+            self._descartar_mejora()
         self.modo = modo
         self.fondo = EditSession(self.sesion.documento_compartido()) if modo == "quitar_fondo" and self.sesion else None
         if modo != "quitar_fondo":
@@ -712,6 +732,8 @@ class EditTool(Tool):
             return not self.panel_tono.ajustes().es_neutro
         if self.modo == "quitar_fondo":
             return self.fondo is not None and (self.fondo.resultado is not None or self.fondo.history.puede_deshacer)
+        if self.modo == "mejorar":
+            return self.mejora is not None
         return self.panel_tamano.cambia_algo
 
     def _interaccion(self) -> InteraccionLienzo | None:
@@ -783,6 +805,14 @@ class EditTool(Tool):
         if self.modo == "quitar_fondo":
             fondo, limpiar = self.fondo, self.panel_fondo.ajustes(self._presets).limpieza_color
             return lambda: sesion.paso_quitar_fondo(*fondo.resultado_final(limpiar)), 0
+        if self.modo == "mejorar":
+            mejora, (alto, ancho), dpi = self.mejora, sesion.forma, sesion.dpi
+            nuevo_alto, nuevo_ancho = mejora.rgb.shape[:2]
+            matriz = None
+            if (nuevo_ancho, nuevo_alto) != (ancho, alto):
+                matriz = scale_matrix((ancho, alto), (nuevo_ancho, nuevo_alto))
+            paso = Paso(NOMBRES_MODO["mejorar"], mejora.rgb, mejora.alpha, dpi, matriz)
+            return lambda: paso, nuevo_ancho * nuevo_alto
         tamano = self.ajustes_tamano()
         return lambda: sesion.paso_tamano(tamano), tamano.ancho_px * tamano.alto_px
 
@@ -831,7 +861,9 @@ class EditTool(Tool):
         self.informar(texto)
 
     def cancelar(self) -> None:
-        """Descarta el ajuste en curso del modo activo."""
+        """Descarta el ajuste en curso del modo activo; con Mejorar calculando, lo detiene."""
+        if self.cancelar_trabajo():
+            return
         if self.sesion is None or self.ocupado:
             return
         self._vivo.detener()
@@ -1118,6 +1150,9 @@ class EditTool(Tool):
         elif self.modo == "tamano" and self.panel_tamano.cambia_algo:
             nuevo_ancho, nuevo_alto = self.panel_tamano.px
             texto += f" · nuevo tamaño {nuevo_ancho} x {nuevo_alto} px"
+        elif self.mejora is not None:
+            nuevo_alto, nuevo_ancho = self.mejora.rgb.shape[:2]
+            texto += f" · vista previa {nuevo_ancho} x {nuevo_alto} px"
         return texto
 
     def _actualizar_estado(self) -> None:
@@ -1134,8 +1169,11 @@ class EditTool(Tool):
         self.accion_deshacer.setEnabled(libre and not trazo and (deshacer_fondo or (hay and self.sesion.puede_deshacer)))
         self.accion_rehacer.setEnabled(libre and not trazo and (rehacer_fondo or (hay and self.sesion.puede_rehacer)))
         self.boton_aplicar.setEnabled(pendiente and libre)
-        self.boton_cancelar.setEnabled(pendiente and libre)
-        self.pila.setEnabled(hay and libre)
+        mejorando = self._cancelable
+        detenible = mejorando and not self._cancelacion.is_set()
+        self.boton_cancelar.setEnabled(detenible or (pendiente and libre))
+        self.pila.setEnabled(hay and (libre or mejorando))
+        self.panel_mejorar.fijar_procesando(mejorando)
         for accion in self.acciones_modo.values():
             accion.setEnabled(libre)
         for accion in (*self.acciones_pincel.values(), self.accion_original):
@@ -1147,6 +1185,7 @@ class EditTool(Tool):
 
     def detener(self) -> None:
         self._cerrando = True  # al cerrar, lo que quedaba por hacer tras aplicar ya no se lanza
+        self.cancelar_trabajo()
         self._vivo.detener()
 
     # --- quitar fondo (spec-editar 8.3) ---
@@ -1168,11 +1207,85 @@ class EditTool(Tool):
             self._pintar_fondo(rect)
         self._refrescar_revision()
 
+    # --- mejorar imagen (spec-mejorar) ---
+
+    def previsualizar_mejora(self) -> None:
+        """Calcula la vista previa en segundo plano; Aplicar la agrega al historial."""
+        if self.sesion is None or self.ocupado or self.modo != "mejorar":
+            return
+        opciones = self.panel_mejorar.opciones()
+        self._descartar_mejora()
+        cancelacion = self._cancelacion = threading.Event()
+        self._cancelable = True
+        self.panel_mejorar.barra_progreso.setValue(0)
+        self.panel_mejorar.etiqueta_estado.setText("Procesando. La primera vez puede descargar el modelo.")
+        self._ocupar("Mejorando imagen (Esc la cancela)...")
+        ejecutar(
+            trabajo_mejorar, self.sesion.rgb, self.sesion.alpha, opciones, cancelacion, self.funcion_mejora,
+            al_terminar=self._mejora_lista, al_fallar=self._mejora_fallida, al_avanzar=self._avance_mejora,
+        )
+
+    def cancelar_trabajo(self) -> bool:
+        """Pide detener la mejora en curso; el documento sigue ocupado hasta que el hilo termina."""
+        if not self.cancelable or self._cancelacion.is_set():
+            return False
+        self._cancelacion.set()
+        self.panel_mejorar.etiqueta_estado.setText("Cancelando...")
+        self._actualizar_estado()
+        return True
+
+    def _avance_mejora(self, valor: int) -> None:
+        if isValid(self.lienzo) and self.cancelable and not self._cancelacion.is_set():
+            self.panel_mejorar.barra_progreso.setValue(int(valor))
+
+    def _soltar_mejora(self, texto: str) -> None:
+        self._cancelable = False
+        self._cancelacion = None
+        self.panel_mejorar.etiqueta_estado.setText(texto)
+        self.informar(texto)
+        self._liberar()
+
+    def _mejora_lista(self, resultado: ResultadoMejora | None) -> None:
+        if not isValid(self.lienzo):
+            return
+        if resultado is None or self._cancelacion.is_set():
+            self._soltar_mejora("Proceso cancelado")
+            return
+        self.mejora = resultado
+        self._buffers_mejora = RgbaBuffer(None, None, resultado.despues), RgbaBuffer(None, None, resultado.antes)
+        self.lienzo.set_images(self._buffers_mejora[0].imagen, self._buffers_mejora[1].imagen)
+        self._comparaba = self.accion_comparar.isChecked()
+        self.accion_comparar.setChecked(True)
+        self.comparador.activar(True)
+        self._soltar_mejora("Vista previa lista: antes a la izquierda, después a la derecha.")
+        self._refrescar_revision()
+
+    def _mejora_fallida(self, mensaje: str) -> None:
+        if not isValid(self.lienzo):
+            return
+        self._soltar_mejora("Proceso cancelado" if self._cancelacion.is_set() else f"Error: {mensaje}")
+
+    def _descartar_mejora(self) -> None:
+        """Quita la vista previa y vuelve a mostrar la imagen actual."""
+        if self.mejora is None:
+            return
+        self.mejora = None
+        self.lienzo.set_images(self._vista, self._antes.imagen)
+        self._buffers_mejora = None
+        self.accion_comparar.setChecked(self._comparaba)
+        self.comparador.activar(self._comparaba)
+
+    def _ajustes_mejora(self) -> None:
+        self.panel_mejorar.etiqueta_estado.clear()
+        self._descartar_mejora()
+        self._actualizar_estado()
+        self._refrescar_revision()
+
     # --- revisiones para DTF (spec 12.4 y 12.5) ---
 
     def _datos_revision(self):
         """Alfa y forma que se revisan: en Fondo, la máscara en edición sin aplicar."""
-        if self.sesion is None:
+        if self.sesion is None or self.mejora is not None:  # la vista previa puede tener otro tamaño
             return None
         if self.modo == "quitar_fondo" and self.fondo is not None:
             return self.fondo.alpha, self.fondo.alpha.shape
