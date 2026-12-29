@@ -2,3 +2,6 @@
 pytest==9.1.1
 pytest-qt==4.5.0
 pyinstaller==6.22.3
+# Exportación de modelos de mejora a ONNX (scripts/exportar_mejora_onnx.py).
+torch==2.14.1
+onnx==1.23.0

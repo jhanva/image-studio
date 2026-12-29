@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import urllib.request
 from collections.abc import Callable
@@ -62,9 +63,14 @@ def models_dir() -> Path:
 def ensure_model(spec: ModelSpec, progreso: Progreso | None = None) -> Path:
     """Devuelve la ruta local del modelo; lo descarga y verifica si falta."""
     destino = models_dir() / spec.archivo
+    if destino.exists() and destino.stat().st_size == spec.tamano and _verificado(destino, spec):
+        return destino
+    if not spec.url:  # sin origen remoto no se borra lo que haya en la caché
+        raise ModelError(
+            f"{spec.archivo} no está en {destino.parent} o no coincide con su hash, "
+            "y todavía no se puede descargar"
+        )
     if destino.exists():
-        if destino.stat().st_size == spec.tamano and _verificado(destino, spec):
-            return destino
         destino.unlink()  # incompleto o dañado: se descarga de nuevo
     destino.parent.mkdir(parents=True, exist_ok=True)
     parcial = destino.with_name(destino.name + ".part")
@@ -77,9 +83,12 @@ def ensure_model(spec: ModelSpec, progreso: Progreso | None = None) -> Path:
     except ModelError:
         parcial.unlink(missing_ok=True)
         raise
-    except OSError as exc:
+    except (OSError, http.client.HTTPException) as exc:  # sin red o respuesta cortada
         parcial.unlink(missing_ok=True)
         raise ModelError(f"No se pudo descargar {spec.archivo}: {exc}") from exc
+    except BaseException:  # cancelado desde `progreso` o interrumpido: no queda la descarga a medias
+        parcial.unlink(missing_ok=True)
+        raise
     return destino
 
 

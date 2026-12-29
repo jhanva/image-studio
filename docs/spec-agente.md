@@ -71,7 +71,8 @@ también son JSON: `{"error": "...", "donde": "pasos[1].angulo"}`.
 ```
 
 - **Pasos**, en cualquier orden y repetibles: `quitar_fondo`, `quitar_tablero`, `recortar`,
-  `tono_saturacion` y `tamano`. Equivalen a los modos de Editar.
+  `tono_saturacion`, `tamano` y `mejorar` ([spec-mejorar.md](spec-mejorar.md)). Equivalen a los
+  modos de Editar.
 - **Salida**, exactamente una: `imagen` (fondo, margen, formato y Preparar para DTF), `semitonos` o
   `vector` (PNG o SVG, con reemplazo y fusión de colores de la paleta).
 - **Posiciones** en fracciones de 0 a 1 de la imagen en ese paso, con el origen arriba a la
@@ -164,6 +165,8 @@ La teoría de semitonos sigue en `guia-semitonos-dtf.md`; su sección 4 (clics) 
 
 - **App abierta**: se puede usar a la vez. Si la GPU no tiene memoria, `RemoverCache` repite en CPU.
 - **Primer uso**: el motor de matting se compila una vez para este ejecutable (cerca de un minuto).
+- **Mejorar**: su modelo (`dibujo` o `foto`) se descarga de Hugging Face la primera vez, se verifica
+  con hash y después se usa sin red (spec-mejorar 4).
 - **Modelo sin descargar**: se descarga al usarlo, como en la app, y el informe lo dice.
 - **Memoria insuficiente**: error claro antes de calcular, con las mismas comprobaciones de la app.
 - **Carpeta de trabajo con otro resultado**: `procesar` lo reemplaza solo cuando el nuevo está listo.

@@ -24,6 +24,7 @@ from image_studio.core.halftone.calibration import calibration_chart
 from image_studio.core.halftone.settings import DPI_IMPRESION
 from image_studio.core.image_io import ImageDoc, ImageLoadError, load_image
 from image_studio.core.memoria import MemoriaInsuficiente
+from image_studio.engines.catalogo_mejorar import MODELOS_MEJORAR
 from image_studio.engines.hardware import Hardware, detect_hardware
 from image_studio.engines.model_manager import MODELOS, ModelError, available_providers, models_dir
 from image_studio.engines.warmup import prepare_engines
@@ -139,12 +140,18 @@ def _inspeccionar(args, crear_motor) -> dict:
 
 def _procesar(args, crear_motor) -> dict:
     receta = leer_receta(args.receta)
-    antes = {m for m in MODELOS if modelo_descargado(m)}
+    antes = _en_cache()
     informe = Ejecutor(receta, args.trabajo, crear_motor(), avisar=_avisar).ejecutar()
-    descargados = sorted(m for m in MODELOS if modelo_descargado(m) and m not in antes)
+    descargados = sorted(_en_cache() - antes)
     if descargados:
         informe["avisos"].append(f"Se descargó el modelo {', '.join(descargados)}")
     return informe
+
+
+def _en_cache() -> set[str]:
+    """Nombres de los modelos presentes en la caché, de recorte y de mejora."""
+    mejora = {s.nombre for s in MODELOS_MEJORAR.values() if (models_dir() / s.archivo).exists()}
+    return {m for m in MODELOS if modelo_descargado(m)} | mejora
 
 
 def _guardar(args, crear_motor) -> dict:

@@ -77,6 +77,14 @@ def esquema_pasos() -> dict[str, dict[str, Campo]]:
             }),
         },
         "quitar_tablero": {},
+        "mejorar": {
+            "tipo": Campo("opcion", "dibujo", valores=("dibujo", "foto")),
+            "intensidad": Campo("opcion", "fuerte", valores=("suave", "media", "fuerte"),
+                                ayuda="Cuánto se reduce el lado largo antes de reconstruir"),
+            "escala": Campo("entero", 1, 1, 4, ayuda="1 (tamaño original), 2 o 4"),
+            "ancho": Campo("entero", minimo=1, maximo=100000, ayuda="Ancho final en píxeles; mantiene la proporción"),
+            "alto": Campo("entero", minimo=1, maximo=100000, ayuda="Alto final en píxeles; mantiene la proporción"),
+        },
         "recortar": {
             "zona": Campo("zona", (0.0, 0.0, 1.0, 1.0)),
             "angulo": Campo("numero", 0.0, -180, 180, ayuda="Grados; positivo gira en sentido horario"),
@@ -282,6 +290,14 @@ def _revisar_fondo(datos: dict, donde: str) -> None:
         raise RecetaInvalida("Sin IA ni pinceles, este paso no hace nada", donde)
 
 
+def _revisar_mejorar(datos: dict, donde: str) -> None:
+    if datos["escala"] == 3:
+        raise RecetaInvalida("La escala es 1, 2 o 4", unir(donde, "escala"))
+    pedidos = [n for n in ("ancho", "alto") if datos[n] is not None]
+    if len(pedidos) + (datos["escala"] != 1) > 1:
+        raise RecetaInvalida("Usa una sola: 'escala', 'ancho' o 'alto'", donde)
+
+
 def _revisar_recorte(datos: dict, donde: str) -> None:
     if datos["enderezar"] is not None and datos["angulo"] != 0:
         raise RecetaInvalida("Usa 'angulo' o 'enderezar', no los dos", unir(donde, "enderezar"))
@@ -352,6 +368,7 @@ def _revisar_vector(datos: dict, donde: str) -> None:
 
 _REVISIONES = {
     "quitar_fondo": _revisar_fondo,
+    "mejorar": _revisar_mejorar,
     "recortar": _revisar_recorte,
     "tono_saturacion": _revisar_tono,
     "tamano": _revisar_tamano,
